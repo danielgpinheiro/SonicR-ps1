@@ -82,7 +82,8 @@ Speed: about 3,500 frames per second (a full race in 1–2 s). RAM / VRAM / SPU:
 ## Cleanup
 
 `build/oracle/runs`, `build/oracle/record`, the normal and release desktop builds and the comparison worktree were
-deleted. Kept: `build/oracle` (6.5 MB) and `build/oracle-san` (26 MB), ignored by git, rebuilt in 10 s. No emulator
+deleted. The sanitizer build (`build/oracle-san`, 26 MB) was deleted too. Kept: `build/oracle` (6.5 MB), ignored by git,
+rebuilt in 10 s. No emulator
 was run. Nothing was written into `data/sonic-r`.
 
 ## Next step
