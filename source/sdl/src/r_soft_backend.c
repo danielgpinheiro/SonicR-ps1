@@ -324,6 +324,23 @@ void R_DrawTriFan(const RenderVertex *v, int count)
         return;
     }
 
+#ifdef SONICR_ORACLE
+    {
+        float xy[24];
+        unsigned amin = 255, amax = 0;
+        int cn = (count > 12) ? 12 : count;
+        for (int i = 0; i < count; i++) {
+            unsigned a = v[i].color >> 24;
+            if (a < amin) { amin = a; }
+            if (a > amax) { amax = a; }
+        }
+        for (int i = 0; i < cn; i++) {
+            xy[2 * i] = v[i].sx * s_sclX;
+            xy[2 * i + 1] = v[i].sy * s_sclY;
+        }
+        oracle_census_prim(xy, count, amin, amax, s_clipX0, s_clipY0, s_clipX1, s_clipY1, s_fbW, s_fbH);
+    }
+#endif
     /* Fully transparent primitive draws nothing (fade overlay at rest). */
     int visible = 0;
     for (int i = 0; i < count; i++) {

@@ -6,6 +6,9 @@
  * See sonicr_annotated.c Track Loading section for full documentation.
  */
 
+#ifdef SONICR_ORACLE
+#include "oracle.h"
+#endif
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
 #include "sonicr_functions.h"
@@ -787,6 +790,9 @@ void InitTrackCommon(void)
  */
 void InitFarClipAndFog(int farClip)
 {
+#ifdef SONICR_ORACLE
+    farClip = oracle_far(farClip);
+#endif
     g_farClipTimes8 = farClip << 3;
     g_farClipFloat = (float)g_farClipTimes8;
     float fogScale = (float)g_fogDistConst;

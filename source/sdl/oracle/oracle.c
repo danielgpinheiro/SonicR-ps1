@@ -107,6 +107,8 @@ const OracleCfg *oracle_cfg(void)
         else if (!strcmp(k, "frames")) s_cfg.frames = atol(v);
         else if (!strcmp(k, "ticks")) s_cfg.ticks = atol(v);
         else if (!strcmp(k, "seed")) s_cfg.seed = atol(v);
+        else if (!strcmp(k, "census")) copy_str(s_cfg.census, sizeof(s_cfg.census), v);
+        else if (!strcmp(k, "far_pct")) s_cfg.far_pct = atoi(v);
         else if (!strcmp(k, "race")) s_cfg.race = atoi(v);
         else if (!strcmp(k, "course")) s_cfg.course = atoi(v);
         else if (!strcmp(k, "character")) s_cfg.character = atoi(v);
@@ -166,6 +168,7 @@ void oracle_exit(int status, const char *why)
     if (!closing) {
         closing = 1;
         oracle_trace_close();
+        oracle_census_close();
     }
     if (s_record) {
         record_frame(1);
@@ -260,6 +263,7 @@ void oracle_frame_end(const uint32_t *fb, int w, int h)
         if (!oracle_png_write(path, fb, w, h)) oracle_log("oracle: cannot write %s\n", path);
     }
     record_frame(0);
+    oracle_census_frame_end();
     oracle_trace_flush();
     oracle_menu_watch();
     s_frame++;

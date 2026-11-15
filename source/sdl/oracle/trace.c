@@ -159,6 +159,9 @@ void oracle_race_begin(void)
                g_playerBase[2].charId, g_playerBase[3].charId, g_playerBase[4].charId);
 }
 
+int oracle_trace_pending(uint32_t *tick) { if (tick) *tick = s_pendingTick; return s_pending; }
+int oracle_race_number(void) { return s_races; }
+
 void oracle_trace_flush(void)
 {
     if (!s_pending) return;

@@ -24,6 +24,14 @@
 #include "r_draw.h"
 #include "nearclip.h"
 #include "render_track_internal.h"
+#ifdef SONICR_ORACLE
+#include "oracle.h"             /* draw census of the headless reference build */
+#define ORC_CLASS(c) oracle_census_class(c)
+#define ORC_OBJ(w) oracle_census_obj(w)
+#else
+#define ORC_CLASS(c) ((void)0)
+#define ORC_OBJ(w) ((void)0)
+#endif
 
 extern void RenderHiddenSubEntry(int worldX, int worldZ, int worldY);
 
@@ -315,7 +323,9 @@ void RenderTrackD3D(void)
          * obj+0x2C >> 16: mode (0=track part, 2=decoration) */
         int visFlag = *(short *)((char *)obj + 0x2C);       /* EAX at 0x4533F0 */
 
+        ORC_OBJ(ORC_OBJ_TESTED);
         if (visFlag == -1) {
+            ORC_OBJ(ORC_OBJ_HIDDEN);
             /* Hidden objects have no geometry — skip to next_object.
              * Sub-entry (ring billboard) rendering handled at next_object for all objects. */
             goto next_object;
@@ -349,6 +359,7 @@ void RenderTrackD3D(void)
          *         cz < -boundSphere → skip (behind camera) */
         int boundSphere = visFlag;  /* obj+0x2A >> 16 */
         if (((cz - boundSphere) >> 3) > farClipThresh) {
+            ORC_OBJ(ORC_OBJ_FAR);
             goto next_object;
         }
         if (cz < -boundSphere) {
@@ -396,6 +407,8 @@ void RenderTrackD3D(void)
         SrcVertex *vtxBase = &g_vertexArrayBase[vtxStartIdx];
 
         g_processedObjectCount++;
+        ORC_OBJ(mode == 0 ? ORC_OBJ_DRAWN_PART : ORC_OBJ_DRAWN_DEC);
+        ORC_CLASS(mode == 0 ? ORC_PART : ORC_DEC);
         /* Per-vertex transform */
         unsigned int vertCount = *(unsigned short *)((char *)obj + 0x3A);
 
@@ -534,8 +547,10 @@ void RenderTrackD3D(void)
         for (unsigned int pi = 0; pi < polyCount; pi++) {
             char *pp = (char *)polyPtr;
 
+            ORC_OBJ(ORC_POLY_SEEN);
             /* Check tpage ready */
             if (g_tpageStateArray[*(unsigned char *)(pp + 0x28)] != 0x04) {
+                ORC_OBJ(ORC_POLY_NOTEX);
                 goto next_poly;
             }
 
@@ -550,6 +565,7 @@ void RenderTrackD3D(void)
             if (pv0->depth > farClipTimes8 || pv1->depth > farClipTimes8 ||
                 pv2->depth > farClipTimes8)
             {
+                ORC_OBJ(ORC_POLY_FAR);
                 goto next_poly;
             }
 
@@ -705,6 +721,7 @@ void RenderTrackD3D(void)
 
     next_object:
         /* */ ;
+        ORC_CLASS(ORC_RING);
 
         /* Ring sub-entry rendering for ALL track parts
          * For our D3D/GL port, we render them here using RenderHiddenSubEntry

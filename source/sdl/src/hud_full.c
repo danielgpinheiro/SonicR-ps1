@@ -14,6 +14,14 @@
 #include "r_state.h"
 #include "r_draw.h"
 #include "nearclip.h"   /* g_scissorEdge + ScissorEdge enum */
+#ifdef SONICR_ORACLE
+#include "oracle.h"             /* draw census of the headless reference build */
+#define ORC_CLASS(c) oracle_census_class(c)
+#define ORC_OBJ(w) oracle_census_obj(w)
+#else
+#define ORC_CLASS(c) ((void)0)
+#define ORC_OBJ(w) ((void)0)
+#endif
 #ifdef SONICR_DC
 extern void R_SetTileClip(int sx, int sy, int ex, int ey);
 extern void R_SetTileClipFullScreen(void);
@@ -624,9 +632,11 @@ void RenderHUD(void)
 
         ComputeParallaxAndPlayfieldState(vp, g_currentRenderCam);
 
+        ORC_CLASS(ORC_SKY);
         RenderParallaxStripsD3D((int)vp);
 
         if (g_trackId != TRACK_RADIANT_EMERALD) {
+            ORC_CLASS(ORC_WATER);
             RenderWaterReflectionD3D((int)vp);
         }
 
@@ -635,12 +645,14 @@ void RenderHUD(void)
                 float *skyBase = &g_playfieldVertices[vp * 48];
                 float *skyUpper = skyBase + 24;
                 int *vpCfg = (int *)((char *)g_viewportConfigArray + vp * 0xC8);
+                ORC_CLASS(ORC_GRID);
                 RenderPlayfieldGridD3D(skyBase, skyUpper, vpCfg);
             }
         }
 
         if (g_demoMode == DEMO_NONE) {
             int hudPlayerIdx = (g_isNetworkGame != 0) ? g_localPlayerIndex : (int)vp;
+            ORC_CLASS(ORC_HUD);
             DrawTimerAndStatus(hudPlayerIdx);
         }
 
@@ -656,12 +668,15 @@ void RenderHUD(void)
 //SONICR_DC
         R_SetFilter(R_FILTER_LINEAR);
 #endif
+        ORC_CLASS(ORC_PART);
         RenderTrackD3D();
 #ifdef BLURRY
 //SONICR_DC
         R_SetFilter(R_FILTER_NEAREST);
 #endif
+        ORC_CLASS(ORC_CHAR);
         RenderAllCharacterModels(g_numPlayers);
+        ORC_CLASS(ORC_ITEM);
 
         if (g_raceSubMode == SUBMODE_BALLOON) {
             AnimateBalloons();
@@ -671,20 +686,25 @@ void RenderHUD(void)
 
         DrawCollectEffectsD3D(g_collectEffectBuf);
 
+        ORC_CLASS(ORC_SHADOW);
         if (SHADOWS_ENABLED(SPLIT_PICKUP_SHADOWS)) {
             DrawPickupShadows();
         }
+        ORC_CLASS(ORC_PARTICLE);
 
         if (g_trackId != TRACK_RADIANT_EMERALD) {
             DrawGroundParticlesD3D((int)vp);
             DrawSnowParticlesGate(vp);
         }
 
+        ORC_CLASS(ORC_SHADOW);
         if (g_postRaceCameraMode == 0 && SHADOWS_ENABLED(SPLIT_FOOT_SHADOWS)) {
             DrawFootShadows();
         }
+        ORC_CLASS(ORC_PARTICLE);
 
         DrawOtherParticles();
+        ORC_CLASS(ORC_HUD);
 
         /* Demo/replay rotating "R" overlay — binary 0x4CD71B */
         if (g_skipThisFrame == 0 && g_demoMode != DEMO_NONE && vp == startViewport) {

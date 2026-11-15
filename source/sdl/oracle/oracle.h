@@ -20,6 +20,8 @@ typedef struct {
     int stop_at_finish;
     char path[1024];        /* autopilot line (x z per line) */
     int lookahead, deadband;
+    char census[1024];      /* per-tick draw census (CSV) */
+    int far_pct;            /* scale the course's far distance (percent; 0 = unchanged) */
 } OracleCfg;
 
 const OracleCfg *oracle_cfg(void);            /* reads the run file on first use */
@@ -42,6 +44,21 @@ void oracle_trace_tick(void);                 /* once per race logic step (trace
 void oracle_trace_flush(void);                /* the frame of the last tick was drawn */
 void oracle_trace_close(void);
 int oracle_in_race(void);
+
+/* Census (census.c). Classes of what is being drawn; set by the caller, counted in the backend. */
+enum { ORC_OTHER, ORC_SKY, ORC_WATER, ORC_GRID, ORC_HUD, ORC_PART, ORC_DEC, ORC_RING, ORC_CHAR, ORC_ITEM,
+       ORC_SHADOW, ORC_PARTICLE, ORC_COUNT };
+enum { ORC_OBJ_TESTED, ORC_OBJ_HIDDEN, ORC_OBJ_FAR, ORC_OBJ_SIDE, ORC_OBJ_DRAWN_PART, ORC_OBJ_DRAWN_DEC,
+       ORC_POLY_SEEN, ORC_POLY_FAR, ORC_POLY_NOTEX, ORC_OBJ_COUNT };
+void oracle_census_class(int c);
+void oracle_census_obj(int what);
+void oracle_census_prim(const float *xy, int n, unsigned alphaMin, unsigned alphaMax,
+                        int clipX0, int clipY0, int clipX1, int clipY1, int fbW, int fbH);
+void oracle_census_frame_end(void);
+void oracle_census_close(void);
+int oracle_far(int farClip);                  /* far distance after the far_pct run key */
+int oracle_trace_pending(uint32_t *tick);     /* 1 when a race tick awaits its frame */
+int oracle_race_number(void);
 
 int oracle_png_write(const char *path, const uint32_t *argb, int w, int h);
 #endif
