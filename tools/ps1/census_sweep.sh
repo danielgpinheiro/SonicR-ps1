@@ -14,7 +14,7 @@ for c in 1 2 3 4 5; do
   ref=""
   for p in "${pcts[@]}"; do
     tag="sweep_c${c}_f${p}"
-    "$here/oracle.sh" --tag "$tag" "${unlock[@]}" -- input="tests/ps1/inputs/race_course$c.txt" \
+    "$here/oracle.sh" --tag "$tag" ${unlock[@]+"${unlock[@]}"} -- input="tests/ps1/inputs/race_course$c.txt" \
       trace=t.bin poses=p.bin census=census.csv stop_at_finish=1 frames=30000 far_pct="$p" >/dev/null 2>&1
     run="build/oracle/runs/$tag"
     h=$(shasum "$run/t.bin" | cut -d' ' -f1)
