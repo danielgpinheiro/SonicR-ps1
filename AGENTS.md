@@ -25,10 +25,10 @@ model, audio, file I/O and saves are PS1-native. The race is not drawn through t
 |---|---|
 | `source/sdl/src/` | shared game code (upstream); desktop SDL build = the reference |
 | `source/dc/` | upstream's Dreamcast backend: prior art for a console port, not built here |
-| `source/ps1/` | the PlayStation program (from P03) |
+| `source/ps1/` | the PlayStation program: `Makefile` + `build.mk` (one build directory per kind under `build/ps1/`), `main.cpp` (boot), `demo.cpp` (P03 scene), `platform/` (stack, IRQ guard, pad, arenas, counters, ordering-table clear, VRAM readback) |
 | `source/sdl/oracle/` | the host oracle's own files (headless platform, mixer stand-in, traces, autopilot); only built with `ORACLE=1` |
 | `tools/ps1/` | host tools: manifest, data check, oracle wrapper / gate / trace reader / race recorder; later the converter and harness |
-| `tools/gdbw`, `tools/gdbrelay.py` | GDB wrapper for PCSX-Redux (gdb 18 cannot attach directly) |
+| `tools/gdbw`, `tools/gdbrelay.py` | GDB wrapper for PCSX-Redux (gdb 18 cannot attach directly); used by `tools/ps1/gdb_run.sh` |
 | `docs/ps1/` | pins, phase reports, format and memory documents |
 | `tests/ps1/` | input logs, pose lists, synthetic fixtures |
 | `build/` | ignored: objects, converted data, discs, run output |
@@ -51,6 +51,19 @@ of the original game — water reflection, lighting tables, weather, shadows, fa
 time or memory: it is simplified (fewer rows or steps, lower resolution, a cheaper primitive) and compared with
 the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility.md` §8, §10.
 
+## PS1 program rules (P03)
+
+- `printf` from `frame()` is lost under psyqo: report through RAM words (`g_sr*`), read by the runner from the map.
+- A frame is two vertical blanks: `frame()` waits for the second one before returning (psyqo flips at once).
+- psyqo's `OrderingTable::clear()` is wrong at this pin: `srOtClear` (`source/ps1/platform/ot.hh`).
+- Memory: main stack in `.bss` (`platform/stack.*`, guard + low-water mark), three arenas as `.bss` pools
+  (`platform/arena.*`; sizes are placeholders until P06), psyqo's heap is what is left above `.bss`. An
+  allocation that must not fail uses `allocOrStop` → `sr::stop()` (red screen, message, TTY).
+- Test-only code is in files compiled only with `TEST=1` or behind `#if SR_TEST` / `SR_PERF`; `make dist`
+  refuses an EXE with their symbols.
+- A header generated after the first build must exist (with a default) before it, or the `.dep` files never
+  name it (`test_crc.h`, found by `run.sh` in P03).
+
 ## Data rules
 
 - The user's game data is reached through the workspace shim `../SonicR_Data` (→ `PS1/data/sonic-r`, the 1998 PC
@@ -66,11 +79,14 @@ the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility
 
 ## Emulator rules
 
-- Stock PCSX-Redux (`/Applications/PCSX-Redux.app/Contents/MacOS/PCSX-Redux`, `-2mb`) on this port's own portable
-  instance `../pcsx-redux-sonicr` (→ `PS1/emu/pcsx-redux-sonicr`), **GDB 3347, web 8107**. Headless, muted, never
-  taking focus; `pgrep` first, never a second instance of a binary another session runs; background run with a
+- Every emulator run goes through the scripts of `docs/ps1/harness.md` (`tools/ps1/headless.sh`, `run.sh`,
+  `perf.sh`, `shot.sh`, `ds_boot.sh`, `gdb_run.sh`): stock PCSX-Redux in `-cli` mode (`-2mb`, OpenBIOS), a
+  portable instance per run; the port's fixed instance `../pcsx-redux-sonicr` (→ `PS1/emu/pcsx-redux-sonicr`,
+  **GDB 3347**) is for GDB sessions only. Headless, muted, never
+  taking focus (each script samples the frontmost application and fails if an emulator was in front); `pgrep` first, never a second instance of a binary another session runs; background run with a
   watchdog of about 60 s; kill only your own PID; launch through `#!/bin/bash` scripts (the agent shell is zsh).
-- DuckStation with `data/bios/SCPH101.BIN` as the retail-BIOS check, only when no other session runs it.
+- Retail-BIOS check: `tools/ps1/run.sh --bios ../../data/bios/SCPH101.BIN` (PCSX-Redux) and `tools/ps1/ds_boot.sh`
+  (the windowless DuckStation regression-test host; never the DuckStation application).
 - The desktop build is never launched with a window: the reference is the oracle (`docs/ps1/oracle-fields.md`),
   always through `tools/ps1/oracle.sh`; delete `build/oracle/runs/*` when the results are read.
 - After the runs: delete the dumps and captures you made and empty the instance folder (keep the folder).
@@ -90,4 +106,11 @@ python3 tools/ps1/census_cost.py           # the sweep priced with the workspace
 python3 -I tools/ps1/texcensus.py report   # texture cells used, 4-bit / 8-bit; json OUT for vramplan.py --check
 tools/ps1/check_link.sh                    # MIPS size of the shared code and its soft-float call sites
 python3 -I tools/ps1/grdcheck.py           # racer lighting tables: size and error of smaller storage forms
+make -C source/ps1 [TEST=1|PERF=1] [disc]  # the PS1 program and its disc: build/ps1/<release|test|perf>/
+make -C source/ps1 dist                    # the release image, checked: build/ps1/dist/game.bin + .cue
+make -C source/ps1 test                    # headless: boot tests, pad, stop path (tools/ps1/selftest.sh)
+tools/ps1/run.sh --kind release            # boot check with a verdict (add --bios ../../data/bios/SCPH101.BIN)
+tools/ps1/perf.sh                          # measurement build: counters per frame -> build/ps1/perf/perf.csv
+tools/ps1/ds_boot.sh                       # retail BIOS in the windowless DuckStation host
+tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb   # a GDB batch script, no window
 ```

@@ -1,0 +1,81 @@
+# Harness — building, running and measuring the PlayStation program
+
+Everything here runs without a window, muted, and never takes focus: each script samples the frontmost
+application before, during and after its run and fails (exit 5) if an emulator was ever in front. No script has a
+GUI fallback. The scripts check for another session's emulator themselves (`pgrep -x PCSX-Redux`, `DuckStation`,
+`duckstation-regtest`) and refuse when one is up; they kill only the PID they started.
+
+## Build
+
+```bash
+make -C source/ps1                # release EXE: build/ps1/release/sonicr.ps-exe (+ .elf, .map)
+make -C source/ps1 TEST=1         # test build:   build/ps1/test/   (VRAM readback buffer, g_srTestStop hook)
+make -C source/ps1 PERF=1         # measurement:  build/ps1/perf/   (GPU tail wait, counters on screen)
+make -C source/ps1 disc [TEST=1|PERF=1]   # + game.bin / game.cue beside the EXE
+make -C source/ps1 dist           # the release disc, refused if the EXE has a test / perf symbol: build/ps1/dist/
+make -C source/ps1 test           # tools/ps1/selftest.sh
+make -C source/ps1 clean [TEST=1|PERF=1]
+```
+
+- One directory per build kind, so objects of two kinds never mix. `build/ps1/<kind>/srbuild.h`
+  (`tools/ps1/gen_build.sh`) carries the kind and the build stamp `SONICR <kind> <commit>[+]` (`+` = uncommitted
+  changes under `source/ps1` or `tools/ps1`); every source includes it.
+- `tools/ps1/mkdisc.sh <kind>` masters the disc: `SYSTEM.CNF` (boots `SONICR.EXE`; no `PSX.EXE`), `SONICR.EXE`,
+  `VERSION.TXT`, `TEST.BIN` (64 KiB, its CRC-32 baked into the EXE through `test_crc.h`), `PAD.BIN` (4 MiB, for
+  the long-seek test). It refuses an EXE whose stamp is not the one of `srbuild.h`. Fixed dates: the image is
+  reproducible (two clean builds, same SHA-256). No licence data is written; a disc for a console gets it the way
+  the other ports' licensed discs do (P17).
+- The linker warnings "uses -msoft-float … uses -mhard-float" are expected: psyqo's library is built without the
+  flag and contains no floating-point code.
+
+## Run
+
+| Script | What it does | Example |
+|---|---|---|
+| `tools/ps1/headless.sh` | The runner. Stock PCSX-Redux `-cli -testmode -interpreter -2mb`, OpenBIOS, a portable instance per run inside the run directory, pads from a script, pokes and watches of globals through the linker map, screenshots, VRAM readback (test build), RAM dump, counter CSV. `--help` lists the options | `tools/ps1/headless.sh --kind test --frames 600 --capture 590 --dump 0,0,320,240 --perf` |
+| `tools/ps1/run.sh` | Boot check with a verdict: boot words, five boot tests, 30 Hz, stack guard. Deletes its run on a pass | `tools/ps1/run.sh --kind release` · retail BIOS: `tools/ps1/run.sh --bios ../../data/bios/SCPH101.BIN --frames 1500` |
+| `tools/ps1/selftest.sh` | `make test`: `run.sh --kind test`, then scripted pad input read back and the stop screen | `make -C source/ps1 test` |
+| `tools/ps1/shot.sh` | One picture of the display | `tools/ps1/shot.sh /path/out.png --kind release --at 590` |
+| `tools/ps1/perf.sh` | Measurement build, counter block per vertical blank → CSV, median / 95th / worst | `tools/ps1/perf.sh --frames 900` |
+| `tools/ps1/ds_boot.sh` | Second opinion: retail SCPH-101 BIOS (full intro) in the windowless DuckStation regression-test host `emu/duckstation-gh3-headless/duckstation-regtest`; reads the boot words and counters from its RAM export | `tools/ps1/ds_boot.sh --kind release` |
+| `tools/ps1/gdb_run.sh` | A GDB batch script on the port's own instance (`emu/pcsx-redux-sonicr`, GDB 3347, `-cli`), through `tools/gdbw`; empties the instance afterwards | `tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb` |
+| `tools/ps1/rawshot.py` | Raw captures → PNG, with non-black and colour counts (called by `headless.sh`) | |
+| `tools/ps1/gpu_time.py` | Prices an ordering table from a RAM dump with psx-spx's measured GPU timings (copied from the NFSU1 port; **not run yet**: first used in P05, when a frame is worth pricing) | |
+
+Exit codes of `headless.sh`: 0 ran its vertical blanks, 2 emulator / build problem or a busy emulator, 3 watchdog,
+4 usage, 5 focus taken.
+
+## What the program reports
+
+Only the boot coroutine can write to the TTY (`printf` from `frame()` is lost under psyqo), so the evidence is in
+RAM words the runner reads through `sonicr.map`:
+
+| Symbol | Meaning |
+|---|---|
+| `g_srBootDone` | 1 when every boot test has reported |
+| `g_srPass`, `g_srFail` | one bit per test of `sr::Test` (`source/ps1/demo.hh`): arena, CD CRC, CD long seek, stack, cube drawn. All pass = `0x1f` / `0` |
+| `g_srCrc` | CRC-32 of `TEST.BIN` as read from the disc |
+| `g_srFrame` | frames drawn |
+| `g_srPad` | pad 1: bit 31 connected, bit n = `psyqo::AdvancedPad::Button` n pressed (Select 0, Start 3, Up 4, Right 5, Down 6, Left 7, L2 8, R2 9, L1 10, R1 11, Triangle 12, Circle 13, Cross 14, Square 15) |
+| `g_srPerf[13]` | the counter block, `source/ps1/platform/perf.hh`: frames, vertical blanks a frame, slow frames, build lines (and most), GPU tail lines (and most; PERF build), primitives, chain words, stack bytes never written, guard broken, heap bytes, IRQ kicks |
+| `g_srArena[3][4]` | per arena (resident, course, screen): bytes, used, most used, refused allocations |
+| `g_srStopMessage` | non-zero after `sr::stop()` (red screen with the message; also on the TTY) |
+| `g_srTestStop` | test build: poke 1 to take the stop path |
+
+## Reading the numbers
+
+- A "line" is one horizontal-blank period of root counter 1 (63.56 µs, 2,152 CPU cycles; 263 a field, 526 a
+  30 Hz frame).
+- **Emulator lines are not console lines.** PCSX-Redux's interpreter charges a flat cost per instruction and
+  models neither GTE, multiply / divide nor RAM latency, and its GPU finishes a chain almost at once (the GPU tail
+  of the demo is 0–1 lines). CPU costs are converted and GPU chains priced with the workspace's figures
+  (`PS1/docs/3d/00-hardware/budgets.md`) from P05 on; DuckStation is the second opinion, the console the last.
+- The first frame after the boot's CD reads is counted as slow (the blocking read holds the frame loop); `run.sh`
+  judges only the second half of a run.
+
+## Rules for run output
+
+`build/ps1/<kind>/hl/`, `ds/`, `run.txt`, `perf.csv` and pictures are per-run output: read them, put the numbers
+in the phase report, delete them with explicit paths (in zsh a glob that matches nothing aborts the whole
+command). `build/ps1/dist/` and the three build directories' images stay. The instance folder
+`emu/pcsx-redux-sonicr` is emptied by `gdb_run.sh`; `headless.sh` never touches it.

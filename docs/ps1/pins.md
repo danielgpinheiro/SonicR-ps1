@@ -1,11 +1,11 @@
 # Pins
 
-Revisions and versions every result of the port depends on. Updated when one changes (last: 2026-11-15, P00).
+Revisions and versions every result of the port depends on. Updated when one changes (last: 2026-11-15, P03).
 
 | What | Value |
 |---|---|
 | Upstream source | `jnmartin84/sonic-r` @ `f131026` ("Update README.md", 2026-11-10); branch `ps1` starts there |
-| SDK | `third_party/nugget` @ `319571167d0caebe39eeb6370982b7dec13ddd99` (2026-11-14; tracks upstream, the workspace policy) |
+| SDK | `third_party/nugget` @ `400f25b0c` ("promote-spu-maybes" merge; seen 2026-11-15 at P03, was `319571167` at P00; tracks upstream, the workspace policy) |
 | MIPS compiler | `mipsel-none-elf-gcc` 16.2.0 (`/opt/homebrew/bin`) |
 | Host compiler | **Apple clang 21.0.0** (`/usr/bin/clang`) — see the note below |
 | Host libraries | SDL2 2.32.74 (sdl2-compat), SDL2_mixer 2.8.2, miniupnpc 2.3.3 (Homebrew) |
@@ -13,7 +13,7 @@ Revisions and versions every result of the port depends on. Updated when one cha
 | Emulator | stock PCSX-Redux `0.1-12490-gd38183754` (`/Applications/PCSX-Redux.app`), instance `../pcsx-redux-sonicr`, GDB 3347, web 8107 |
 | OpenBIOS image | `emu/pcsx-redux-16mb/openbios.bin`, SHA-256 `713ea2aed5860628…` |
 | Retail BIOS | `data/bios/SCPH101.BIN`, SHA-256 `aca9cbfa974b9336…` |
-| Second emulator | DuckStation (`/Applications/DuckStation.app`), only when no other session runs it |
+| Second emulator | windowless DuckStation regression-test host `emu/duckstation-gh3-headless/duckstation-regtest` (core `fbf93c3a`, binary SHA-256 `96a5502a0ba8ddd7…`, built for the GH3 port), with SCPH-101; never the DuckStation application |
 | Disc tools | `third_party/mkpsxiso-2.30-Darwin/bin/mkpsxiso` 2.30 |
 | Host | macOS 27.2.1, arm64 |
 | Game data | `tools/ps1/pc_manifest.txt`: 646 game files / 86,140,655 bytes, 20 music files / 584,921,448 bytes |
