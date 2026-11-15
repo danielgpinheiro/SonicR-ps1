@@ -50,6 +50,14 @@ void Srand(unsigned int seed)
     s_randomSeed = seed;
 }
 
+#ifdef SONICR_ORACLE
+/* Host oracle (PS1 port): the generator state goes into the state trace. */
+unsigned int OracleRandomState(void)
+{
+    return s_randomSeed;
+}
+#endif
+
 /**
  * InitSineTable — 0x004E1366 -> IS THIS WRONG?
  * Builds the 4096-entry sine lookup table.

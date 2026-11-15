@@ -1,10 +1,171 @@
-/* State trace of the host oracle (filled in by P01 step 4). */
+/* State trace of the host oracle: one fixed-width row of integers per race
+ * logic step. Format: docs/ps1/oracle-fields.md, reader: tools/ps1/trace.py.
+ *
+ *   "SRTRACE1" | u32 header length | header text | rows
+ *
+ * The header text names every field of a row in order ("name:type", comma
+ * separated; types i32 u32 i16 u16, little endian, no padding).
+ *
+ * A row is taken after UpdateGameLogic() and written when that frame has been
+ * drawn, so its camera fields are the camera of the same frame. */
 #include "oracle.h"
+#include "sonicr_types.h"
+#include "sonicr_globals.h"
+#include "player_struct.h"
+#include <stddef.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+extern unsigned int OracleRandomState(void);
+extern void Srand(unsigned int seed);
+extern int g_raceElapsedSec;
+
+#define RACERS 5
+
+typedef struct { const char *name; size_t off; int size; } PField;
+#define F32(m) { #m, offsetof(Player, m), 4 }
+#define F16(m) { #m, offsetof(Player, m), 2 }
+static const PField s_pf[] = {
+    F32(posX), F32(posY), F32(posZ), F32(anglePitch), F32(angleYaw), F32(angleRoll),
+    F32(velX), F32(velY), F32(velZ), F32(forwardSpeed), F32(lateralSpeed), F32(groundHeight),
+    F32(trackProgress), F32(progressHighWater), F32(lap1Time), F32(lap2Time), F32(lap3Time),
+    F32(animFrameIdx), F32(aiSegmentIdx), F32(waypointIdx), F32(lapCounter), F32(collisionLayer),
+    F16(ringCount), F16(racePosition), F16(lapsCompleted), F16(groundedFlag), F16(airTimer),
+    F16(animId), F16(loopMode), F16(itemEffectId), F16(itemEffectState), F16(abilityTimer),
+    F16(abilityState), F16(invincTimer), F16(jumpCounter), F16(finishState), F16(charId),
+    F16(moveMode),
+};
+#define NPF ((int)(sizeof(s_pf) / sizeof(s_pf[0])))
+
+static FILE *s_trace, *s_poses;
+static unsigned char s_head[256], s_body[RACERS * 256];
+static int s_headLen, s_bodyLen, s_pending;
+static uint32_t s_tick, s_pendingTick;
+static int s_races;
+
+static void put(unsigned char *buf, int *len, const void *p, int n)
+{
+    memcpy(buf + *len, p, (size_t)n);
+    *len += n;
+}
+
+static void h32(int32_t v) { put(s_head, &s_headLen, &v, 4); }
+static void h16(uint16_t v) { put(s_head, &s_headLen, &v, 2); }
+
+static FILE *open_out(const char *name)
+{
+    char path[2100];
+    snprintf(path, sizeof(path), "%s/%s", oracle_cfg()->out, name);
+    FILE *f = fopen(path, "wb");
+    if (!f) {
+        fprintf(stderr, "oracle: cannot open %s\n", path);
+        exit(2);
+    }
+    return f;
+}
+
+static void write_header(FILE *f, const char *text)
+{
+    uint32_t len = (uint32_t)strlen(text);
+    fwrite("SRTRACE1", 1, 8, f);
+    fwrite(&len, 4, 1, f);
+    fwrite(text, 1, len, f);
+}
+
+static void open_files(void)
+{
+    static int done;
+    if (done) return;
+    done = 1;
+    const OracleCfg *c = oracle_cfg();
+    if (c->trace[0]) {
+        static char h[8192];
+        int n = snprintf(h, sizeof(h),
+            "tick:u32,frame:u32,clock_ms:u32,race:u32,rng:u32,race_sec:i32,intro_countdown:i32,"
+            "race_finished:i32,race_result:i32,track:i32,num_players:i32,num_humans:i32,demo_mode:i32,"
+            "paused:i32,pad0:u16,pad1:u16,pad2:u16,pad3:u16,"
+            "cam_x:i32,cam_y:i32,cam_z:i32,cam_ox:i32,cam_oy:i32,cam_oz:i32");
+        for (int p = 0; p < RACERS; p++)
+            for (int i = 0; i < NPF; i++)
+                n += snprintf(h + n, sizeof(h) - (size_t)n, ",p%d_%s:%s", p, s_pf[i].name,
+                              s_pf[i].size == 4 ? "i32" : "i16");
+        s_trace = open_out(c->trace);
+        write_header(s_trace, h);
+    }
+    if (c->poses[0]) {
+        static char h[1024];
+        int n = snprintf(h, sizeof(h), "tick:u32,frame:u32,cam_x:i32,cam_y:i32,cam_z:i32,"
+                         "cam_ox:i32,cam_oy:i32,cam_oz:i32,far_clip:i32,clip_far:i32");
+        for (int i = 0; i < 16; i++) n += snprintf(h + n, sizeof(h) - (size_t)n, ",view%d:i32", i);
+        s_poses = open_out(c->poses);
+        write_header(s_poses, h);
+    }
+}
+
+void oracle_race_begin(void)
+{
+    const OracleCfg *c = oracle_cfg();
+    s_races++;
+    if (c->seed >= 0) Srand((unsigned int)c->seed);
+    oracle_log("oracle: race %d begins at frame %ld: track %d, players %d, humans %d, demo %d\n",
+               s_races, oracle_frame(), g_trackId, g_numPlayers, g_numHumans, g_demoMode);
+}
+
+void oracle_trace_flush(void)
+{
+    if (!s_pending) return;
+    s_pending = 0;
+    /* The frame of that tick has been drawn: these are its camera values. */
+    int32_t cam[6] = { g_camIntX, g_camIntY, g_camIntZ, g_camOrientX, g_camOrientY, g_camOrientZ };
+    if (s_trace) {
+        fwrite(s_head, 1, (size_t)s_headLen, s_trace);
+        fwrite(cam, 4, 6, s_trace);
+        fwrite(s_body, 1, (size_t)s_bodyLen, s_trace);
+    }
+    if (s_poses) {
+        int32_t row[2] = { (int32_t)s_pendingTick, (int32_t)oracle_frame() };
+        int32_t clip[2] = { g_farClipDepth, g_clipFar };
+        fwrite(row, 4, 2, s_poses);
+        fwrite(cam, 4, 6, s_poses);
+        fwrite(clip, 4, 2, s_poses);
+        fwrite(g_viewMtx, 4, 16, s_poses);
+    }
+    const OracleCfg *c = oracle_cfg();
+    if (c->ticks > 0 && (long)s_pendingTick + 1 >= c->ticks) oracle_exit(0, "tick limit");
+}
 
 void oracle_trace_tick(void)
 {
+    open_files();
+    oracle_trace_flush();       /* a tick whose frame was never drawn */
+    s_headLen = s_bodyLen = 0;
+    h32((int32_t)s_tick);
+    h32((int32_t)oracle_frame());
+    h32((int32_t)oracle_clock_peek());
+    h32(s_races);
+    h32((int32_t)OracleRandomState());
+    h32(g_raceElapsedSec);
+    h32(g_introCountdown);
+    h32(g_raceFinished);
+    h32(g_raceResult);
+    h32(g_trackId);
+    h32(g_numPlayers);
+    h32(g_numHumans);
+    h32(g_demoMode);
+    h32(g_isPaused);
+    for (int k = 0; k < 4; k++) h16(g_perPlayerInput[k]);
+    for (int p = 0; p < RACERS; p++) {
+        const unsigned char *pl = (const unsigned char *)&g_playerBase[p];
+        for (int i = 0; i < NPF; i++) put(s_body, &s_bodyLen, pl + s_pf[i].off, s_pf[i].size);
+    }
+    s_pendingTick = s_tick++;
+    s_pending = 1;
 }
 
 void oracle_trace_close(void)
 {
+    oracle_trace_flush();
+    if (s_trace) fclose(s_trace);
+    if (s_poses) fclose(s_poses);
 }

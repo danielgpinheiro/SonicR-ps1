@@ -157,7 +157,11 @@ void oracle_sound_log(const char *fmt, ...)
 void oracle_exit(int status, const char *why)
 {
     oracle_log("oracle: stop at frame %ld, clock %u ms: %s (exit %d)\n", s_frame, s_nowMs, why, status);
-    oracle_trace_close();
+    static int closing;
+    if (!closing) {
+        closing = 1;
+        oracle_trace_close();
+    }
     if (s_record) fclose(s_record);
     if (s_soundLog) fclose(s_soundLog);
     if (s_log) fclose(s_log);
@@ -172,6 +176,11 @@ uint32_t oracle_now_ms(void)
     if (++s_clockReads > CLOCK_GUARD) {
         oracle_exit(3, "a loop reads the clock without ever waiting");
     }
+    return s_nowMs;
+}
+
+uint32_t oracle_clock_peek(void)
+{
     return s_nowMs;
 }
 
@@ -213,6 +222,7 @@ void oracle_frame_end(const uint32_t *fb, int w, int h)
         snprintf(path, sizeof(path), "%s/frame%06ld.png", s_cfg.out, s_frame);
         if (!oracle_png_write(path, fb, w, h)) oracle_log("oracle: cannot write %s\n", path);
     }
+    oracle_trace_flush();
     s_frame++;
     if (s_cfg.frames > 0 && s_frame >= s_cfg.frames) oracle_exit(0, "frame limit");
 }

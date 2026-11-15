@@ -24,6 +24,10 @@
 /* Shared keystate from the platform layer */
 extern unsigned char s_keystate[256];
 
+#ifdef SONICR_ORACLE
+#include "oracle.h"     /* host oracle (PS1 port): state trace, direct start */
+#endif
+
 extern void UpdateWeatherCounters(void);
 
 /* Timer — must share a clock base with timeGetTime() on every platform.
@@ -1319,6 +1323,9 @@ race_start:
     g_raceStateCounter0 = 0;
     g_raceStateCounter1 = 0;
     DebugLog("MAIN GAME LOOP\n");
+#ifdef SONICR_ORACLE
+    oracle_race_begin();
+#endif
     g_splashCountdown = 2;
     g_renderPass = 2;
     g_netWaitFlag = 0;
@@ -1403,6 +1410,9 @@ race_start:
         }
 
         UpdateGameLogic();
+#ifdef SONICR_ORACLE
+        oracle_trace_tick();
+#endif
         g_splashPrevState = g_interlaceMode;
         if (g_netSessionActive == 0 && g_isNetworkGame == 0) {
             UpdatePerPlayerInput();

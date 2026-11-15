@@ -8,8 +8,7 @@
 #
 # - Checks the data first (tools/ps1/check_data.sh).
 # - The game folder is an APFS clone of ../SonicR_Data (cp -c: copy on write), so nothing the game writes
-#   reaches the user's install. The files the game itself writes (settings, key maps, ghosts, its own
-#   demos) are removed from the clone so every run starts from the defaults (--keep-saves keeps them).
+#   reaches the user's install. The files the game itself writes (settings, key maps, ghosts) are removed from the clone so every run starts from the defaults (--keep-saves keeps them).
 #   The clone is deleted when the run ends unless --keep.
 # - The oracle is a plain command-line process: no window, no audio device, no focus change, virtual clock.
 # - key=value pairs go to the run file (docs/ps1/oracle-fields.md). input= is resolved against the
@@ -63,7 +62,7 @@ fi
 if [ "$KEEP_SAVES" -eq 0 ]; then
     # Files the game writes (list established in docs/ps1/oracle-fields.md).
     find "$RUN/game" -maxdepth 3 \( -iname 'SONICR.INF' -o -iname 'JOYSTICK.INF' -o -iname '*.GHO' \
-        -o -iname '*2.DEM' -o -iname 'debug.log' \) -type f -delete
+        -o -iname 'debug.log' \) -type f -delete
 fi
 
 {

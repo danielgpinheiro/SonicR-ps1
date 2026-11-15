@@ -26,12 +26,15 @@ void oracle_sound_log(const char *fmt, ...);  /* <out>/sound.log, prefixed with 
 void oracle_exit(int status, const char *why);
 
 uint32_t oracle_now_ms(void);                 /* virtual clock */
+uint32_t oracle_clock_peek(void);             /* the same, not counted by the stall guard */
 void oracle_sleep_ms(int ms);                 /* the only thing that advances it */
 long oracle_frame(void);                      /* presented frames so far */
 void oracle_pads(unsigned short pad[4]);      /* pad words of the current frame */
 void oracle_frame_end(const uint32_t *fb, int w, int h);
 
+void oracle_race_begin(void);                 /* a race loop starts (main.c) */
 void oracle_trace_tick(void);                 /* once per race logic step (trace.c) */
+void oracle_trace_flush(void);                /* the frame of the last tick was drawn */
 void oracle_trace_close(void);
 
 int oracle_png_write(const char *path, const uint32_t *argb, int w, int h);
