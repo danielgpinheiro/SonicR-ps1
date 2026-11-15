@@ -80,7 +80,7 @@ int Mix_AllocateChannels(int n)
 
 int Mix_PlayChannel(int channel, Mix_Chunk *chunk, int loops)
 {
-    oracle_sound_log("sfx slot=0x%02X loops=%d ms=%u\n", channel, loops, chunk ? chunk->alen / 176u * 1000u / 1000u : 0);
+    oracle_sound_log("sfx slot=0x%02X loops=%d ms=%u\n", channel, loops, chunk ? (unsigned)((uint64_t)chunk->alen * 10u / 1764u) : 0);
     return channel;
 }
 

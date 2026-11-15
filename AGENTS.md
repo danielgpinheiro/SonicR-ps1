@@ -26,7 +26,8 @@ model, audio, file I/O and saves are PS1-native. The race is not drawn through t
 | `source/sdl/src/` | shared game code (upstream); desktop SDL build = the reference |
 | `source/dc/` | upstream's Dreamcast backend: prior art for a console port, not built here |
 | `source/ps1/` | the PlayStation program (from P03) |
-| `tools/ps1/` | host tools: manifest, data check, later the oracle wrapper, converter and harness |
+| `source/sdl/oracle/` | the host oracle's own files (headless platform, mixer stand-in, traces, autopilot); only built with `ORACLE=1` |
+| `tools/ps1/` | host tools: manifest, data check, oracle wrapper / gate / trace reader / race recorder; later the converter and harness |
 | `tools/gdbw`, `tools/gdbrelay.py` | GDB wrapper for PCSX-Redux (gdb 18 cannot attach directly) |
 | `docs/ps1/` | pins, phase reports, format and memory documents |
 | `tests/ps1/` | input logs, pose lists, synthetic fixtures |
@@ -63,7 +64,8 @@ blocker the plan did not foresee.
   taking focus; `pgrep` first, never a second instance of a binary another session runs; background run with a
   watchdog of about 60 s; kill only your own PID; launch through `#!/bin/bash` scripts (the agent shell is zsh).
 - DuckStation with `data/bios/SCPH101.BIN` as the retail-BIOS check, only when no other session runs it.
-- The desktop build is never launched with a window: the reference runs headless (P01).
+- The desktop build is never launched with a window: the reference is the oracle (`docs/ps1/oracle-fields.md`),
+  always through `tools/ps1/oracle.sh`; delete `build/oracle/runs/*` when the results are read.
 - After the runs: delete the dumps and captures you made and empty the instance folder (keep the folder).
 
 ## Build and check commands (kept current by each phase)
@@ -71,4 +73,8 @@ blocker the plan did not foresee.
 ```bash
 tools/ps1/check_data.sh ../SonicR_Data     # the user's data matches the manifest
 make -C source/sdl -j8 CC=/usr/bin/clang    # upstream desktop build (sdl2, sdl2_mixer, miniupnpc); never launch it
+make -C source/sdl ORACLE=1 -j8 CC=/usr/bin/clang          # host oracle: build/oracle/sonicr_oracle (SAN=1: sanitizers)
+tools/ps1/oracle.sh --tag t -- input=tests/ps1/inputs/race_course1.txt trace=t.bin stop_at_finish=1 frames=30000
+tools/ps1/oracle_gate.sh                   # every input log twice + attract demos: traces must be identical (44 s)
+tools/ps1/trace.py summary|print|diff|path build/oracle/runs/t/t.bin
 ```
