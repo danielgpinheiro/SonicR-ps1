@@ -1,0 +1,52 @@
+# Sonic R -> PlayStation: the PS1 program (plan PS1/docs/ports/sonic-r/77-sonic-r-ps1-port-plan.md).
+#
+#   make -C source/ps1                    the release EXE: build/ps1/release/sonicr.ps-exe
+#   make -C source/ps1 TEST=1             test build (VRAM readback, test hooks): build/ps1/test/
+#   make -C source/ps1 PERF=1             measurement build (GPU tail, counters on screen): build/ps1/perf/
+#   make -C source/ps1 disc [TEST=1|PERF=1]   + game.bin / game.cue beside the EXE (tools/ps1/mkdisc.sh)
+#   make -C source/ps1 dist               the release disc, checked, in build/ps1/dist/
+#   make -C source/ps1 test               TEST build, headless: boot words, pad, stop path (tools/ps1/selftest.sh)
+#   make -C source/ps1 clean [TEST=1|PERF=1]
+#
+# Every kind builds in its own directory, so a test build can never be mistaken for the release one. psyqo's
+# makefile runs from that directory with VPATH pointing here (build.mk). Settings that change generated code go
+# into build/ps1/<kind>/srbuild.h, rewritten only when its content changes.
+
+KIND := release
+ifeq ($(TEST),1)
+KIND := test
+endif
+ifeq ($(PERF),1)
+KIND := perf
+endif
+ifeq ($(TEST)$(PERF),11)
+$(error TEST=1 and PERF=1 are separate builds)
+endif
+
+ROOT := $(abspath $(CURDIR)/../..)
+OUT := $(ROOT)/build/ps1/$(KIND)
+
+.PHONY: all disc dist test clean
+
+all:
+	@mkdir -p $(OUT)/platform
+	@$(MAKE) --no-print-directory -C $(OUT) -f $(ROOT)/source/ps1/build.mk ROOT=$(ROOT) KIND=$(KIND)
+
+disc:
+	@$(ROOT)/tools/ps1/mkdisc.sh $(KIND)
+
+# The release image only: refuses an EXE that carries a test or measurement symbol.
+dist:
+	@$(ROOT)/tools/ps1/mkdisc.sh release
+	@if mipsel-none-elf-nm $(ROOT)/build/ps1/release/sonicr.elf | grep -q -e g_srTestBuild -e g_srPerfBuild -e vramBuf; then \
+		echo "dist: build/ps1/release/sonicr.ps-exe is a TEST or PERF build"; exit 1; fi
+	@mkdir -p $(ROOT)/build/ps1/dist
+	@cp $(ROOT)/build/ps1/release/game.bin $(ROOT)/build/ps1/release/game.cue $(ROOT)/build/ps1/dist/
+	@echo "dist: build/ps1/dist/game.bin sha256 $$(shasum -a 256 $(ROOT)/build/ps1/dist/game.bin | cut -c1-16)"
+
+test:
+	@$(ROOT)/tools/ps1/selftest.sh
+
+clean:
+	rm -rf $(OUT)/platform $(OUT)/*.o $(OUT)/*.dep $(OUT)/sonicr.elf $(OUT)/sonicr.ps-exe $(OUT)/sonicr.map \
+	       $(OUT)/srbuild.h $(OUT)/test_crc.h $(OUT)/iso $(OUT)/game.bin $(OUT)/game.cue $(OUT)/disc.xml $(OUT)/mkpsxiso.log

@@ -1,0 +1,82 @@
+#!/bin/bash
+# Masters build/ps1/<kind>/game.bin + game.cue for one build kind (release | test | perf).
+#
+#   tools/ps1/mkdisc.sh [KIND]
+#
+# The disc: SYSTEM.CNF (boots SONICR.EXE; there is no PSX.EXE), SONICR.EXE, VERSION.TXT (the repository's commit),
+# TEST.BIN (64 KiB of a fixed pseudo-random sequence; its CRC-32 is baked into build/ps1/<kind>/test_crc.h so the
+# EXE proves the disc read) and PAD.BIN (4 MiB, mastered last, so the boot test can seek far and come back).
+# No licence data is written (the image is not region-locked material; emulators and a modified console boot it).
+# Reproducible: fixed dates, no host paths or times inside the image.
+# The EXE on the disc must be the one just built: the script reads the build stamp out of the EXE and compares it
+# with build/ps1/<kind>/srbuild.h, and refuses on a mismatch.
+set -eu
+cd "$(dirname "$0")/../.."
+ROOT=$(pwd)
+KIND=${1:-release}
+case "$KIND" in release) FLAG="" ;; test) FLAG="TEST=1" ;; perf) FLAG="PERF=1" ;;
+*) echo "mkdisc.sh: unknown kind $KIND" >&2; exit 4 ;; esac
+OUT=build/ps1/$KIND
+ISO=$OUT/iso
+mkdir -p "$ISO"
+
+CRC=$(python3 - "$ISO/TEST.BIN" "$ISO/PAD.BIN" <<'PY'
+import sys, zlib
+x, out = 0x534F4E52, bytearray()          # a 32-bit linear congruential sequence, seed "SONR"
+for _ in range(65536):
+    x = (x * 1664525 + 1013904223) & 0xFFFFFFFF
+    out.append(x >> 24)
+data = bytes(out)
+pad = bytes(((i * 31 + 5) & 0xFF) for i in range(65536)) * 64  # 4 MiB
+for path, want in ((sys.argv[1], data), (sys.argv[2], pad)):
+    try:
+        same = open(path, 'rb').read() == want
+    except OSError:
+        same = False
+    if not same:
+        open(path, 'wb').write(want)
+print('%08x' % (zlib.crc32(data) & 0xFFFFFFFF))
+PY
+)
+HDR=$OUT/test_crc.h
+NEW="#define SR_TEST_CRC 0x${CRC}u"
+# make compares times to the second: an object built in the same second as the new header would pass for current,
+# so the one file that reads the header is removed with it.
+if [ ! -f "$HDR" ] || [ "$(cat "$HDR")" != "$NEW" ]; then printf '%s\n' "$NEW" >"$HDR"; rm -f "$OUT/main.o"; fi
+
+# Build (again if the CRC header was new) so the EXE carries this disc's CRC.
+if ! make -s --no-print-directory -C source/ps1 $FLAG >"$OUT/make.log" 2>&1; then
+    echo "mkdisc.sh: build failed:" >&2; grep -E 'error|Error' -A4 "$OUT/make.log" | head -30 >&2; exit 1
+fi
+
+EXE=$OUT/sonicr.ps-exe
+WANT=$(sed -n 's/^#define SR_STAMP "\(.*\)"$/\1/p' "$OUT/srbuild.h")
+if ! LC_ALL=C grep -a -q -F "$WANT" "$EXE"; then
+    echo "mkdisc.sh: $EXE does not carry the stamp '$WANT' of $OUT/srbuild.h; refusing" >&2
+    exit 1
+fi
+
+printf 'BOOT = cdrom:\\SONICR.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n' >"$ISO/SYSTEM.CNF"
+python3 tools/ps1/gen_version.py "$ISO/VERSION.TXT" "$ROOT" >/dev/null
+
+DATE=20261115000000
+cat >"$OUT/disc.xml" <<XML
+<?xml version="1.0" encoding="UTF-8"?>
+<iso_project image_name="$ROOT/$OUT/game.bin" cue_sheet="$ROOT/$OUT/game.cue">
+	<track type="data">
+		<identifiers system="PLAYSTATION" application="PLAYSTATION" volume="SONICR" volume_set="SONICR" publisher="SONICRPS1" data_preparer="MKPSXISO" creation_date="2026111500000000" modification_date="2026111500000000"/>
+		<directory_tree>
+			<file name="SYSTEM.CNF" type="data" source="$ROOT/$ISO/SYSTEM.CNF" date="$DATE"/>
+			<file name="SONICR.EXE" type="data" source="$ROOT/$EXE" date="$DATE"/>
+			<file name="VERSION.TXT" type="data" source="$ROOT/$ISO/VERSION.TXT" date="$DATE"/>
+			<file name="TEST.BIN" type="data" source="$ROOT/$ISO/TEST.BIN" date="$DATE"/>
+			<file name="PAD.BIN" type="data" source="$ROOT/$ISO/PAD.BIN" date="$DATE"/>
+		</directory_tree>
+	</track>
+</iso_project>
+XML
+
+MK=../mkpsxiso-2.30-Darwin/bin/mkpsxiso
+"$MK" -y "$OUT/disc.xml" >"$OUT/mkpsxiso.log" 2>&1 || {
+    echo "mkdisc.sh: mkpsxiso failed:" >&2; cat "$OUT/mkpsxiso.log" >&2; exit 1; }
+echo "mkdisc.sh: $KIND '$WANT', TEST.BIN crc 0x$CRC, $(stat -f %z "$OUT/game.bin") bytes, sha256 $(shasum -a 256 "$OUT/game.bin" | cut -c1-16)"

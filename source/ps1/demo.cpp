@@ -1,0 +1,219 @@
+/*
+ * The P03 demo scene: what every later phase's frame is made of, in its smallest form.
+ *
+ *   - 30 Hz: a frame is two vertical blanks, as the game's own step (plan §2.3); frame() waits for the second one.
+ *   - a cube of six Gouraud-shaded, 4-bit textured quads through the GTE (RTPT, NCLIP, RTPS, AVSZ4) into a
+ *     1,024-bucket ordering table cleared by platform/ot.hh;
+ *   - a row of status cells, one per boot test (green pass, red fail, grey pending);
+ *   - the build stamp, the pad word, and with PERF=1 the frame counters;
+ *   - the counter block g_srPerf (platform/perf.hh) filled every frame.
+ */
+#include "demo.hh"
+
+#include "srbuild.h"
+
+#include <psyqo/fixed-point.hh>
+#include <psyqo/gpu.hh>
+#include <psyqo/gte-kernels.hh>
+#include <psyqo/gte-registers.hh>
+#include <psyqo/hardware/gpu.hh>
+#include <psyqo/soft-math.hh>
+
+#include "platform/arena.hh"
+#include "platform/ot.hh"
+#include "platform/perf.hh"
+#if SR_TEST
+#include "platform/vramread.hh"
+extern volatile uint32_t g_srTestStop;
+#endif
+
+namespace sr {
+
+namespace {
+
+using namespace psyqo::trig_literals;
+
+/* The texture: 64x64 texels, 4 bits each (16 halfwords a row), at VRAM (640, 0); its 16 colours at (640, 64). */
+constexpr int kTexX = 640, kTexY = 0, kTexSize = 64;
+constexpr int kClutX = 640, kClutY = 64;
+constexpr uint32_t kTpage = (kTexX / 64) | ((kTexY / 256) << 4); /* 4-bit colour, blend mode unused */
+constexpr uint32_t kClut = (kClutY << 6) | (kClutX / 16);
+
+/* Cube (nugget's cube example): 8 vertices at +-0.05, 6 quads wound clockwise from outside. */
+constexpr int kFaceVerts[6][4] = {{0, 1, 2, 3}, {6, 7, 4, 5}, {4, 5, 0, 1}, {7, 6, 3, 2}, {6, 4, 2, 0}, {5, 7, 1, 3}};
+constexpr psyqo::Vec3 kCubeVertex[8] = {
+    {.x = -0.05, .y = -0.05, .z = -0.05}, {.x = 0.05, .y = -0.05, .z = -0.05}, {.x = -0.05, .y = 0.05, .z = -0.05},
+    {.x = 0.05, .y = 0.05, .z = -0.05},   {.x = -0.05, .y = -0.05, .z = 0.05}, {.x = 0.05, .y = -0.05, .z = 0.05},
+    {.x = -0.05, .y = 0.05, .z = 0.05},   {.x = 0.05, .y = 0.05, .z = 0.05},
+};
+/* A colour per vertex (BGR in the low 24 bits; 0x80 = the texel unchanged): the shading is visibly per vertex. */
+constexpr uint32_t kVertexColor[8] = {0x808080, 0x2020ff, 0x20ff20, 0x20ffff, 0xff2020, 0xff20ff, 0xffff20, 0xffffff};
+constexpr uint32_t kUv[4] = {0x0000, 0x003f, 0x3f00, 0x3f3f}; /* v << 8 | u for the quad's corners A, B, C, D */
+
+}  // namespace
+
+void DemoScene::uploadTexture() {
+    static uint16_t texels[(kTexSize / 4) * kTexSize];
+    for (int y = 0; y < kTexSize; y++)
+        for (int x = 0; x < kTexSize; x += 4) {
+            uint16_t word = 0;
+            for (int k = 0; k < 4; k++) {
+                /* 8x8 checks of two colours per quadrant, and a one-texel frame in colour 15 */
+                const int px = x + k;
+                int index = 1 + (((px >> 3) ^ (y >> 3)) & 1) + 2 * ((px >> 5) + 2 * (y >> 5));
+                if (px == 0 || y == 0 || px == kTexSize - 1 || y == kTexSize - 1) index = 15;
+                word |= (uint16_t)(index << (4 * k));
+            }
+            texels[y * (kTexSize / 4) + x / 4] = word;
+        }
+    static const uint16_t clut[16] = {
+        0x0000, 0xffff, 0xb18c, 0xfe1f, 0x994c, 0x83ff, 0x81ac, 0xffe0, 0xb180, 0xfc1f, 0x980c, 0x83e0, 0x8180, 0, 0,
+        0x8000 | 0x7fff, /* every used entry has the mask bit set: never the transparent colour */
+    };
+    gpu().uploadToVRAM(texels, {.pos = {{.x = kTexX, .y = kTexY}}, .size = {{.w = kTexSize / 4, .h = kTexSize}}});
+    gpu().uploadToVRAM(clut, {.pos = {{.x = kClutX, .y = kClutY}}, .size = {{.w = 16, .h = 1}}});
+}
+
+void DemoScene::start(StartReason) {
+    srOtClear(m_ot[0].m_table, kOtBuckets);
+    srOtClear(m_ot[1].m_table, kOtBuckets);
+    psyqo::GTE::clear<psyqo::GTE::Register::TRX, psyqo::GTE::Unsafe>();
+    psyqo::GTE::clear<psyqo::GTE::Register::TRY, psyqo::GTE::Unsafe>();
+    psyqo::GTE::write<psyqo::GTE::Register::TRZ, psyqo::GTE::Unsafe>(1024); /* a cube about 120 pixels across */
+    psyqo::GTE::write<psyqo::GTE::Register::OFX, psyqo::GTE::Unsafe>(psyqo::FixedPoint<16>(160.0).raw());
+    psyqo::GTE::write<psyqo::GTE::Register::OFY, psyqo::GTE::Unsafe>(psyqo::FixedPoint<16>(124.0).raw());
+    psyqo::GTE::write<psyqo::GTE::Register::H, psyqo::GTE::Unsafe>(300);
+    psyqo::GTE::write<psyqo::GTE::Register::ZSF3, psyqo::GTE::Unsafe>(kOtBuckets / 3);
+    psyqo::GTE::write<psyqo::GTE::Register::ZSF4, psyqo::GTE::Unsafe>(kOtBuckets / 4);
+}
+
+void DemoScene::frame() {
+    const uint16_t h0 = lines();
+    const uint32_t flip = gpu().getFrameCount();
+    const uint32_t vsyncs = flip - m_lastFlip;
+    m_lastFlip = flip;
+    g_srPerf[kPfVsyncs] = vsyncs;
+    if (g_srFrame > 1 && vsyncs > 2) g_srPerf[kPfSlow] = g_srPerf[kPfSlow] + 1;
+#if SR_TEST
+    if (g_srTestStop) stop("test: the allocation-failure path");
+    if (!vramPoll(gpu())) return; /* a VRAM readback owns this frame */
+#endif
+#if SR_PERF
+    /* The previous frame's chain went to the GPU at the flip: wait it out and count the lines (measurement build
+     * only: the release build draws while the next frame is built). GPUSTAT bit 26 = ready for a command. */
+    gpu().waitChainIdle();
+    while ((psyqo::Hardware::GPU::Ctrl & 0x04000000u) == 0) {
+    }
+    const uint32_t tail = (uint16_t)(lines() - h0);
+    g_srPerf[kPfGpuTail] = tail;
+    if (tail > g_srPerf[kPfGpuTailMost]) g_srPerf[kPfGpuTailMost] = tail;
+#endif
+    const uint16_t h1 = lines();
+    if (!m_texReady) {
+        uploadTexture();
+        m_texReady = true;
+    }
+    const int parity = gpu().getParity();
+    auto &ot = m_ot[parity];
+    uint32_t prims = 0, words = 0;
+
+    auto &clear = m_clear[parity];
+    gpu().getNextClear(clear.primitive, {{.r = 0x10, .g = 0x18, .b = 0x30}});
+    gpu().chain(clear);
+
+    /* Status cells: one per boot test, 16x10, along the top. */
+    for (unsigned i = 0; i < kTestCount; i++) {
+        auto &cell = m_cell[parity][i];
+        const uint32_t bit = 1u << i;
+        uint32_t c = 0x505050;
+        if (g_srFail & bit) c = 0x1010e0;
+        else if (g_srPass & bit) c = 0x10d010;
+        cell.primitive.color = 0x60000000u | c;
+        cell.primitive.xy = (8u << 16) | (8u + i * 20u);
+        cell.primitive.wh = (10u << 16) | 16u;
+        ot.insert(cell, 0);
+        prims++;
+        words += 3;
+    }
+
+    /* Pad 1 as a word: the runner presses buttons and reads it back. */
+    uint32_t padWord = 0;
+    if (m_pad->isPadConnected(PS1Pad::Pad::Pad1a)) {
+        padWord = 0x80000000u;
+        for (unsigned b = 0; b < 16; b++)
+            if (m_pad->isButtonPressed(PS1Pad::Pad::Pad1a, (PS1Pad::Button)b)) padWord |= 1u << b;
+    }
+    g_srPad = padWord;
+
+    /* Cube. */
+    psyqo::Matrix33 rot = psyqo::SoftMath::generateRotationMatrix33(m_angleX, psyqo::SoftMath::Axis::X, m_trig);
+    const psyqo::Matrix33 rotY = psyqo::SoftMath::generateRotationMatrix33(m_angleY, psyqo::SoftMath::Axis::Y, m_trig);
+    psyqo::SoftMath::multiplyMatrix33(rotY, rot, &rot);
+    psyqo::GTE::writeUnsafe<psyqo::GTE::PseudoRegister::Rotation>(rot);
+    m_angleX += 0.010_pi;
+    m_angleY += 0.014_pi;
+    int drawn = 0;
+    for (int f = 0; f < 6; f++) {
+        uint32_t p[4];
+        psyqo::GTE::writeUnsafe<psyqo::GTE::PseudoRegister::V0>(kCubeVertex[kFaceVerts[f][0]]);
+        psyqo::GTE::writeUnsafe<psyqo::GTE::PseudoRegister::V1>(kCubeVertex[kFaceVerts[f][1]]);
+        psyqo::GTE::writeSafe<psyqo::GTE::PseudoRegister::V2>(kCubeVertex[kFaceVerts[f][2]]);
+        psyqo::GTE::Kernels::rtpt();
+        psyqo::GTE::Kernels::nclip();
+        int32_t mac0 = 0;
+        psyqo::GTE::read<psyqo::GTE::Register::MAC0>(reinterpret_cast<uint32_t *>(&mac0));
+        if (mac0 <= 0) continue;
+        /* RTPT leaves the three projected points in SXY0-2; RTPS of the fourth pushes them, so read them first. */
+        psyqo::GTE::read<psyqo::GTE::Register::SXY0>(&p[0]);
+        psyqo::GTE::read<psyqo::GTE::Register::SXY1>(&p[1]);
+        psyqo::GTE::read<psyqo::GTE::Register::SXY2>(&p[2]);
+        psyqo::GTE::writeSafe<psyqo::GTE::PseudoRegister::V0>(kCubeVertex[kFaceVerts[f][3]]);
+        psyqo::GTE::Kernels::rtps();
+        psyqo::GTE::Kernels::avsz4();
+        int32_t z = 0;
+        psyqo::GTE::read<psyqo::GTE::Register::OTZ>(reinterpret_cast<uint32_t *>(&z));
+        if (z < 2 || z >= (int32_t)kOtBuckets) continue;
+        psyqo::GTE::read<psyqo::GTE::Register::SXY2>(&p[3]);
+        QuadGT &q = m_face[parity][drawn++].primitive;
+        q.colorA = 0x3c000000u | kVertexColor[kFaceVerts[f][0]];
+        q.colorB = kVertexColor[kFaceVerts[f][1]];
+        q.colorC = kVertexColor[kFaceVerts[f][2]];
+        q.colorD = kVertexColor[kFaceVerts[f][3]];
+        q.xyA = p[0];
+        q.xyB = p[1];
+        q.xyC = p[2];
+        q.xyD = p[3];
+        q.uvA = kUv[0] | (kClut << 16);
+        q.uvB = kUv[1] | (kTpage << 16);
+        q.uvC = kUv[2];
+        q.uvD = kUv[3];
+        ot.insert(m_face[parity][drawn - 1], z);
+        prims++;
+        words += 12;
+    }
+    if (drawn > 0) g_srPass = g_srPass | (1u << kTestCube);
+    gpu().chain(ot);
+
+    const psyqo::Color grey = {{.r = 0xc0, .g = 0xc0, .b = 0xc0}};
+    m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);
+    m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
+#if SR_PERF
+    m_font->chainprintf(gpu(), {{.x = 120, .y = 8}}, grey, "cpu %u gpu %u prims %u", (unsigned)g_srPerf[kPfBuildLines],
+                        (unsigned)g_srPerf[kPfGpuTail], (unsigned)g_srPerf[kPfPrims]);
+#endif
+
+    g_srPerf[kPfPrims] = prims + 1; /* + the clear */
+    g_srPerf[kPfChainWords] = words + 3;
+    const uint32_t build = (uint16_t)(lines() - h1);
+    perfMemory(); /* after the build time is taken: its stack scan is the harness's cost, not the frame's */
+    if (g_srPerf[kPfStackGuard]) g_srFail = g_srFail | (1u << kTestStack);
+    g_srPerf[kPfBuildLines] = build;
+    if (build > g_srPerf[kPfBuildMost] && g_srFrame > 1) g_srPerf[kPfBuildMost] = build;
+    g_srPerf[kPfFrames] = g_srPerf[kPfFrames] + 1;
+    g_srFrame = g_srFrame + 1;
+
+    /* 30 Hz: psyqo flips at the first vertical blank after frame() returns, so return after the first one. */
+    while (gpu().getLiveFrameCount() - flip < 2) gpu().pumpCallbacks();
+}
+
+}  // namespace sr

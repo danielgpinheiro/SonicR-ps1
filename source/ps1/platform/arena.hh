@@ -1,0 +1,47 @@
+/*
+ * Arenas (plan D6): one fixed range of RAM per lifetime, bump allocated, with a high-water mark. Nothing is freed
+ * singly: the owner of a lifetime resets its arena.
+ *
+ *   resident  boot to power-off (shared textures' tables, sound banks' tables, the game's static data moved here)
+ *   course    one race: the course pack and the racers
+ *   screen    one front-end screen (and the fiber's stack, P07)
+ *
+ * The pools are .bss arrays, so the linker map shows the whole memory plan and the psyqo heap (what is left above
+ * .bss) can never overlap them. The sizes here are P03 placeholders: P06 sets them from the measured working set.
+ * alloc() returns null and counts the failure; allocOrStop() stops the program on the error screen with a message.
+ */
+#pragma once
+
+#include <stdint.h>
+
+namespace sr {
+
+enum ArenaKind : unsigned { kArResident, kArCourse, kArScreen, kArCount };
+enum ArenaStat : unsigned { kAsBytes, kAsUsed, kAsMost, kAsFailed, kAsCount };
+
+constexpr uint32_t kArenaBytes[kArCount] = {64 * 1024, 512 * 1024, 96 * 1024};
+
+class Arena {
+  public:
+    void setup(ArenaKind kind, uint8_t *base, uint32_t bytes);
+    void reset();
+    uint8_t *alloc(uint32_t bytes, uint32_t align = 4);
+    uint8_t *allocOrStop(uint32_t bytes, const char *what, uint32_t align = 4);
+    uint32_t room() const { return (uint32_t)(m_end - m_low); }
+
+  private:
+    void note();
+    uint8_t *m_base = nullptr, *m_end = nullptr, *m_low = nullptr;
+    ArenaKind m_kind = kArResident;
+};
+
+extern Arena g_arena[kArCount];
+void arenaInit();
+
+/* Stops the game on a red screen with the message, also on the TTY and in g_srStopMessage (main.cpp). */
+[[noreturn]] void stop(const char *message);
+
+}  // namespace sr
+
+extern volatile uint32_t g_srArena[sr::kArCount][sr::kAsCount];
+extern const char *volatile g_srStopMessage;
