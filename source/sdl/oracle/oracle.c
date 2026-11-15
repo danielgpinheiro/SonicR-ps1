@@ -1,0 +1,218 @@
+/* Host oracle core: run file, virtual clock, frame counter, input script,
+ * picture dump, logs, stop conditions. Built only with `make ORACLE=1`. */
+#include "oracle.h"
+#include <stdarg.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define CLOCK_GUARD 20000000L   /* clock reads without a sleep before giving up */
+
+static OracleCfg s_cfg;
+static int s_cfgRead;
+static FILE *s_log, *s_soundLog, *s_record;
+static uint32_t s_nowMs;
+static long s_frame;
+static long s_clockReads;
+
+/* Input script, expanded: 4 pad words per frame. Past the end: no buttons. */
+static unsigned short (*s_script)[4];
+static long s_scriptFrames;
+
+static FILE *out_open(const char *name, const char *mode)
+{
+    char path[2100];
+    if (name[0] == '/') snprintf(path, sizeof(path), "%s", name);
+    else snprintf(path, sizeof(path), "%s/%s", s_cfg.out, name);
+    FILE *f = fopen(path, mode);
+    if (!f) {
+        fprintf(stderr, "oracle: cannot open %s\n", path);
+        exit(2);
+    }
+    return f;
+}
+
+static void copy_str(char *dst, size_t n, const char *src)
+{
+    snprintf(dst, n, "%s", src);
+}
+
+static void load_script(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "oracle: cannot open input script %s\n", path);
+        exit(2);
+    }
+    char line[256];
+    long cap = 0;
+    while (fgets(line, sizeof(line), f)) {
+        long start, count;
+        unsigned int w[4] = {0, 0, 0, 0};
+        if (line[0] == '#' || line[0] == '\n') continue;
+        int n = sscanf(line, "%ld %ld %x %x %x %x", &start, &count, &w[0], &w[1], &w[2], &w[3]);
+        if (n < 3 || start < 0 || count < 1) {
+            fprintf(stderr, "oracle: bad input script line: %s", line);
+            exit(2);
+        }
+        long end = start + count;
+        if (end > cap) {
+            long ncap = end + 4096;
+            s_script = realloc(s_script, (size_t)ncap * sizeof(*s_script));
+            if (!s_script) exit(2);
+            memset(s_script + cap, 0, (size_t)(ncap - cap) * sizeof(*s_script));
+            cap = ncap;
+        }
+        for (long i = start; i < end; i++)
+            for (int k = 0; k < 4; k++) s_script[i][k] = (unsigned short)w[k];
+        if (end > s_scriptFrames) s_scriptFrames = end;
+    }
+    fclose(f);
+}
+
+const OracleCfg *oracle_cfg(void)
+{
+    if (s_cfgRead) return &s_cfg;
+    s_cfgRead = 1;
+    s_cfg.seed = -1;
+    s_cfg.course = s_cfg.character = s_cfg.mode = s_cfg.weather = s_cfg.tod = -1;
+    s_cfg.laps = s_cfg.players = s_cfg.demo = -1;
+    copy_str(s_cfg.out, sizeof(s_cfg.out), ".");
+    const char *run = getenv("SR_ORACLE_RUN");
+    if (!run) {
+        fprintf(stderr, "oracle: SR_ORACLE_RUN is not set (use tools/ps1/oracle.sh)\n");
+        exit(2);
+    }
+    FILE *f = fopen(run, "r");
+    if (!f) {
+        fprintf(stderr, "oracle: cannot open run file %s\n", run);
+        exit(2);
+    }
+    char line[2200];
+    while (fgets(line, sizeof(line), f)) {
+        line[strcspn(line, "\r\n")] = 0;
+        char *eq = strchr(line, '=');
+        if (line[0] == '#' || line[0] == 0 || !eq) continue;
+        *eq = 0;
+        const char *k = line, *v = eq + 1;
+        if (!strcmp(k, "game")) copy_str(s_cfg.game, sizeof(s_cfg.game), v);
+        else if (!strcmp(k, "out")) copy_str(s_cfg.out, sizeof(s_cfg.out), v);
+        else if (!strcmp(k, "input")) copy_str(s_cfg.input, sizeof(s_cfg.input), v);
+        else if (!strcmp(k, "record")) copy_str(s_cfg.record, sizeof(s_cfg.record), v);
+        else if (!strcmp(k, "trace")) copy_str(s_cfg.trace, sizeof(s_cfg.trace), v);
+        else if (!strcmp(k, "poses")) copy_str(s_cfg.poses, sizeof(s_cfg.poses), v);
+        else if (!strcmp(k, "dump")) copy_str(s_cfg.dump, sizeof(s_cfg.dump), v);
+        else if (!strcmp(k, "frames")) s_cfg.frames = atol(v);
+        else if (!strcmp(k, "ticks")) s_cfg.ticks = atol(v);
+        else if (!strcmp(k, "seed")) s_cfg.seed = atol(v);
+        else if (!strcmp(k, "race")) s_cfg.race = atoi(v);
+        else if (!strcmp(k, "course")) s_cfg.course = atoi(v);
+        else if (!strcmp(k, "character")) s_cfg.character = atoi(v);
+        else if (!strcmp(k, "mode")) s_cfg.mode = atoi(v);
+        else if (!strcmp(k, "weather")) s_cfg.weather = atoi(v);
+        else if (!strcmp(k, "tod")) s_cfg.tod = atoi(v);
+        else if (!strcmp(k, "laps")) s_cfg.laps = atoi(v);
+        else if (!strcmp(k, "players")) s_cfg.players = atoi(v);
+        else if (!strcmp(k, "autopilot")) s_cfg.autopilot = atoi(v);
+        else if (!strcmp(k, "demo")) s_cfg.demo = atoi(v);
+        else if (!strcmp(k, "stop_at_finish")) s_cfg.stop_at_finish = atoi(v);
+        else {
+            fprintf(stderr, "oracle: unknown run-file key '%s'\n", k);
+            exit(2);
+        }
+    }
+    fclose(f);
+    if (!s_cfg.game[0]) {
+        fprintf(stderr, "oracle: the run file has no game= line\n");
+        exit(2);
+    }
+    s_log = out_open("oracle.log", "w");
+    s_soundLog = out_open("sound.log", "w");
+    if (s_cfg.input[0]) load_script(s_cfg.input);
+    if (s_cfg.record[0]) s_record = out_open(s_cfg.record, "w");
+    oracle_log("oracle: game=%s frames=%ld ticks=%ld script=%ld frames\n",
+               s_cfg.game, s_cfg.frames, s_cfg.ticks, s_scriptFrames);
+    return &s_cfg;
+}
+
+void oracle_log(const char *fmt, ...)
+{
+    oracle_cfg();
+    va_list ap;
+    va_start(ap, fmt);
+    vfprintf(s_log, fmt, ap);
+    va_end(ap);
+}
+
+void oracle_sound_log(const char *fmt, ...)
+{
+    oracle_cfg();
+    va_list ap;
+    fprintf(s_soundLog, "%ld ", s_frame);
+    va_start(ap, fmt);
+    vfprintf(s_soundLog, fmt, ap);
+    va_end(ap);
+}
+
+void oracle_exit(int status, const char *why)
+{
+    oracle_log("oracle: stop at frame %ld, clock %u ms: %s (exit %d)\n", s_frame, s_nowMs, why, status);
+    oracle_trace_close();
+    if (s_record) fclose(s_record);
+    if (s_soundLog) fclose(s_soundLog);
+    if (s_log) fclose(s_log);
+    /* _Exit: the game's atexit handler (settings save) is part of a normal
+     * quit, not of a reference run that stops at a chosen frame. */
+    fflush(NULL);
+    _Exit(status);
+}
+
+uint32_t oracle_now_ms(void)
+{
+    if (++s_clockReads > CLOCK_GUARD) {
+        oracle_exit(3, "a loop reads the clock without ever waiting");
+    }
+    return s_nowMs;
+}
+
+void oracle_sleep_ms(int ms)
+{
+    if (ms > 0) s_nowMs += (uint32_t)ms;
+    s_clockReads = 0;
+}
+
+long oracle_frame(void)
+{
+    return s_frame;
+}
+
+void oracle_pads(unsigned short pad[4])
+{
+    oracle_cfg();
+    for (int k = 0; k < 4; k++) pad[k] = s_frame < s_scriptFrames ? s_script[s_frame][k] : 0;
+}
+
+static int dump_wanted(long frame)
+{
+    const char *p = s_cfg.dump;
+    while (*p) {
+        char *end;
+        long v = strtol(p, &end, 10);
+        if (end == p) break;
+        if (v == frame) return 1;
+        p = *end ? end + 1 : end;
+    }
+    return 0;
+}
+
+void oracle_frame_end(const uint32_t *fb, int w, int h)
+{
+    oracle_cfg();
+    if (fb && s_cfg.dump[0] && dump_wanted(s_frame)) {
+        char path[1200];
+        snprintf(path, sizeof(path), "%s/frame%06ld.png", s_cfg.out, s_frame);
+        if (!oracle_png_write(path, fb, w, h)) oracle_log("oracle: cannot write %s\n", path);
+    }
+    s_frame++;
+    if (s_cfg.frames > 0 && s_frame >= s_cfg.frames) oracle_exit(0, "frame limit");
+}

@@ -35,7 +35,9 @@
 
 #ifdef SONICR_SOFT_RENDER
 
-#ifdef __APPLE__
+#ifdef SONICR_ORACLE
+#include "oracle.h"             /* headless reference build: no GL at all */
+#elif defined(__APPLE__)
 #include <OpenGL/gl.h>
 #elif defined(_WIN32)
 #include <GL/glew.h>
@@ -526,6 +528,10 @@ void R_EndFrame(void)
  */
 void FlipD3D(void)
 {
+#ifdef SONICR_ORACLE
+    /* No window: the frame ends here (optional PNG dump, frame counter). */
+    oracle_frame_end(s_fb, s_fbW, s_fbH);
+#else
     int winW, winH;
     platform_get_drawable_size(&winW, &winH);
 
@@ -594,6 +600,7 @@ void FlipD3D(void)
 
     glDisable(GL_TEXTURE_2D);
     platform_gl_swap();
+#endif /* SONICR_ORACLE */
 }
 
 void R_Flip(void)

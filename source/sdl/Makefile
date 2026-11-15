@@ -91,6 +91,38 @@ else
   FLOAT32_CFLAGS =
 endif
 
+# Host oracle (PS1 port, P01): `make ORACLE=1` builds a headless, deterministic
+# reference binary — no SDL, no OpenGL, no mixer, virtual clock, scripted pads,
+# per-tick state trace. The SDL platform and sound files are left out and
+# oracle/*.c takes their place; it draws through the software backend (SOFT=1)
+# with the present replaced by an optional PNG dump. `SAN=1` keeps the
+# sanitizers on (own build directory). The normal build is not affected.
+ORACLE ?= 0
+SAN ?= 0
+TARGET_NAME = sonicr
+ifeq ($(ORACLE),1)
+  SOFT = 1
+  TARGET_NAME = sonicr_oracle
+  ifeq ($(SAN),1)
+    BUILDDIR = ../../build/oracle-san
+  else
+    BUILDDIR = ../../build/oracle
+    SANITIZE =
+  endif
+  ORACLE_SRC = $(wildcard oracle/*.c)
+  ORACLE_OBJS = $(patsubst oracle/%.c, $(BUILDDIR)/oracle/%.o, $(ORACLE_SRC))
+  # oracle/shim holds stand-in <SDL.h> / <SDL_mixer.h>, so the upstream sound
+  # files compile unchanged against a mixer that plays nothing (oracle/sdl_fake.c).
+  ORACLE_CFLAGS = -DSONICR_ORACLE -Ioracle -ffp-contract=off
+  SDL_CFLAGS = -Ioracle/shim
+  CSRC := $(filter-out $(SRCDIR)/platform/platform_sdl.c, $(CSRC))
+  GL_LIBS =
+  SDL_LIBS =
+else
+  ORACLE_OBJS =
+  ORACLE_CFLAGS =
+endif
+
 # Software wireframe backend: r_soft_backend.c replaces r_gl_backend.c and
 # render_gl.c (they gate themselves out under the define). No header deps in
 # this Makefile — run `make clean` when toggling.
@@ -110,14 +142,14 @@ CFLAGS = -I$(SRCDIR) -std=c11 -Os -g -Wall -Wextra -Werror \
          -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast \
          -DSONICR_SDL -DSONICR_DEBUG_LOG \
          $(PLATFORM_CFLAGS) $(GL_CFLAGS) \
-         $(SDL_CFLAGS) $(MATCHMAKER_CFLAGS) $(FLOAT32_CFLAGS) $(SOFT_CFLAGS)
+         $(SDL_CFLAGS) $(MATCHMAKER_CFLAGS) $(FLOAT32_CFLAGS) $(SOFT_CFLAGS) $(ORACLE_CFLAGS)
 LDFLAGS = $(SANITIZE) $(GL_LIBS) -lm $(SDL_LIBS) $(MATCHMAKER_LIBS) $(EXTRA_LDFLAGS)
 
 # Object files
 COBJS = $(patsubst $(SRCDIR)/%.c, $(BUILDDIR)/%.o, $(CSRC))
-OBJS = $(COBJS)
+OBJS = $(COBJS) $(ORACLE_OBJS)
 
-TARGET = $(BUILDDIR)/sonicr
+TARGET = $(BUILDDIR)/$(TARGET_NAME)
 
 # Release build: no sanitizers, full optimization
 RELEASE_BUILDDIR = build-release
@@ -143,6 +175,10 @@ $(BUILDDIR)/excluded/%.o: $(SRCDIR)/excluded/%.c | $(BUILDDIR)/excluded
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILDDIR)/%.o: $(SRCDIR)/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILDDIR)/oracle/%.o: oracle/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 
