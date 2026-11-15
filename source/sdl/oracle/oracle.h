@@ -54,6 +54,9 @@ void oracle_census_class(int c);
 void oracle_census_obj(int what);
 void oracle_census_prim(const float *xy, int n, unsigned alphaMin, unsigned alphaMax,
                         int clipX0, int clipY0, int clipX1, int clipY1, int fbW, int fbH);
+/* One view's water band: horizon line, clip rectangle and band height in the game's screen units. */
+void oracle_census_view(int horizon, int top, int bottom, int left, int right, double bandH,
+                        int screenW, int screenH, int hasWater);
 void oracle_census_frame_end(void);
 void oracle_census_close(void);
 int oracle_far(int farClip);                  /* far distance after the far_pct run key */

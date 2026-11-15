@@ -12,7 +12,10 @@ CPU (budget 565,000 clocks of a 30 fps frame for rendering):
   vertices = 1.5 x course faces tested + 2 x other primitives; tested = course faces seen + other primitives
 GPU (budget 1,128,960 clocks): 6,545 clear + primitives x 495 (Gouraud-textured quad) or x 215 (flat-
   textured quad) + covered pixels x 1 + 10 per 16 pixels (texture cache).
-"water off" removes the PC water-reflection mesh (about 360 primitives and 85-150 thousand pixels a frame).
+Water "strips" (decision of gate G1, 2026-11-15) replaces the PC water-reflection mesh (about 360 Gouraud
+quads and 85-150 thousand pixels a frame) by the PS1 form: WATER_ROWS x WATER_COLS flat-textured strips of
+the sky over the reflection band, and one plain quad over the rest of the area below the horizon; the band
+and the area below the horizon are measured per tick by the oracle (band_area, below_area).
 """
 import argparse
 import os
@@ -22,18 +25,32 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from census_stats import load, derive, pct  # noqa: E402
 
 CPU_BUDGET, GPU_BUDGET = 565000, 1128960
+WATER_ROWS, WATER_COLS = 8, 6      # 8 rows is the retail game's own row count
 
 
 def price(r, water):
-    drawn = r["scene_prims"] - (0 if water else r["water_prims"])
-    area = r["scene_area"] - (0 if water else r["water_area"])
+    """water: True = the PC mesh as drawn, False = the PS1 strips."""
+    if water or r["water_prims"] == 0:
+        strips, plain = 0, 0
+        drawn = r["scene_prims"]
+        area = r["scene_area"]
+        px = area + area / 16 * 10
+    else:
+        strips = WATER_ROWS * WATER_COLS if r["band_area"] > 0 else 0
+        plain = 1 if r["below_area"] > r["band_area"] else 0
+        drawn = r["scene_prims"] - r["water_prims"]
+        rest = r["scene_area"] - r["water_area"]
+        area = rest + r["below_area"]
+        # textured pixels pay the texture cache term, the plain quad does not
+        px = (rest + r["band_area"]) * (1 + 10 / 16) + (r["below_area"] - r["band_area"])
     other = drawn - r["world_prims"]
     tested = r["poly_seen"] + other
     verts = 1.5 * r["poly_seen"] + 2 * other
-    cpu_c = 40 * verts + 92 * tested + 179 * drawn
-    cpu_l = 20 * verts + 25 * tested + 120 * drawn
-    px = area + area / 16 * 10
-    return drawn, area, cpu_c, cpu_l, 6545 + 495 * drawn + px, 6545 + 215 * drawn + px
+    simple = strips + plain                 # screen-space quads: no transform, a packet write each
+    cpu_c = 40 * verts + 92 * tested + 179 * drawn + 179 * simple
+    cpu_l = 20 * verts + 25 * tested + 120 * drawn + 120 * simple
+    fixed = 6545 + 215 * strips + 130 * plain + px
+    return drawn + simple, area, cpu_c, cpu_l, fixed + 495 * drawn, fixed + 215 * drawn
 
 
 def main():
@@ -49,8 +66,8 @@ def main():
             if not os.path.exists(path):
                 continue
             rows = [derive(r) for r in load(path) if r["tick"] >= 210]
-            for water in ((True, False) if c != 5 else (True,)):
-                if water and far not in (100, 60):
+            for water in ((True, False) if c != 5 else (False,)):
+                if water and far != 100:
                     continue
                 v = [price(r, water) for r in rows]
 
@@ -59,7 +76,7 @@ def main():
 
                 def pc(i, budget):
                     return f"{col(i, .95) / budget * 100:.0f} % / {col(i, 1) / budget * 100:.0f} %"
-                print(f"| {c} | {far} % | {'PC' if water else 'off'} | "
+                print(f"| {c} | {far} % | {'PC mesh' if water else ('strips' if c != 5 else 'none')} | "
                       f"{col(0, .5):.0f} / {col(0, .95):.0f} / {col(0, 1):.0f} | "
                       f"{col(1, .5) / 76800:.1f} / {col(1, 1) / 76800:.1f} | {pc(2, CPU_BUDGET)} | "
                       f"{pc(3, CPU_BUDGET)} | {pc(4, GPU_BUDGET)} | {pc(5, GPU_BUDGET)} |")

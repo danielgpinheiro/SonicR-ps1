@@ -44,6 +44,13 @@ at a time, each verified with evidence, then **committed and pushed** (prefixes 
 report. Stop only for hard choices: gates G1 (after P02) and G2 (after P05), publication, anything destructive, a
 blocker the plan did not foresee.
 
+## Rule for effects (user, 2026-11-15, plan D17)
+
+Draw distance is the first thing to give (target: the game's level 2, about 60 % of the PC distance). An effect
+of the original game — water reflection, lighting tables, weather, shadows, fade — is **never removed** to save
+time or memory: it is simplified (fewer rows or steps, lower resolution, a cheaper primitive) and compared with
+the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility.md` §8, §10.
+
 ## Data rules
 
 - The user's game data is reached through the workspace shim `../SonicR_Data` (→ `PS1/data/sonic-r`, the 1998 PC
@@ -82,4 +89,5 @@ tools/ps1/census_sweep.sh                  # draw census of the five races at 10
 python3 tools/ps1/census_cost.py           # the sweep priced with the workspace's CPU / GPU figures (INFERRED)
 python3 -I tools/ps1/texcensus.py report   # texture cells used, 4-bit / 8-bit; json OUT for vramplan.py --check
 tools/ps1/check_link.sh                    # MIPS size of the shared code and its soft-float call sites
+python3 -I tools/ps1/grdcheck.py           # racer lighting tables: size and error of smaller storage forms
 ```

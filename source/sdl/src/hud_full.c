@@ -18,9 +18,13 @@
 #include "oracle.h"             /* draw census of the headless reference build */
 #define ORC_CLASS(c) oracle_census_class(c)
 #define ORC_OBJ(w) oracle_census_obj(w)
+#define ORC_VIEW(vp) oracle_census_view(g_parallaxState[(vp) * 7], g_clipTop, g_clipBottom, g_clipLeft, \
+    g_clipRight, (double)g_projScaleY * 0.5, g_screenWidthFull, g_screenHeight, \
+    g_trackId != TRACK_RADIANT_EMERALD)
 #else
 #define ORC_CLASS(c) ((void)0)
 #define ORC_OBJ(w) ((void)0)
+#define ORC_VIEW(vp) ((void)0)
 #endif
 #ifdef SONICR_DC
 extern void R_SetTileClip(int sx, int sy, int ex, int ey);
@@ -631,6 +635,7 @@ void RenderHUD(void)
 #endif
 
         ComputeParallaxAndPlayfieldState(vp, g_currentRenderCam);
+        ORC_VIEW(vp);
 
         ORC_CLASS(ORC_SKY);
         RenderParallaxStripsD3D((int)vp);

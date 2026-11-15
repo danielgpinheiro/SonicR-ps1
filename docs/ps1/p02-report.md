@@ -84,5 +84,6 @@ written into the data folder.
 
 ## Next step
 
-Gate G1: the user's decision on the configuration of the feasibility report §8. Then P03 (psyqo skeleton, disc,
+Gate G1 was answered on 2026-11-15: go, with the draw distance cut and every effect kept (simplified where
+heavy) — feasibility report §8 and §10. Next P03 (psyqo skeleton, disc,
 harness) and P04 (converter), each with its plan first.

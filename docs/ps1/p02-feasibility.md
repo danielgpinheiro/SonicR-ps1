@@ -220,29 +220,39 @@ converter replace them, as the plan already said.
   That is the list P06 turns into integer code and proves against the oracle's traces.
 - Code overlays: not needed for the race code. The front end is the one candidate (§6).
 
-## 8. Recommended configuration for G1
+## 8. Configuration after gate G1
 
-1. **Far distance: the game's level 2 (about 60 % of the PC distance)** as the target, with 50 % as the
-   reserve step; the fog ramp follows the far distance as in the game.
-2. **World loop of the lean kind** from the first version (P05), not a C loop to optimise later.
-3. **Water**: no reflection mesh; a cheap treatment designed in P09.
-4. **Primitive types**: Gouraud-textured quads by default, flat-textured where the baked colours of a face are
+§1–§7 are the report as presented at the gate. The user's answer (2026-11-15) changed two points of the
+recommendation — the water reflection and the racers' lighting tables stay — and §10 has the analysis. The
+configuration of record:
+
+1. **Far distance: the game's level 2 (about 60 % of the PC distance)**, with 50 % as the reserve step; the
+   fade follows the far distance as in the game.
+2. **Effects are simplified, never removed** (plan D17). Removing one needs the user's OK.
+3. **World loop of the lean kind** from the first version (P05).
+4. **Water reflection kept as strips**: 8 rows (the retail game's own row count) × 6 columns of flat-textured
+   strips of the sky, with the game's per-row ripple shift and the blue gradient in the strips' colours.
+5. **Racer lighting tables kept, all 32 directions, stored as 15-bit colour** (plan D19).
+6. **Primitive types**: Gouraud-textured quads by default, flat-textured where the baked colours of a face are
    within 16 of 255 (decided per face by the converter).
-5. **Textures**: 4-bit cells with a CLUT per cell for course and ground tiles; 8-bit only for the HUD icon page,
-   the item pages and the sky (half resolution); snow sets are separate packs.
-6. **Memory**: the three cuts of §6.
-7. **Racers**: simpler models for racers far from the camera if the starting grid (800 primitives) does not fit
-   in P08.
+7. **Textures**: 4-bit cells with a CLUT per cell for course and ground tiles; 8-bit for the HUD icon page, the
+   item pages and the sky (half resolution); snow sets are separate packs.
+8. **Memory**: front end as an overlay, small static arrays cut to 200 KiB, lighting tables at 15 bits, track
+   faces stored as strips (§10).
+
+Reserve ladder when the console measurement (P05) is over budget, in this order: flat-textured faces → simpler
+models for racers far from the camera → merged far rows of the ground grid → water rows 8 → 6 → far distance
+50 %. Effects are simplified further only after the distance step.
 
 Risks, by evidence:
 
 | Risk | Evidence | Answer |
 |---|---|---|
-| GPU setup time of Gouraud-textured quads | worst tick 81–101 % at 60 % far (INFERRED) | flat-textured faces, 50 % far; measured in P05 (G2) |
-| RAM reserve | 116 KiB over without cuts, 15 % with all three | §6; tracked every phase |
-| The CPU estimate assumes lean loops | C-level loops 127–152 % in the worst tick | P05 builds the lean loop first |
+| GPU setup time of Gouraud-textured quads | worst tick 88–109 % at 60 % far with the water strips (INFERRED, §10) | the flat-textured mix (to about 75–95 %), then the ladder; measured in P05 (G2) |
+| RAM reserve | 116 KiB over without cuts, about 12 % with the four of §10 | the small-array cut is an exit gate of P06; tracked every phase |
+| The CPU estimate assumes lean loops | C-level loops 129–153 % in the worst tick | P05 builds the lean loop first |
 | Two-player split screen draws the scene twice | not measured (the Factory attract demo is a two-player reference) | P15: lower far distance per view |
-| Covered pixels reach 4 screens in the worst tick even without water | outline backend, no hidden-surface order | ordering table front-to-back is not possible on the GPU; sky and grid drawn only where visible (P05) |
+| Covered pixels reach 3.2–4.6 screens in the worst tick | outline backend, no hidden-surface order | sky and grid drawn only where visible (P05) |
 | Decoration faces up to 910 units long near the camera | census | subdivision or clip for decorations only (P05) |
 
 ## 9. How to reproduce
@@ -257,3 +267,78 @@ python3 -I tools/ps1/texcensus.py report        # 6 s;  json build/texcensus.jso
 python3 tools/ps1/vramplan.py --check [--scenario lean] [--map] build/texcensus.json
 tools/ps1/check_link.sh
 ```
+
+## 10. Gate G1 decision (2026-11-15) — the effects stay
+
+The user's answer to the gate: cut the draw distance, keep the water reflection and the lighting tables,
+simplify heavy effects instead of removing them.
+
+### 10.1 Water reflection
+
+What the game draws (`render_track_d3d.c`, `RenderWaterBandSWRipple`): the sky panorama again below the horizon,
+mirrored, as 32 rows × about 11 columns of quads (the 360 primitives of §3; the retail Direct3D game used 8 rows,
+`WR_SUBROWS_SPLIT`), each row shifted sideways by a sine of the frame counter, under a blue tint layer that
+covers everything below the horizon. In snow the phase is fixed.
+
+PS1 form: 8 rows × 6 columns of flat-textured strips of the sky texture already in VRAM, the same per-row shift,
+the gradient as each strip's colour, and one plain quad for the rest of the area below the horizon.
+
+MEASURED by the oracle (`below_area`, `band_area` columns of the census, Resort Island): the area below the
+horizon is 0.55 of a screen at the median and the whole screen in the worst tick; the reflection band is at most
+0.53 of a screen. Priced with `census_cost.py` (INFERRED), worst tick / 95th percentile of the GPU frame:
+
+| Course | 60 % far, no water (§4) | 60 % far, water as strips, all Gouraud | the same, all flat | 50 % far, strips, all Gouraud |
+|---|---|---|---|---|
+| Resort Island | 81 % / 68 % | 88 % / 75 % | 54 % / 49 % | 82 % / 65 % |
+| Radical City | 99 % / 81 % | 109 % / 88 % | 70 % / 57 % | 99 % / 77 % |
+| Regal Ruin | 100 % / 86 % | 108 % / 92 % | 70 % / 59 % | 93 % / 78 % |
+| Reactive Factory | 101 % / 83 % | 109 % / 91 % | 69 % / 58 % | 94 % / 74 % |
+| Radiant Emerald (no water) | 69 % / 55 % | 69 % / 55 % | 48 % / 40 % | 60 % / 50 % |
+
+The strips cost 7–10 % of the GPU frame (the PC mesh: 16–25 %) and about 1 % of the CPU. With them the 95th
+percentile fits on every course at 60 % and the worst ticks of three courses are 8–9 % over if every face were
+a Gouraud-textured quad: the flat-textured mix (13–45 % of the faces qualify, §2) or the 50 % step covers it.
+CPU with lean loops: 61–74 % in the worst tick.
+
+### 10.2 Racer lighting tables
+
+A table is 32 heading directions × vertices × 3 bytes (`model_load.c`, `LoadCharacterGouraud`); the game copies
+the row of the racer's heading into the vertex colours and tints the table for the weather at load.
+MEASURED (`tools/ps1/grdcheck.py`), errors in steps of 255:
+
+| Storage | Default five racers | Error |
+|---|---:|---|
+| As on the PC | 156,288 bytes | — |
+| **15-bit colour, 32 directions (chosen)** | **104,192 bytes** | mean 2.2–2.4, worst 7: the quantisation of a 15-bit picture, nothing more |
+| 16 directions + interpolation | 78,144 bytes | mean 1.7–2.9, worst 18–74 |
+| 8 directions + interpolation | 39,072 bytes | mean 4.0–6.7, worst 33–133 |
+
+Fewer directions stay a reserve step that needs the user's OK.
+
+### 10.3 Other effects under the same rule
+
+| Effect | Original | PS1 form | Phase |
+|---|---|---|---|
+| Distance fade | alpha fog on far faces (30–45 % of drawn course faces are in the band) | colour fade to the horizon tone over the same band | P05 |
+| Ground grid | up to 974 tiles a view | the same tiles; far rows merged into larger quads | P05 |
+| Rain, snow, splashes | particles and ring sprites | the same systems, particle count capped per view | P09 |
+| Shadows | blended quads | one semi-transparent quad each | P08 |
+| Time of day, weather tint | tables tinted at load | the same | P09 |
+| Radiant Emerald colours | random vertex colours at load | the same generator and seed | P12 |
+| Environment-mapped models | second texture pass | one pass with a sphere-map texture | P09 |
+| Sky | 1,664×128, 24-bit | half resolution, 256 colours | P05 |
+
+### 10.4 RAM after the decision (replaces the cuts table of §6)
+
+| | KiB |
+|---|---:|
+| Total as is (§6) | 2,164 |
+| Front end as an overlay (P07, P11) | −82 |
+| Small static arrays cut to 200 KiB (P06, exit gate) | −191 |
+| Lighting tables at 15 bits (P04) | −51 |
+| Track faces stored as strips: texture cell and flags in 6 bytes instead of 12, vertex indices implicit (P04); Factory −35, range −23 to −53 | −35 |
+| **Total** | **1,805** |
+| **Reserve** | **243 KiB = 11.9 %** |
+
+Above the plan's 10 % rule with little slack: the primitive buffers (250 KiB) are sized from the measured worst
+tick, and every phase report states the reserve.

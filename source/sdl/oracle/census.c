@@ -23,6 +23,8 @@ static FILE *s_fp;
 static int s_class;
 static ClassCount s_c[ORC_COUNT];
 static long s_obj[ORC_OBJ_COUNT];
+static double s_below, s_band;   /* pixels at 320x240: below the horizon, and the reflection band in it */
+static int s_views;
 
 void oracle_census_class(int c) { s_class = c; }
 void oracle_census_obj(int what) { s_obj[what]++; }
@@ -78,6 +80,23 @@ void oracle_census_prim(const float *xy, int n, unsigned alphaMin, unsigned alph
     c->area += s;
 }
 
+void oracle_census_view(int horizon, int top, int bottom, int left, int right, double bandH,
+                        int screenW, int screenH, int hasWater)
+{
+    s_views++;
+    if (!hasWater || screenW <= 0 || screenH <= 0) return;
+    double y0 = horizon > top ? horizon : top;
+    double h = (double)bottom - y0;
+    double w = (double)right - (double)left;
+    if (h <= 0 || w <= 0) return;
+    double k = (320.0 * 240.0) / ((double)screenW * (double)screenH);
+    double bh = (double)horizon + bandH - y0;      /* the band starts at the horizon line */
+    if (bh > h) bh = h;
+    if (bh < 0) bh = 0;
+    s_below += w * h * k;
+    s_band += w * bh * k;
+}
+
 void oracle_census_frame_end(void)
 {
     const OracleCfg *cfg = oracle_cfg();
@@ -93,7 +112,7 @@ void oracle_census_frame_end(void)
             for (int i = 0; i < ORC_COUNT; i++)
                 fprintf(s_fp, ",%s_prims,%s_verts,%s_quads,%s_hidden,%s_fog,%s_off,%s_area", k_class[i],
                         k_class[i], k_class[i], k_class[i], k_class[i], k_class[i], k_class[i]);
-            fputc('\n', s_fp);
+            fputs(",views,below_area,band_area\n", s_fp);
         }
         {
             fprintf(s_fp, "%u,%ld,%d", tick, oracle_frame(), oracle_race_number());
@@ -101,11 +120,13 @@ void oracle_census_frame_end(void)
             for (int i = 0; i < ORC_COUNT; i++)
                 fprintf(s_fp, ",%ld,%ld,%ld,%ld,%ld,%ld,%.0f", s_c[i].prims, s_c[i].verts, s_c[i].quads,
                         s_c[i].hidden, s_c[i].fog, s_c[i].offscreen, s_c[i].area);
-            fputc('\n', s_fp);
+            fprintf(s_fp, ",%d,%.0f,%.0f\n", s_views, s_below, s_band);
         }
     }
     memset(s_c, 0, sizeof(s_c));
     memset(s_obj, 0, sizeof(s_obj));
+    s_below = s_band = 0;
+    s_views = 0;
     s_class = ORC_OTHER;
 }
 
