@@ -49,3 +49,6 @@ source/ps1/build/
 /SOUND/
 /MUSIC/
 /LOCALISE/
+
+# Python bytecode
+__pycache__/
