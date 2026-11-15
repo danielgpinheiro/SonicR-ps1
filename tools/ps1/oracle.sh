@@ -1,7 +1,7 @@
 #!/bin/bash
 # Run the host oracle (build/oracle/sonicr_oracle) on a private copy of the PC game.
 #
-#   tools/ps1/oracle.sh [--tag NAME] [--timeout S] [--keep] [--keep-saves] [--san] -- key=value ...
+#   tools/ps1/oracle.sh [--tag NAME] [--timeout S] [--keep] [--keep-saves] [--san] [--unlock] -- key=value ...
 #
 # Example (boot, idle on the title until the first attract demo ends):
 #   tools/ps1/oracle.sh --tag attract -- frames=4000 trace=trace.bin
@@ -10,8 +10,9 @@
 # - The game folder is an APFS clone of ../SonicR_Data (cp -c: copy on write), so nothing the game writes
 #   reaches the user's install. The files the game itself writes (settings, key maps, ghosts) are removed from the clone so every run starts from the defaults (--keep-saves keeps them).
 #   The clone is deleted when the run ends unless --keep.
+# - --unlock passes the game's own --unlock switch (all courses and characters selectable).
 # - The oracle is a plain command-line process: no window, no audio device, no focus change, virtual clock.
-# - key=value pairs go to the run file (docs/ps1/oracle-fields.md). input= is resolved against the
+# - key=value pairs go to the run file (docs/ps1/oracle-fields.md). input= and path= are resolved against the
 #   current directory; record=, trace=, poses= are written into the run folder.
 # - Output: build/oracle/runs/<tag>/ (run.txt, oracle.log, sound.log, stdout.txt, traces, pictures).
 # Exit: the oracle's status (0 done, 3 internal stop); 124 wall-clock timeout; 2 data or build missing; 4 usage.
@@ -25,6 +26,7 @@ TIMEOUT=300
 KEEP=0
 KEEP_SAVES=0
 BIN_DIR=build/oracle
+GAME_ARGS=
 while [ $# -gt 0 ]; do
     case "$1" in
     --tag) TAG=${2:?}; shift 2 ;;
@@ -32,6 +34,7 @@ while [ $# -gt 0 ]; do
     --keep) KEEP=1; shift ;;
     --keep-saves) KEEP_SAVES=1; shift ;;
     --san) BIN_DIR=build/oracle-san; shift ;;
+    --unlock) GAME_ARGS=--unlock; shift ;;
     --) shift; break ;;
     -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
     *) echo "oracle.sh: unknown option $1" >&2; exit 4 ;;
@@ -70,15 +73,15 @@ fi
     echo "out=$RUN"
     for kv in "$@"; do
         case "$kv" in
-        input=/*) echo "$kv" ;;
-        input=*) echo "input=$START_DIR/${kv#input=}" ;;
+        input=/*|path=/*) echo "$kv" ;;
+        input=*|path=*) echo "${kv%%=*}=$START_DIR/${kv#*=}" ;;
         *=*) echo "$kv" ;;
         *) echo "oracle.sh: not key=value: $kv" >&2; exit 4 ;;
         esac
     done
 } > "$RUN/run.txt" || exit 4
 
-SR_ORACLE_RUN="$RUN/run.txt" timeout "$TIMEOUT" "$BIN" >"$RUN/stdout.txt" 2>&1
+SR_ORACLE_RUN="$RUN/run.txt" timeout "$TIMEOUT" "$BIN" $GAME_ARGS >"$RUN/stdout.txt" 2>&1
 STATUS=$?
 [ "$KEEP" -eq 1 ] || rm -rf "$RUN/game"
 echo "oracle.sh: $TAG exit $STATUS ($RUN)"

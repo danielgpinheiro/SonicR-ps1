@@ -1,0 +1,11 @@
+# Grand Prix, Resort Island, Sonic: accelerate, steering left in bursts (the race starts at frame 942)
+# front end: title -> Grand Prix -> character -> course
+400 4 0800
+500 4 0400
+580 4 0400
+720 4 0400
+950 60 0100
+1010 20 4100
+1030 60 0100
+1090 20 4100
+1110 400 0100

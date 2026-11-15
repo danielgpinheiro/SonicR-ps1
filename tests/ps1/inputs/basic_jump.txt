@@ -1,0 +1,13 @@
+# Grand Prix, Resort Island, Sonic: accelerate with a jump and a double jump (the race starts at frame 942)
+# front end: title -> Grand Prix -> character -> course
+400 4 0800
+500 4 0400
+580 4 0400
+720 4 0400
+950 40 0100
+990 4 0500
+994 60 0100
+1054 4 0500
+1058 8 0100
+1066 4 0500
+1070 400 0100

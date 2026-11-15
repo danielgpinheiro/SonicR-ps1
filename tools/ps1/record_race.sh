@@ -1,0 +1,40 @@
+#!/bin/bash
+# Record a full Grand Prix race on one course as an input script, with the oracle's autopilot.
+#
+#   tools/ps1/record_race.sh COURSE [OUT.txt] [key=value ...]     COURSE = 1..5
+#
+# 1. An idle race (the player does not move) gives the line of a computer racer: its trace, one lap.
+# 2. The autopilot follows that line; the run records every pad word from boot (menus included).
+# 3. The recorded script is replayed with the autopilot off: the two traces must be identical.
+# Output: OUT.txt (default tests/ps1/inputs/race_courseN.txt). Extra key=value pairs go to the autopilot run
+# (lookahead=, deadband=). Exit 0 when the race was completed (3 laps) and the replay matched.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+C=${1:?course 1..5}
+OUT=${2:-tests/ps1/inputs/race_course$C.txt}
+shift; [ $# -gt 0 ] && shift
+W=build/oracle/record/c$C
+mkdir -p "$W" "$(dirname "$OUT")"
+# Radiant Emerald is only selectable with the game's --unlock switch (which also changes the default
+# character to Super Sonic); the other courses use the game's defaults (Sonic).
+UNLOCK=
+[ "$C" = 5 ] && UNLOCK=--unlock
+RACER=${RACER:-2}
+
+python3 tools/ps1/menu_script.py gp --course "$C" > "$W/menu.txt" || exit 4
+tools/ps1/oracle.sh --tag rec-idle-c$C $UNLOCK --timeout 300 -- frames=9000 input="$W/menu.txt" trace=t.bin >/dev/null || exit 1
+python3 tools/ps1/trace.py path "build/oracle/runs/rec-idle-c$C/t.bin" --racer "$RACER" > "$W/path.txt" || exit 1
+tools/ps1/oracle.sh --tag rec-bot-c$C $UNLOCK --timeout 300 -- frames=30000 input="$W/menu.txt" trace=t.bin \
+    autopilot=1 path="$W/path.txt" record=record.txt stop_at_finish=1 "$@" >/dev/null || exit 1
+{
+    echo "# Grand Prix, course $C, full race recorded by tools/ps1/record_race.sh (autopilot on racer $RACER's line)."
+    echo "# Run with: tools/ps1/oracle.sh $UNLOCK -- input=<this file> trace=t.bin stop_at_finish=1"
+    cat "build/oracle/runs/rec-bot-c$C/record.txt"
+} > "$OUT"
+tools/ps1/oracle.sh --tag rec-replay-c$C $UNLOCK --timeout 300 -- frames=30000 input="$OUT" trace=t.bin stop_at_finish=1 >/dev/null || exit 1
+python3 tools/ps1/trace.py summary "build/oracle/runs/rec-replay-c$C/t.bin" | head -2
+python3 tools/ps1/trace.py diff "build/oracle/runs/rec-bot-c$C/t.bin" "build/oracle/runs/rec-replay-c$C/t.bin" || exit 1
+LAPS=$(python3 tools/ps1/trace.py print "build/oracle/runs/rec-replay-c$C/t.bin" -f p0_lapsCompleted | tail -1)
+[ "$LAPS" -ge 3 ] || { echo "record_race.sh: course $C: only $LAPS laps completed" >&2; exit 1; }
+rm -rf build/oracle/runs/rec-idle-c$C build/oracle/runs/rec-bot-c$C build/oracle/runs/rec-replay-c$C "$W"
+echo "record_race.sh: course $C -> $OUT ($(wc -l < "$OUT") lines)"

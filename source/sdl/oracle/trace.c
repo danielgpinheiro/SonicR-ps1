@@ -43,6 +43,14 @@ static unsigned char s_head[256], s_body[RACERS * 256];
 static int s_headLen, s_bodyLen, s_pending;
 static uint32_t s_tick, s_pendingTick;
 static int s_races;
+static long s_lastTickFrame = -10;
+static int s_sawFinish;
+
+/* True while a race loop is running (a logic step happened last frame). */
+int oracle_in_race(void)
+{
+    return oracle_frame() - s_lastTickFrame <= 1;
+}
 
 static void put(unsigned char *buf, int *len, const void *p, int n)
 {
@@ -103,13 +111,52 @@ static void open_files(void)
     }
 }
 
+/* menu.log: one line whenever the selection state changes. It is how menu
+ * input scripts are written and checked without a picture. */
+void oracle_menu_watch(void)
+{
+    /* stop_at_finish: the race was won or lost and its loop has ended. */
+    if (s_sawFinish && !oracle_in_race()) oracle_exit(0, "race finished");
+    static FILE *f;
+    static int32_t last[10];
+    static int first = 1;
+    int32_t now[10] = {
+        g_nextScreenId, g_menuCursor, g_trackId, g_raceType, g_raceSubMode, g_weatherType,
+        g_timeOfDay, g_playerBase ? g_playerBase[0].charId : -1, g_numHumans, g_fadeState
+    };
+    /* The cursor doubles as an animation counter on some screens and the fade
+     * runs on every transition: they are printed, not watched. */
+    int32_t key[10];
+    memcpy(key, now, sizeof(key));
+    key[1] = key[9] = 0;
+    static int32_t lastKey[10];
+    if (!first && memcmp(key, lastKey, sizeof(key)) == 0) return;
+    memcpy(lastKey, key, sizeof(key));
+    if (!f) f = open_out("menu.log");
+    first = 0;
+    memcpy(last, now, sizeof(now));
+    fprintf(f, "%ld screen=%d cursor=%d track=%d type=%d sub=%d weather=%d tod=%d char0=%d humans=%d fade=%d\n",
+            oracle_frame(), now[0], now[1], now[2], now[3], now[4], now[5], now[6], now[7], now[8], now[9]);
+    fflush(f);
+}
+
+void oracle_race_setup(void)
+{
+    const OracleCfg *c = oracle_cfg();
+    if (c->weather >= 0) g_weatherType = c->weather;
+    if (c->tod >= 0) g_timeOfDay = c->tod;
+}
+
 void oracle_race_begin(void)
 {
     const OracleCfg *c = oracle_cfg();
     s_races++;
     if (c->seed >= 0) Srand((unsigned int)c->seed);
-    oracle_log("oracle: race %d begins at frame %ld: track %d, players %d, humans %d, demo %d\n",
-               s_races, oracle_frame(), g_trackId, g_numPlayers, g_numHumans, g_demoMode);
+    oracle_log("oracle: race %d begins at frame %ld: track %d, type %d, sub %d, players %d, humans %d, "
+               "demo %d, weather %d, tod %d, chars %d %d %d %d %d\n",
+               s_races, oracle_frame(), g_trackId, g_raceType, g_raceSubMode, g_numPlayers, g_numHumans,
+               g_demoMode, g_weatherType, g_timeOfDay, g_playerBase[0].charId, g_playerBase[1].charId,
+               g_playerBase[2].charId, g_playerBase[3].charId, g_playerBase[4].charId);
 }
 
 void oracle_trace_flush(void)
@@ -133,6 +180,7 @@ void oracle_trace_flush(void)
     }
     const OracleCfg *c = oracle_cfg();
     if (c->ticks > 0 && (long)s_pendingTick + 1 >= c->ticks) oracle_exit(0, "tick limit");
+    if (c->stop_at_finish && g_demoMode == DEMO_NONE && g_raceFinished != 0) s_sawFinish = 1;
 }
 
 void oracle_trace_tick(void)
@@ -161,6 +209,7 @@ void oracle_trace_tick(void)
     }
     s_pendingTick = s_tick++;
     s_pending = 1;
+    s_lastTickFrame = oracle_frame();
 }
 
 void oracle_trace_close(void)

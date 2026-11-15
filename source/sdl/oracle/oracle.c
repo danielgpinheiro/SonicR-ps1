@@ -19,6 +19,8 @@ static long s_clockReads;
 static unsigned short (*s_script)[4];
 static long s_scriptFrames;
 
+static void record_frame(int last);
+
 static FILE *out_open(const char *name, const char *mode)
 {
     char path[2100];
@@ -115,6 +117,9 @@ const OracleCfg *oracle_cfg(void)
         else if (!strcmp(k, "players")) s_cfg.players = atoi(v);
         else if (!strcmp(k, "autopilot")) s_cfg.autopilot = atoi(v);
         else if (!strcmp(k, "demo")) s_cfg.demo = atoi(v);
+        else if (!strcmp(k, "path")) copy_str(s_cfg.path, sizeof(s_cfg.path), v);
+        else if (!strcmp(k, "lookahead")) s_cfg.lookahead = atoi(v);
+        else if (!strcmp(k, "deadband")) s_cfg.deadband = atoi(v);
         else if (!strcmp(k, "stop_at_finish")) s_cfg.stop_at_finish = atoi(v);
         else {
             fprintf(stderr, "oracle: unknown run-file key '%s'\n", k);
@@ -162,7 +167,10 @@ void oracle_exit(int status, const char *why)
         closing = 1;
         oracle_trace_close();
     }
-    if (s_record) fclose(s_record);
+    if (s_record) {
+        record_frame(1);
+        fclose(s_record);
+    }
     if (s_soundLog) fclose(s_soundLog);
     if (s_log) fclose(s_log);
     /* _Exit: the game's atexit handler (settings save) is part of a normal
@@ -195,10 +203,39 @@ long oracle_frame(void)
     return s_frame;
 }
 
+/* The pad words of a frame are fixed when first asked for: the game polls
+ * several times per frame and every poll must see the same thing. */
+static unsigned short s_pad[4];
+static long s_padFrame = -1;
+
 void oracle_pads(unsigned short pad[4])
 {
     oracle_cfg();
-    for (int k = 0; k < 4; k++) pad[k] = s_frame < s_scriptFrames ? s_script[s_frame][k] : 0;
+    if (s_padFrame != s_frame) {
+        s_padFrame = s_frame;
+        for (int k = 0; k < 4; k++) s_pad[k] = s_frame < s_scriptFrames ? s_script[s_frame][k] : 0;
+        if (s_cfg.autopilot && s_cfg.path[0]) s_pad[0] |= oracle_bot_pad();
+    }
+    memcpy(pad, s_pad, sizeof(s_pad));
+}
+
+/* record=: the pad words of the run as an input script (run-length lines). */
+static void record_frame(int last)
+{
+    static unsigned short cur[4];
+    static long start = -1, count;
+    if (!s_record) return;
+    unsigned short now[4];
+    oracle_pads(now);
+    if (start >= 0 && !last && memcmp(now, cur, sizeof(cur)) == 0) {
+        count++;
+        return;
+    }
+    if (start >= 0 && (cur[0] | cur[1] | cur[2] | cur[3]))
+        fprintf(s_record, "%ld %ld %04x %04x %04x %04x\n", start, count, cur[0], cur[1], cur[2], cur[3]);
+    memcpy(cur, now, sizeof(cur));
+    start = s_frame;
+    count = 1;
 }
 
 static int dump_wanted(long frame)
@@ -222,7 +259,9 @@ void oracle_frame_end(const uint32_t *fb, int w, int h)
         snprintf(path, sizeof(path), "%s/frame%06ld.png", s_cfg.out, s_frame);
         if (!oracle_png_write(path, fb, w, h)) oracle_log("oracle: cannot write %s\n", path);
     }
+    record_frame(0);
     oracle_trace_flush();
+    oracle_menu_watch();
     s_frame++;
     if (s_cfg.frames > 0 && s_frame >= s_cfg.frames) oracle_exit(0, "frame limit");
 }

@@ -1210,6 +1210,9 @@ race_setup:
         g_netSavedButtonByte = g_netGameInfoDest[11] >> 0x10; /* 0x4CEA33/41 */
     }
 
+#ifdef SONICR_ORACLE
+    oracle_race_setup();        /* optional weather / time-of-day override */
+#endif
     InitLevel();
     DebugLog("InitLevel OK\n");
 

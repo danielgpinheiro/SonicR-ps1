@@ -6,6 +6,8 @@
   trace.py diff  A B [--tol field=N ...] [--ignore a,b] [--max N]
                                    first differing tick and field; exit 0 equal, 1 different
   trace.py summary F               per race: ticks, laps and progress of each racer
+  trace.py path F [--racer N] [--every N] [--race N]
+                                   one lap of a racer's line, for the oracle's autopilot
 
 A trace is "SRTRACE1", a u32 header length, the header text ("name:type,..." with
 types i32 u32 i16 u16, little endian, no padding), then fixed-width rows.
@@ -135,8 +137,33 @@ def cmd_summary(args):
     return 0
 
 
+def cmd_path(args):
+    """One lap of a racer's line as 'x z' lines (the autopilot's path)."""
+    racer = int(opt(args, "--racer", 2))
+    every = int(opt(args, "--every", 5))
+    race = int(opt(args, "--race", 1))
+    t = Trace(args[0])
+    ix = t.index
+    px, pz, laps = ix[f"p{racer}_posX"], ix[f"p{racer}_posZ"], ix[f"p{racer}_lapsCompleted"]
+    out, n = [], 0
+    for i in range(t.rows):
+        r = t.row(i)
+        if r[ix["race"]] != race or r[ix["intro_countdown"]] > 0:
+            continue
+        if r[laps] >= 1:
+            break
+        if n % every == 0:
+            out.append(f"{r[px]} {r[pz]}")
+        n += 1
+    else:
+        sys.exit("the racer did not complete a lap in this trace")
+    print("\n".join(out))
+    return 0
+
+
 def main(argv):
-    cmds = {"info": cmd_info, "print": cmd_print, "diff": cmd_diff, "summary": cmd_summary}
+    cmds = {"info": cmd_info, "print": cmd_print, "diff": cmd_diff, "summary": cmd_summary,
+            "path": cmd_path}
     if len(argv) < 3 or argv[1] not in cmds:
         print(__doc__)
         return 64

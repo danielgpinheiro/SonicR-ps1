@@ -18,6 +18,8 @@ typedef struct {
     int race;               /* 1 = direct start with the fields below */
     int course, character, mode, weather, tod, laps, players, autopilot, demo;
     int stop_at_finish;
+    char path[1024];        /* autopilot line (x z per line) */
+    int lookahead, deadband;
 } OracleCfg;
 
 const OracleCfg *oracle_cfg(void);            /* reads the run file on first use */
@@ -30,12 +32,16 @@ uint32_t oracle_clock_peek(void);             /* the same, not counted by the st
 void oracle_sleep_ms(int ms);                 /* the only thing that advances it */
 long oracle_frame(void);                      /* presented frames so far */
 void oracle_pads(unsigned short pad[4]);      /* pad words of the current frame */
+unsigned short oracle_bot_pad(void);          /* autopilot (bot.c) */
 void oracle_frame_end(const uint32_t *fb, int w, int h);
 
+void oracle_race_setup(void);                 /* before a course is loaded (main.c) */
+void oracle_menu_watch(void);                 /* once per frame: menu.log on state changes */
 void oracle_race_begin(void);                 /* a race loop starts (main.c) */
 void oracle_trace_tick(void);                 /* once per race logic step (trace.c) */
 void oracle_trace_flush(void);                /* the frame of the last tick was drawn */
 void oracle_trace_close(void);
+int oracle_in_race(void);
 
 int oracle_png_write(const char *path, const uint32_t *argb, int w, int h);
 #endif
