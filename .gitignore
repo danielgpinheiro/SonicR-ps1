@@ -22,3 +22,30 @@ update-repo.sh
 
 # OS / editor cruft
 .DS_Store
+
+# --- PS1 port ---
+build/
+source/ps1/build/
+*.dep
+*.ram
+*.vram
+*.log
+*.mcd
+*.ps-exe
+*.bin
+*.cue
+*.iso
+*.vag
+*.pak
+# never commit game data or anything converted from it
+/GENERAL/
+/ISLAND/
+/CITY/
+/RUIN/
+/FACTORY/
+/EMERALD/
+/AI/
+/BIN/
+/SOUND/
+/MUSIC/
+/LOCALISE/
