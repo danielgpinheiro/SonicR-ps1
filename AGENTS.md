@@ -77,4 +77,9 @@ make -C source/sdl ORACLE=1 -j8 CC=/usr/bin/clang          # host oracle: build/
 tools/ps1/oracle.sh --tag t -- input=tests/ps1/inputs/race_course1.txt trace=t.bin stop_at_finish=1 frames=30000
 tools/ps1/oracle_gate.sh                   # every input log twice + attract demos: traces must be identical (44 s)
 tools/ps1/trace.py summary|print|diff|path build/oracle/runs/t/t.bin
+python3 -I tools/ps1/census.py table|detail  # static course census (P02)
+tools/ps1/census_sweep.sh                  # draw census of the five races at 100/75/60/50 % far -> build/census (1 min)
+python3 tools/ps1/census_cost.py           # the sweep priced with the workspace's CPU / GPU figures (INFERRED)
+python3 -I tools/ps1/texcensus.py report   # texture cells used, 4-bit / 8-bit; json OUT for vramplan.py --check
+tools/ps1/check_link.sh                    # MIPS size of the shared code and its soft-float call sites
 ```
