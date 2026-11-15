@@ -70,5 +70,5 @@ blocker the plan did not foresee.
 
 ```bash
 tools/ps1/check_data.sh ../SonicR_Data     # the user's data matches the manifest
-make -C source/sdl                          # upstream desktop build (needs sdl2, sdl2_mixer, miniupnpc)
+make -C source/sdl -j8 CC=/usr/bin/clang    # upstream desktop build (sdl2, sdl2_mixer, miniupnpc); never launch it
 ```
