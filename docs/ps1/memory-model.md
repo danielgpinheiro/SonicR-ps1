@@ -205,3 +205,9 @@ Totals:
   the peaks tool reports records, not bytes.
 - The twin is built with `-Werror=pointer-to-int-cast -Werror=int-to-pointer-cast`, so a pointer stored in an
   `int` does not compile.
+- `-Wshorten-64-to-32` over the 61 files of the twin set gives no warning.
+- A plain `long` appears only for file offsets (`fTell` in `track_load.c` and `texture.c`, the sound files), all of
+  which the console replaces.
+- `long long` is 64 bits on both. It appears at 85 sites: physics, collision, `player_movement`, the camera. The
+  products compile to MIPS `mult`/`multu` sequences, and a 64-bit division calls libgcc `__divdi3`. Their cost is
+  for WP4 and P07, not a correctness question.
