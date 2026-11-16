@@ -53,7 +53,8 @@ RAM words the runner reads through `sonicr.map`:
 | Symbol | Meaning |
 |---|---|
 | `g_srBootDone` | 1 when every boot test has reported |
-| `g_srPass`, `g_srFail` | one bit per test of `sr::Test` (`source/ps1/demo.hh`): arena, CD CRC, CD long seek, stack, cube drawn. All pass = `0x1f` / `0` |
+| `g_srPass`, `g_srFail` | one bit per test of `sr::Test` (`source/ps1/demo.hh`): arena, CD CRC, CD long seek, stack, cube drawn, pack load (P04-A; set only when the disc carries the packs, `build/ps1/<kind>/packs.txt`). All pass = `0x1f` / `0`, or `0x3f` with the packs |
+| `g_srLoad` | 3 rows × 7 words (`source/ps1/pack.hh`): status (1 = OK), bytes, read / check / upload vertical blanks, VRAM readback CRC (test build), course-arena high-water mark — of `TEX1N`, `SKY1DC`, `CRS1`; the boot also prints them as `SONICR load:` lines |
 | `g_srCrc` | CRC-32 of `TEST.BIN` as read from the disc |
 | `g_srFrame` | frames drawn |
 | `g_srPad` | pad 1: bit 31 connected, bit n = `psyqo::AdvancedPad::Button` n pressed (Select 0, Start 3, Up 4, Right 5, Down 6, Left 7, L2 8, R2 9, L1 10, R1 11, Triangle 12, Circle 13, Cross 14, Square 15) |

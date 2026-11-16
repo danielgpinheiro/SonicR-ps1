@@ -25,11 +25,11 @@ model, audio, file I/O and saves are PS1-native. The race is not drawn through t
 |---|---|
 | `source/sdl/src/` | shared game code (upstream); desktop SDL build = the reference |
 | `source/dc/` | upstream's Dreamcast backend: prior art for a console port, not built here |
-| `source/ps1/` | the PlayStation program: `Makefile` + `build.mk` (one build directory per kind under `build/ps1/`), `main.cpp` (boot), `demo.cpp` (P03 scene), `platform/` (stack, IRQ guard, pad, arenas, counters, ordering-table clear, VRAM readback) |
+| `source/ps1/` | the PlayStation program: `Makefile` + `build.mk` (one build directory per kind under `build/ps1/`), `main.cpp` (boot, load test), `demo.cpp` (P03 scene), `pack.*` (pack reader), `gen/srpack.h` (generated), `platform/` (stack, IRQ guard, pad, arenas, counters, ordering-table clear, VRAM readback) |
 | `source/sdl/oracle/` | the host oracle's own files (headless platform, mixer stand-in, traces, autopilot); only built with `ORACLE=1` |
-| `tools/ps1/` | host tools: manifest, data check, oracle wrapper / gate / trace reader / race recorder; later the converter and harness |
+| `tools/ps1/` | host tools: manifest, data check, oracle wrapper / gate / trace reader / race recorder, the converter `srconv/`, the harness |
 | `tools/gdbw`, `tools/gdbrelay.py` | GDB wrapper for PCSX-Redux (gdb 18 cannot attach directly); used by `tools/ps1/gdb_run.sh` |
-| `docs/ps1/` | pins, phase reports, format and memory documents |
+| `docs/ps1/` | pins, phase reports, `asset-format.md` (the packs), harness, oracle fields |
 | `tests/ps1/` | input logs, pose lists, synthetic fixtures |
 | `build/` | ignored: objects, converted data, discs, run output |
 
@@ -63,6 +63,15 @@ the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility
   refuses an EXE with their symbols.
 - A header generated after the first build must exist (with a default) before it, or the `.dep` files never
   name it (`test_crc.h`, found by `run.sh` in P03).
+- Packs (P04-A): read whole into an arena and used in place after `sr::packCheck` (`source/ps1/pack.hh`). VRAM
+  uploads happen only in the frame loop (`sr::packService` at the start of `frame()`, after the previous chain):
+  psyqo allows one GPU DMA at a time.
+- **Never block in a coroutine resumed by `co_await gpu().delay()`**: psyqo erases an expired timer only after its
+  callback returns, so a blocking call there (`readSectorsBlocking`, `uploadToVRAM`, anything that pumps callbacks)
+  resumes the coroutine a second time while it runs. Wait for the frame loop with an awaiter resumed through
+  `psyqo::Kernel::queueCallback` (`sr::packUpload`).
+- VRAM row 0, slot 10 (960,0) 64×256 is the system slot (font at (960,0), boot texture at (960,64)): course packs
+  never use it (`tools/ps1/srconv/tex.py` `SYSTEM_RECT`, checked by `srconv.py vram`).
 
 ## Data rules
 
@@ -106,7 +115,12 @@ python3 tools/ps1/census_cost.py           # the sweep priced with the workspace
 python3 -I tools/ps1/texcensus.py report   # texture cells used, 4-bit / 8-bit; json OUT for vramplan.py --check
 tools/ps1/check_link.sh                    # MIPS size of the shared code and its soft-float call sites
 python3 -I tools/ps1/grdcheck.py           # racer lighting tables: size and error of smaller storage forms
-make -C source/ps1 [TEST=1|PERF=1] [disc]  # the PS1 program and its disc: build/ps1/<release|test|perf>/
+python3 -I tools/ps1/srconv/srconv.py all  # the converter: every course, texture and sky pack -> build/ps1data (about 20 s)
+python3 -I tools/ps1/srconv/srconv.py check   # every pack against the source: logic data byte for byte, texels, limits
+python3 -I tools/ps1/srconv/srconv.py vram --map   # VRAM plan of every course and variant, overlap check
+python3 -I tools/ps1/srconv/srconv.py preview 1 --pose 0 --png $SCRATCH/p.png  # host picture of the packs (game pixels: scratch only)
+python3 -I tools/ps1/srconv/srconv.py header  # regenerate source/ps1/gen/srpack.h after a format change (+ `doc` for asset-format.md)
+make -C source/ps1 [TEST=1|PERF=1] [disc]  # the PS1 program and its disc: build/ps1/<release|test|perf>/   (the disc carries Resort Island's packs when build/ps1data exists)
 make -C source/ps1 dist                    # the release image, checked: build/ps1/dist/game.bin + .cue
 make -C source/ps1 test                    # headless: boot tests, pad, stop path (tools/ps1/selftest.sh)
 tools/ps1/run.sh --kind release            # boot check with a verdict (add --bios ../../data/bios/SCPH101.BIN)

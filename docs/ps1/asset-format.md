@@ -1,0 +1,270 @@
+# Asset format — the packs `srconv` writes (format version 1)
+
+Date: 2026-11-15 (P04-A). Single definition: `tools/ps1/srconv/formats.py`; the console's header
+`source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
+to a record changes `VERSION` there, the header and this document in the same commit. The console's reader is
+`source/ps1/pack.{hh,cpp}`.
+
+## Files
+
+| File | Kind | What | Size (P04-A) |
+|---|---|---|---|
+| `CRSn.PAK` | 1 course | geometry and logic data of course n (1 Resort Island, 2 Radical City, 3 Regal Ruin, 4 Reactive Factory, 5 Radiant Emerald), every variant | 389,120–536,576 B |
+| `TEXnN.PAK`, `TEXnS.PAK` | 2 texture | the VRAM uploads of course n, normal and snow (no snow set for Emerald), and the ground-tile key mask | 151,552–331,776 B |
+| `SKYnTW.PAK` | 3 sky | one sky: T = `D` day, `N` night, `X` sunrise and sunset (one image, as `PickParallaxPath`); W = `C` clear, `R` rain, `S` snow; Emerald has `SKY5DC` only | 67,584 B |
+
+All in `build/ps1data/` (ignored by git: game data). `hashes.txt` lists their SHA-256; two runs give the same list.
+
+## Container
+
+```
+header         32 bytes (PackHeader)
+section table  nsec x 12 bytes (SectionEntry), right after the header, in the kind's order
+sections       each aligned to 4 bytes
+padding        zeros to a multiple of 2,048 bytes (one CD sector)
+```
+
+Little-endian; offsets from the start of the file, never pointers: the console reads a pack whole into an arena and
+uses it in place. CRC-32 (zlib's polynomial) over the whole padded file with the `crc` field (offset 16) read as
+zero. A pack may leave a section out (Emerald has no `TMAP`), never reorder them. No compression (D11: loaded
+once before the race; measured load times in `docs/ps1/p04a-report.md`).
+
+The console checks, before any use (`packCheck`): magic, version, kind, size = the directory entry's and whole
+sectors, CRC, the section table (known ids in order, aligned, inside the file), the `INFO` counts against every
+section's size, and every index: part and decoration vertex / face / sub-entry ranges, every face's texture
+reference, every upload rectangle inside VRAM and outside the framebuffers and the system slot.
+
+## Conventions
+
+- **Axes**: game axes with z negated (the source's `-Z` storage), positions as the game stores them, so the logic
+  reads its values unchanged. Part and decoration vertices are local to the part origin / decoration pivot.
+- **Colour**: 15-bit `r | g << 5 | b << 10`, from the 8-bit value clamped and shifted right by 3 (the game's own
+  rule). In textures key green (`IS_COLOR_KEY_RGB5`: r 0, g 31, b 0) is CLUT index 0 = `0x0000` (transparent);
+  opaque black is `0x8000`.
+- **Track faces as strips**: face f of a part uses the part's vertices 2f, 2f+1, 2f+3, 2f+2 (GPU slots 0–3); the
+  six-byte face holds the texture reference, the file's flags, and the flat bit with its colour (flat when the four
+  colours differ by at most 16 of 255 in every channel; the colour is their mean).
+- **Decoration faces**: indices in the game's slot order (`+0x20..+0x26`), 9 bits; a triangle repeats index 2.
+- **Texture references**: GP0 texture-page attribute (`x/64 | (y/256) << 4 | depth << 7`), CLUT word
+  (`y << 6 | x >> 4`) and four inclusive texels in slot order. The source's UV bytes are texel edges (`UVByte`:
+  odd values mean edge + 1); the texel of a corner is its start edge, or its end edge minus one, clamped to 255.
+- **Logic data byte for byte**: `TERR` (the `.TER` file), `TMAP` (the `.MAP` file), `AIDT` (the AI file as
+  `LoadAI` leaves it in memory: section 1's pairs and section 2's words byte-swapped, the tail per course), `POSN`
+  and `SUBS` (the values `LoadTrackPositions` stores). Section 7 of the position data is one entry short in every
+  course file: the game keeps the count (51) and reads undefined values past the end; the pack stores zeros there
+  (the logic reads only its first entries, `g_gateWaypointPtr`).
+
+## VRAM (fixed for every course and variant)
+
+| Area | Where | What |
+|---|---|---|
+| Framebuffers | (0,0) and (0,240), 320×240 | |
+| CLUT strip | (0,480) 320×31 | texture pack: 16-colour CLUTs (blocks, ground tiles) and the 8-bit pages' 256-colour CLUTs |
+| Sky CLUT | (0,511) 256×1 | sky pack |
+| Slots | 64×256 at x = 320 + 64c, y = 0 / 256 | 22 one-page slots |
+| Atlas pages | from slot (320,0) on: 4-bit = one slot, 8-bit = two of one row | course textures, 32×32 cells merged into blocks of up to 2×2 cells |
+| Ground tiles | row 1, slots 7–8 (768,256) | two 4-bit pages, tile t at cell t % 64 (the game's layout), a CLUT per tile |
+| Sky | row 1, slots 9–10 (896,256) | one 8-bit page: the 832×64 half-resolution image as four 256×64 panels |
+| System | row 0, slot 10 (960,0) 64×256 | the program's font (960,0) and the boot scene's texture (960,64); never a course page |
+
+`srconv.py vram --map` prints the map of every course and variant and checks overlaps (P04-A: 6–11 slots used;
+with the system slot reserved, the shared sets of P04-B have at least 10 free slots: (768..959, 0) and
+(320..767, 256) in Regal Ruin, the fullest course).
+
+## Records and sections (generated)
+
+**PackHeader** (32 bytes) — 32 bytes; flags: kind-specific
+
+| Field | Type |
+|---|---|
+| `magic[4]` | `char` |
+| `version` | `uint16_t` |
+| `kind` | `uint16_t` |
+| `nsec` | `uint16_t` |
+| `flags` | `uint16_t` |
+| `size` | `uint32_t` |
+| `crc` | `uint32_t` |
+| `pad0[12]` | `uint8_t` |
+
+**SectionEntry** (12 bytes) — 12 bytes
+
+| Field | Type |
+|---|---|
+| `id[4]` | `char` |
+| `offset` | `uint32_t` |
+| `size` | `uint32_t` |
+
+**CourseInfo** (22 bytes) — flags bit0: vertex colours are replaced at load (Radiant Emerald)
+
+| Field | Type |
+|---|---|
+| `course` | `uint8_t` |
+| `flags` | `uint8_t` |
+| `nparts` | `uint16_t` |
+| `ndecs` | `uint16_t` |
+| `npvtx` | `uint16_t` |
+| `npfac` | `uint16_t` |
+| `ndvtx` | `uint16_t` |
+| `ndfac` | `uint16_t` |
+| `ntref` | `uint16_t` |
+| `nsubs` | `uint16_t` |
+| `nblocks` | `uint16_t` |
+| `reserved` | `uint16_t` |
+
+**Part** (28 bytes) — track part; origin in game axes (z negated); index order = the file's (the logic indexes parts)
+
+| Field | Type |
+|---|---|
+| `ox` | `int32_t` |
+| `oy` | `int32_t` |
+| `oz` | `int32_t` |
+| `radius` | `uint16_t` |
+| `vfirst` | `uint16_t` |
+| `vcount` | `uint16_t` |
+| `ffirst` | `uint16_t` |
+| `fcount` | `uint16_t` |
+| `sfirst` | `uint16_t` |
+| `scount` | `uint16_t` |
+| `reserved` | `uint16_t` |
+
+**Vertex** (8 bytes) — local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3)
+
+| Field | Type |
+|---|---|
+| `x` | `int16_t` |
+| `y` | `int16_t` |
+| `z` | `int16_t` |
+| `rgb` | `uint16_t` |
+
+**StripFace** (6 bytes) — track face f of a part uses vertices 2f, 2f+1, 2f+3, 2f+2 (slots 0..3); flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per channel, `flat` = their mean as 15-bit colour (0 when not flat)
+
+| Field | Type |
+|---|---|
+| `tref` | `uint16_t` |
+| `flags` | `uint8_t` |
+| `reserved` | `uint8_t` |
+| `flat` | `uint16_t` |
+
+**Deco** (44 bytes) — decoration: position and pivot in game axes (z negated), rotation as in the file
+
+| Field | Type |
+|---|---|
+| `px` | `int32_t` |
+| `py` | `int32_t` |
+| `pz` | `int32_t` |
+| `kx` | `int32_t` |
+| `ky` | `int32_t` |
+| `kz` | `int32_t` |
+| `rx` | `int16_t` |
+| `ry` | `int16_t` |
+| `rz` | `int16_t` |
+| `radius` | `uint16_t` |
+| `vfirst` | `uint16_t` |
+| `vcount` | `uint16_t` |
+| `ffirst` | `uint16_t` |
+| `ntris` | `uint16_t` |
+| `nquads` | `uint16_t` |
+| `reserved` | `uint16_t` |
+
+**DecoFace** (8 bytes) — vertex indices (relative to the decoration, 9 bits: low byte here, bit 8 in `hi` bit k for index k) in the game's slot order +0x20..+0x26; triangles repeat index 2 in slot 3; flags = the file's low 7 bits, bit 7 = quad
+
+| Field | Type |
+|---|---|
+| `i0` | `uint8_t` |
+| `i1` | `uint8_t` |
+| `i2` | `uint8_t` |
+| `i3` | `uint8_t` |
+| `tref` | `uint16_t` |
+| `flags` | `uint8_t` |
+| `hi` | `uint8_t` |
+
+**TexRef** (12 bytes) — GP0 texpage attribute (x/64, y/256, depth) and CLUT word; UVs per slot, inclusive texels
+
+| Field | Type |
+|---|---|
+| `tpage` | `uint16_t` |
+| `clut` | `uint16_t` |
+| `u0` | `uint8_t` |
+| `v0` | `uint8_t` |
+| `u1` | `uint8_t` |
+| `v1` | `uint8_t` |
+| `u2` | `uint8_t` |
+| `v2` | `uint8_t` |
+| `u3` | `uint8_t` |
+| `v3` | `uint8_t` |
+
+**Sub** (12 bytes) — hidden-object sub-entry exactly as the game stores it: X, Z, -Y
+
+| Field | Type |
+|---|---|
+| `x` | `int32_t` |
+| `z` | `int32_t` |
+| `ny` | `int32_t` |
+
+**TexInfo** (8 bytes) — variant 0 normal, 1 snow
+
+| Field | Type |
+|---|---|
+| `course` | `uint8_t` |
+| `variant` | `uint8_t` |
+| `nrects` | `uint16_t` |
+| `ntiles` | `uint16_t` |
+| `reserved` | `uint16_t` |
+
+**Rect** (12 bytes) — VRAM upload: w x h halfwords at (x, y), pixel data at offset (from the start of the pack)
+
+| Field | Type |
+|---|---|
+| `x` | `uint16_t` |
+| `y` | `uint16_t` |
+| `w` | `uint16_t` |
+| `h` | `uint16_t` |
+| `offset` | `uint32_t` |
+
+**SkyInfo** (12 bytes) — half-resolution 832x64, 8-bit: four 256x64 panels stacked at (x, y + 64p); CLUT 256 entries
+
+| Field | Type |
+|---|---|
+| `course` | `uint8_t` |
+| `tod` | `uint8_t` |
+| `weather` | `uint8_t` |
+| `reserved` | `uint8_t` |
+| `x` | `uint16_t` |
+| `y` | `uint16_t` |
+| `clut_x` | `uint16_t` |
+| `clut_y` | `uint16_t` |
+
+**Sections of a course pack (kind 1)**
+
+| Id | Record | Content |
+|---|---|---|
+| `INFO` | CourseInfo | counts |
+| `PART` | Part | track parts |
+| `PVTX` | Vertex | track part vertices |
+| `PFAC` | StripFace | track faces as strips |
+| `DECO` | Deco | decorations |
+| `DVTX` | Vertex | decoration vertices |
+| `DFAC` | DecoFace | decoration triangles and quads |
+| `TREF` | TexRef | texture references (VRAM positions final) |
+| `SUBS` | Sub | hidden-object sub-entries |
+| `POSN` | bytes | the seven position sections: 7 x u32 count, then the int32 triples as the game stores them (sections 1-6: X, Y, -Z; section 3 >> 12; section 7: s0, -s1, s2) |
+| `TERR` | bytes | the .TER file, byte for byte |
+| `TMAP` | bytes | the .MAP tile map, byte for byte (65,536) |
+| `AIDT` | bytes | the AISTUFF file as LoadAI leaves it in memory (sections 1 and 2 byte-swapped) |
+
+**Sections of a texture pack (kind 2)**
+
+| Id | Record | Content |
+|---|---|---|
+| `INFO` | TexInfo | counts |
+| `RECT` | Rect | VRAM uploads |
+| `PIXL` | bytes | pixel data of the uploads |
+| `KEYM` | bytes | ground-tile key mask: 120 tiles x 32 rows x 32 bits (bit x of row y = key green) |
+
+**Sections of a sky pack (kind 3)**
+
+| Id | Record | Content |
+|---|---|---|
+| `INFO` | SkyInfo | position |
+| `PIXL` | bytes | 832x64 indices as four 256x64 panels (128 halfwords a row), then the 256-entry CLUT |
+
