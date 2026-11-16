@@ -13,7 +13,8 @@ make -C source/ps1 TEST=1         # test build:   build/ps1/test/   (VRAM readba
 make -C source/ps1 PERF=1         # measurement:  build/ps1/perf/   (GPU tail wait, counters on screen)
 make -C source/ps1 disc [TEST=1|PERF=1]   # + game.bin / game.cue beside the EXE
 make -C source/ps1 dist           # the release disc, refused if the EXE has a test / perf symbol: build/ps1/dist/
-make -C source/ps1 test           # tools/ps1/selftest.sh
+make -C source/ps1 test           # tools/ps1/selftest.sh, then `twin`
+make -C source/ps1 twin           # host only (5 s): tools/ps1/twin_suite.sh --build + tools/ps1/twin/mathcheck.sh 1
 make -C source/ps1 clean [TEST=1|PERF=1]
 ```
 
@@ -27,6 +28,26 @@ make -C source/ps1 clean [TEST=1|PERF=1]
   the other ports' licensed discs do (P17).
 - The linker warnings "uses -msoft-float … uses -mhard-float" are expected: psyqo's library is built without the
   flag and contains no floating-point code.
+
+## Host twin (P06)
+
+The game's logic as the console compiles it (`SONICR_PS1`), on the oracle's null platform: `make -C source/sdl
+PS1SIM=1` → `build/twin/sonicr_twin` (`SAN=1`: `build/twin-san`). It needs the course packs in `build/ps1data`
+(`srconv.py all`). Report: `docs/ps1/p06-report.md`.
+
+```bash
+tools/ps1/twin_suite.sh [--build] [--only NAME] [--keep]   # every input log + attract: trace and sound log = oracle
+TWIN_BIN=build/twin-san/sonicr_twin tools/ps1/twin_suite.sh # the same on the sanitizer twin
+tools/ps1/twin/mathcheck.sh [MILLIONS]                     # source/ps1/sr_imath.c vs the oracle's expressions
+tools/ps1/check_link.sh --twin [--keep]                    # MIPS sizes; fails on float outside twin/float_allow.txt
+python3 -I tools/ps1/twin/meminv.py [--md|--small]         # arrays, sizes, readers (after check_link --keep)
+tools/ps1/twin/peaks.sh                                    # pool peaks over every log
+```
+
+- The oracle's traces are cached in `build/twin/ref/<12 hex of the oracle's SHA-1>` (kept; delete the old hash
+  directory after a rebuild, once its traces compared equal with `diff -rq`). The run output is deleted.
+- Exit codes of a twin run: 3 a pool overflowed its PS1 capacity (`SR_POOL_CHECK`), 4 an integer-maths call
+  differed from the oracle's expression (`twin/imath_twin.c`).
 
 ## Run
 

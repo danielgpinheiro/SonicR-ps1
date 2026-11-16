@@ -10,10 +10,10 @@ race-result field; none was needed (the file is empty).
 
 ## Result
 
-| | P02 census | Now |
+| | Before WP4 | Now |
 |---|---:|---:|
-| Soft-float / libm call sites in the twin's file set (MIPS, `check_link.sh --twin`) | 316 in 25 functions | **114 in 11 functions**, all on the allowed list |
-| Logic and camera functions with a float call | 11 logic + 6 camera | **0** |
+| Logic and camera float sites (P02 census) | 127 in 11 logic functions, about 86 in the camera | **0** |
+| Soft-float / libm call sites in the twin's file set (MIPS, `check_link.sh --twin`) | 316 in 25 functions once the logic files were done | **114 in 11 functions**, all on the allowed list |
 | Twin suite (11 logs) | | exact: traces, sound logs, every integer-maths call checked against the oracle |
 
 `tools/ps1/check_link.sh --twin` fails when a function outside `tools/ps1/twin/float_allow.txt` calls soft float

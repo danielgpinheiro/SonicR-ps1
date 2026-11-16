@@ -94,7 +94,7 @@ the rest is the plan's figure.
 | Main RAM | KiB | Basis |
 |---|---:|---|
 | BIOS area | 64 | fixed |
-| Shared game code, twin file set: `.text` 241.6 + `.rodata` 114.6 + `.data` 33.9 | 390 | MEASURED (`check_link.sh --twin`; the plan counted 495 − 96 = 399) |
+| Shared game code, twin file set: `.text` 234.5 + `.rodata` 114.4 + `.data` 33.9, + `source/ps1/sr_imath.c` 12.5 (WP4: 8.2 of it the tangent table) | 395 | MEASURED after WP4 (`check_link.sh --twin`; WP3 measured 390; the plan counted 495 − 96 = 399) |
 | − front end (overlay, P07/P11) | −82 | MEASURED (`screen_*`, `title*`, `logo*`, `credits*`) |
 | + PS1 renderer, platform, psyqo | 80 | plan, INFERRED |
 | Small arrays resident in a race | 137 | MEASURED (plan 200) |
@@ -105,16 +105,16 @@ the rest is the plan's figure.
 | Ghost recording `g_taGhostSource` | 64 | MEASURED, new: not in the plan's table |
 | Primitive buffers ×2, ordering tables | 250 | plan (P05 worst tick) |
 | Stack, CD and SPU transfer buffers | 48 | P03 |
-| **Total** | **1,907** | **reserve 141 KiB = 6.9 %** |
+| **Total** | **1,912** | **reserve 136 KiB = 6.6 %** |
 
 Plan §6 had 1,823 KiB and a reserve of 225 KiB (11.0 %). The changes:
 - −63 KiB small arrays;
-- −9 KiB code;
+- −4 KiB code;
 - +15 KiB key mask;
 - +141 KiB for two stores the plan's table did not list: the object structs and the ghost recording, both read by
   the logic in every race.
 
-The reserve is **under the 10 % rule** by 64 KiB. These levers are measured and kept for P07, when the console
+The reserve is **under the 10 % rule** by 69 KiB. These levers are measured and kept for P07, when the console
 links this code:
 
 | Lever | KiB | Cost |

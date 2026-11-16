@@ -74,6 +74,16 @@ the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility
 - VRAM row 0, slot 10 (960,0) 64×256 is the system slot (font at (960,0), boot texture at (960,64)): course packs
   never use it (`tools/ps1/srconv/tex.py` `SYSTEM_RECT`, checked by `srconv.py vram`).
 
+## Shared-code rules (P06)
+
+- The shared logic has **no floating point** under `SONICR_PS1`: angles and square roots go through
+  `source/ps1/sr_imath.h` (`sr_atan2Steps` with the site's spelling, `SR_ISQRT_D` / `SR_ISQRT_F`), exact against the
+  oracle (`docs/ps1/float-sites.md`). A new float site must be converted the same way, or be drawing only (compiled
+  out under `SONICR_PS1`), or go on `tools/ps1/twin/float_allow.txt` with its reason; `check_link.sh --twin` enforces it.
+- Stores are sized by the `SR_*` capacities of `sonicr_types.h` with `SR_POOL_CHECK`; memory: `docs/ps1/memory-model.md`.
+- Every change to shared code: `make -C source/ps1 twin` must pass (exact; `tools/ps1/trace_tol.txt` stays empty).
+- The oracle is never changed by PS1 work; after a rebuild its cached traces (`build/twin/ref`) must stay identical.
+
 ## Data rules
 
 - The user's game data is reached through the workspace shim `../SonicR_Data` (→ `PS1/data/sonic-r`, the 1998 PC
@@ -123,7 +133,14 @@ python3 -I tools/ps1/srconv/srconv.py preview 1 --pose 0 --png $SCRATCH/p.png  #
 python3 -I tools/ps1/srconv/srconv.py header  # regenerate source/ps1/gen/srpack.h after a format change (+ `doc` for asset-format.md)
 make -C source/ps1 [TEST=1|PERF=1] [disc]  # the PS1 program and its disc: build/ps1/<release|test|perf>/   (the disc carries Resort Island's packs when build/ps1data exists)
 make -C source/ps1 dist                    # the release image, checked: build/ps1/dist/game.bin + .cue
-make -C source/ps1 test                    # headless: boot tests, pad, stop path (tools/ps1/selftest.sh)
+make -C source/ps1 test                    # headless: boot tests, pad, stop path (tools/ps1/selftest.sh), then `twin`
+make -C source/ps1 twin                    # host only (5 s): twin suite + integer-maths check
+make -C source/sdl PS1SIM=1 -j8 CC=/usr/bin/clang   # P06 host twin: build/twin/sonicr_twin (SAN=1: build/twin-san)
+tools/ps1/twin_suite.sh [--build] [--only NAME]     # twin = oracle on every input log (trace + sound log); TWIN_BIN= for SAN
+tools/ps1/twin/mathcheck.sh [MILLIONS]     # source/ps1/sr_imath.c (integer atan2 / sqrt / binary32) vs the oracle's expressions
+tools/ps1/check_link.sh --twin [--keep]    # MIPS sizes of the shared set; fails on soft float outside tools/ps1/twin/float_allow.txt
+python3 -I tools/ps1/twin/meminv.py [--md|--small]   # arrays, MIPS sizes, readers, class (after check_link --twin --keep)
+tools/ps1/twin/peaks.sh                    # pool peaks over every log (SR_TWIN_PEAKS=1)
 tools/ps1/run.sh --kind release            # boot check with a verdict (add --bios ../../data/bios/SCPH101.BIN)
 tools/ps1/perf.sh                          # measurement build: counters per frame -> build/ps1/perf/perf.csv
 tools/ps1/ds_boot.sh                       # retail BIOS in the windowless DuckStation host
