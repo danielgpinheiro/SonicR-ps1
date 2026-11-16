@@ -13,6 +13,7 @@ SRCS = \
 main.cpp \
 demo.cpp \
 pack.cpp \
+pack_core.c \
 render/world.cpp \
 platform/arena.cpp \
 platform/irq_guard.cpp \
