@@ -853,3 +853,236 @@ sr_decoFaces:
     b .Ld_next
     nop
     .size sr_decoFaces, . - sr_decoFaces
+
+/* ---------------------------------------------------------------------------------------------------------- */
+/* Ground grid: one 4 x 4 block of tiles over 25 transformed corners (corner j * 5 + i), tiles from the 256-wide
+ * tile map, flat-textured in the grid colour, double-sided, affine, all into the last bucket.
+ *   void sr_gridTiles(Ctx *x, const uint8_t *tm, const uint8_t *gvis, const SrTexRef *gtrf, uint32_t colour)
+ *   void sr_gridLean(...)  the same block wholly inside every limit: no per-tile test (drawGrid's lean block)
+ * s1 tm, s2 gvis, s3 gtrf, s4 q, s5 xy, s6 z, s7 colour, s8 &ot[otLast]; ctx.tmp = k (tile 0..15), tile, corner
+ * offset (a x 4), faces before a faceOut call */
+.macro GRIDENTRY
+    lw $t9, 16($sp)            /* colour, before the frame moves sp */
+    PROLOGUE
+    move $s0, $a0
+    move $s1, $a1
+    move $s2, $a2
+    move $s3, $a3
+    move $s7, $t9
+    LOADQ
+    lw $s5, CX_XY($s0)
+    lw $s6, CX_Z($s0)
+    lw $t0, CX_OTLAST($s0)
+    lw $s8, CX_OT($s0)
+    sll $t0, $t0, 2
+    addu $s8, $s8, $t0
+    sw $zero, CX_TMP($s0)
+.endm
+
+/* the tile k (ctx.tmp[0]) and its corner offset: t3 = tile, t4 = a x 4; a tile not drawn -> \skip */
+.macro GRIDTILE skip
+    lw $t9, CX_TMP($s0)
+    nop
+    srl $t0, $t9, 2            /* j */
+    andi $t1, $t9, 3           /* i */
+    sll $t2, $t0, 8
+    addu $t2, $t2, $t1
+    addu $t2, $t2, $s1
+    lbu $t3, 0($t2)            /* tile */
+    addu $t4, $t9, $t0         /* a = 5 j + i = k + j */
+    sltiu $at, $t3, 120
+    beqz $at, \skip
+    addu $t5, $s2, $t3
+    lbu $t5, 0($t5)            /* drawn on this course */
+    sll $t4, $t4, 2
+    beqz $t5, \skip
+    sw $t3, CX_TMP + 4($s0)
+    sw $t4, CX_TMP + 8($s0)
+.endm
+
+/* the flat packet 2Ch of the tile (corners a0 = a, a1 = a+1, a2 = a+6, a3 = a+5; t3 = tile; t5 = colour | 2Ch):
+ * GPU order a, a+1, a+5, a+6 */
+.macro GRIDPACKET
+    sll $t1, $t3, 1
+    addu $t1, $t1, $t3
+    sll $t1, $t1, 2
+    addu $t1, $t1, $s3         /* &gtrf[tile] */
+    lw $t2, 0($t1)
+    lw $t6, 4($t1)
+    lw $t7, 8($t1)
+    sw $t5, 4($s4)
+    sw $a0, 8($s4)
+    sw $t2, 12($s4)
+    sw $a1, 16($s4)
+    sw $t6, 20($s4)
+    sw $a3, 24($s4)
+    srl $t2, $t7, 16
+    sw $t2, 28($s4)
+    sw $a2, 32($s4)
+    andi $t7, $t7, 0xffff
+    sw $t7, 36($s4)
+    move $t0, $s8
+    LINK 9
+.endm
+
+/* next tile: k += 1, row pointer kept (GRIDTILE derives the row from k) */
+.macro GRIDNEXT loop
+    lw $t9, CX_TMP($s0)
+    nop
+    addiu $t9, $t9, 1
+    sltiu $at, $t9, 16
+    bnez $at, \loop
+    sw $t9, CX_TMP($s0)
+.endm
+
+    .global sr_gridLean
+    .type sr_gridLean, @function
+    .align 2
+sr_gridLean:
+    GRIDENTRY
+    lui $at, 0x2c00
+    or $s7, $s7, $at
+.Lgl_loop:
+    GRIDTILE .Lgl_next
+    addu $t7, $s5, $t4
+    lw $a0, 0($t7)
+    lw $a1, 4($t7)
+    lw $a2, 24($t7)
+    lw $a3, 20($t7)
+    move $t5, $s7
+    GRIDPACKET
+    COUNT CX_FACES
+    COUNT CX_FLAT
+    COUNT CX_EASY
+    COUNT CX_GRIDTILES
+.Lgl_next:
+    GRIDNEXT .Lgl_loop
+    STOREQ
+    EPILOGUE
+    .size sr_gridLean, . - sr_gridLean
+
+    .global sr_gridTiles
+    .type sr_gridTiles, @function
+    .align 2
+sr_gridTiles:
+    GRIDENTRY
+.Lg_loop:
+    GRIDTILE .Lg_next
+    addu $t6, $s6, $t4
+    lw $t0, 0($t6)             /* SZ: slot 0 = a, 1 = a+1, 2 = a+6, 3 = a+5 */
+    lw $t1, 4($t6)
+    lw $t2, 24($t6)
+    lw $t3, 20($t6)
+    move $v0, $t0
+    slt $at, $t1, $t0
+    beqz $at, 1f
+    move $v1, $t1
+    move $v0, $t1
+    move $v1, $t0
+1:  move $a0, $t2
+    slt $at, $t3, $t2
+    beqz $at, 2f
+    move $a1, $t3
+    move $a0, $t3
+    move $a1, $t2
+2:  slt $at, $a0, $v0
+    beqz $at, 3f
+    slt $t4, $v1, $a1
+    move $v0, $a0
+3:  beqz $t4, 4f
+    lw $t5, CX_FAR4($s0)
+    move $v1, $a1
+4:  lw $t6, CX_FOG1($s0)
+    slt $at, $t5, $v1          /* a corner past the far distance */
+    bnez $at, .Lg_far
+    slt $t7, $t6, $v0          /* every corner past the fog end */
+    bnez $t7, .Lg_far
+    slti $at, $v0, 128         /* nearer than the GTE's limit: general path */
+    bnez $at, .Lg_out
+    lw $t6, CX_OUTZ($s0)
+    nop
+    slt $t7, $t6, $v1          /* in the band (variant 3): general path */
+    bnez $t7, .Lg_out
+    lw $t4, CX_TMP + 8($s0)
+    nop
+    addu $t7, $s5, $t4
+    lw $a0, 0($t7)
+    lw $a1, 4($t7)
+    lw $a2, 24($t7)
+    lw $a3, 20($t7)
+    SCREEN .Lg_next, .Lg_out
+    lw $t2, CX_FADEZ($s0)
+    move $t5, $s7
+    slt $t2, $t2, $v1
+    beqz $t2, 5f
+    lui $at, 0x2c00
+    or $t5, $t5, $at
+    COUNT CX_FOGGED
+    lw $t4, CX_TMP + 8($s0)
+    nop
+    addu $t4, $t4, $s6
+    lw $t6, 0($t4)
+    lw $t7, 4($t4)
+    lw $t1, 20($t4)
+    addu $t6, $t6, $t7
+    lw $t7, 24($t4)
+    addu $t6, $t6, $t1
+    addu $t6, $t6, $t7
+    jal .Lfade
+    sra $t6, $t6, 2            /* the mean depth */
+    b 6f
+    nop
+5:  or $t5, $t5, $at
+6:  lw $t3, CX_TMP + 4($s0)
+    nop
+    GRIDPACKET
+    COUNT CX_FACES
+    COUNT CX_FLAT
+    COUNT CX_GRIDTILES
+.Lg_next:
+    GRIDNEXT .Lg_loop
+    STOREQ
+    EPILOGUE
+
+.Lg_far:
+    COUNT CX_FAR
+    b .Lg_next
+    nop
+
+    /* the general face (C): sr_faceOut(x, 1, a | (a+1) << 16, (a+6) | (a+5) << 16, colour, 2, &gtrf[tile]); the
+     * faces it draws count as grid tiles */
+.Lg_out:
+    STOREQ
+    lw $t4, CX_TMP + 8($s0)
+    lw $t3, CX_TMP + 4($s0)
+    srl $t4, $t4, 2            /* a */
+    addiu $t0, $t4, 1
+    sll $t0, $t0, 16
+    or $a2, $t4, $t0
+    addiu $t0, $t4, 5
+    sll $t0, $t0, 16
+    addiu $t1, $t4, 6
+    or $a3, $t1, $t0
+    sw $s7, 16($sp)
+    li $t0, 2
+    sw $t0, 20($sp)
+    sll $t1, $t3, 1
+    addu $t1, $t1, $t3
+    sll $t1, $t1, 2
+    addu $t1, $t1, $s3
+    sw $t1, 24($sp)
+    lw $t0, CX_FACES($s0)
+    move $a0, $s0
+    sw $t0, CX_TMP + 12($s0)
+    jal sr_faceOut
+    li $a1, 1
+    lw $t0, CX_FACES($s0)
+    lw $t1, CX_TMP + 12($s0)
+    lw $t2, CX_GRIDTILES($s0)
+    subu $t0, $t0, $t1
+    addu $t2, $t2, $t0
+    sw $t2, CX_GRIDTILES($s0)
+    LOADQ
+    b .Lg_next
+    nop
+    .size sr_gridTiles, . - sr_gridTiles

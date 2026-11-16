@@ -53,6 +53,8 @@
 extern "C" {
 void sr_stripFaces(void *x, const SrStripFace *sf, unsigned n, const SrTexRef *tref);
 void sr_decoFaces(void *x, const SrDecoFace *df, unsigned n, const SrTexRef *tref);
+void sr_gridTiles(void *x, const uint8_t *tm, const uint8_t *gvis, const SrTexRef *gtrf, uint32_t colour);
+void sr_gridLean(void *x, const uint8_t *tm, const uint8_t *gvis, const SrTexRef *gtrf, uint32_t colour);
 void sr_faceOut(void *x, unsigned quad, uint32_t s01, uint32_t s23, uint32_t flat, unsigned flags, const SrTexRef *t);
 }
 
@@ -1224,6 +1226,13 @@ __attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned 
 /* Hot loop for one 4 x 4 block of ground tiles (corners j * 5 + i on the scratchpad): flat-textured, double-sided,
  * affine, into the farthest bucket. Same decisions as face(); the near plane and faces too large for the GPU go to
  * faceOut. */
+#if WORLD_ASM
+inline void gridTiles(Ctx &x, const uint8_t *tm, const uint8_t *gvis, const SrTexRef *gtrf, uint32_t colour) {
+    x.xy = s_xy;
+    x.z = s_z;
+    sr_gridTiles(&x, tm, gvis, gtrf, colour);
+}
+#else
 __attribute__((noinline)) void gridTiles(Ctx &x, const uint8_t *tm, const uint8_t *gvis, const SrTexRef *gtrf,
                                          uint32_t colour) {
     uint32_t *q = x.prims + x.used;
@@ -1287,6 +1296,7 @@ __attribute__((noinline)) void gridTiles(Ctx &x, const uint8_t *tm, const uint8_
     x.flat += n;
     x.gridTiles += n;
 }
+#endif
 
 /* ---- lean path (WP9) ---------------------------------------------------------------------------------- */
 
@@ -1578,6 +1588,11 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
             if (colour && easyGridBlock(cam, x, (x0 + 2 * g.sx) >> 4, (z0 + 2 * g.sz) >> 4, tight, tileDiag)) {
                 /* lean: every tile flat-textured into the last bucket, no per-tile test (the game draws the grid
                  * double-sided) */
+#if WORLD_ASM
+                x.xy = s_xy;
+                x.z = s_z;
+                sr_gridLean(&x, tm, m_gvis, m_gtrf, colour);
+#else
                 uint32_t *q = x.prims + x.used;
                 psyqo::Fragments::ChainEntry *const last = x.ot + x.otLast;
                 const uint32_t *const xy = s_xy;
@@ -1606,6 +1621,7 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
                 x.flat += n;
                 x.easy += n;
                 x.gridTiles += n;
+#endif
                 SR_GLAP(2);
                 continue;
             }

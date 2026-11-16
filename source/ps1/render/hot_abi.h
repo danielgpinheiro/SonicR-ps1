@@ -27,3 +27,4 @@
 #define CX_XY 156
 #define CX_Z 160
 #define CX_TMP 164
+#define CX_EASY 152
