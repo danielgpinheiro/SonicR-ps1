@@ -37,6 +37,13 @@ static inline uint16_t lines() {
     return a;
 }
 
+/* Root counter 2 on the system clock, free running (PERF builds set its mode on the first world frame; psyqo does not
+ * use it): cycles mod 65536, for timing short stretches (under 30 lines). */
+static inline uint16_t cycles() {
+    /* one read: two reads of a counter that ticks every cycle never agree */
+    return *reinterpret_cast<volatile uint16_t *>(0xbf801120u);
+}
+
 void perfMemory(); /* stack, heap and guard words into the block */
 
 }  // namespace sr

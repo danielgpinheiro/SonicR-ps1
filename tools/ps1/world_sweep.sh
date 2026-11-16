@@ -97,7 +97,8 @@ if ls_ and n:
              "pose", "split", "slow_prims", "clip_drop", "cells", "rotated", "grid_blocks", "grid_tiles", "grid_slow",
              "grid_cells", "horizon", "scroll", "back_prims", "fogged", "band_rows", "fade", "easy",
              "in_strip_hot", "in_deco_hot", "in_strip_easy", "in_deco_easy",
-             "lines_strip_hot", "lines_deco_hot", "lines_strip_easy", "lines_deco_easy", "lines_faceout"]
+             "lines_strip_hot", "lines_deco_hot", "lines_strip_easy", "lines_deco_easy", "lines_faceout",
+             "cyc_slowface", "cyc_corners", "cyc_leaf", "cyc_emit", "cyc_frustum", "cyc_edges", "cyc_faceout", "slowface_calls"]
     keep = [k for k in range(len(names)) if names[k] not in ("words_most", "pose", "horizon", "scroll", "fade")]
     print("world_sweep.sh: per frame (lap mean): " + ", ".join(f"{names[k]} {word(ls_ + 4 * k) / n:.1f}" for k in keep))
 wd = syms.get("g_srWorld")

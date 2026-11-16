@@ -40,8 +40,9 @@ extern volatile uint32_t g_srWorldLines[6];
 extern volatile uint32_t g_srFaceIn[4];
 extern volatile uint32_t g_srLoopLines[4];
 extern volatile uint32_t g_srOutLines;
+extern volatile uint32_t g_srCyc[8];
 /* PERF: the world counters summed over the lap (g_srWorld[0..kWdCount), then g_srFaceIn[0..3]) */
-volatile uint32_t g_srLapSum[sr::kWdCount + 9]; /* + g_srLoopLines[0..3] */
+volatile uint32_t g_srLapSum[sr::kWdCount + 17]; /* + g_srCyc[0..7] */ /* + g_srLoopLines[0..3] */
 #endif
 volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
 
@@ -286,6 +287,7 @@ void DemoScene::frame() {
         for (unsigned k = 0; k < 4; k++) g_srLapSum[sr::kWdCount + k] = g_srLapSum[sr::kWdCount + k] + g_srFaceIn[k];
         for (unsigned k = 0; k < 4; k++) g_srLapSum[sr::kWdCount + 4 + k] = g_srLapSum[sr::kWdCount + 4 + k] + g_srLoopLines[k];
         g_srLapSum[sr::kWdCount + 8] = g_srLapSum[sr::kWdCount + 8] + g_srOutLines;
+        for (unsigned k = 0; k < 8; k++) g_srLapSum[sr::kWdCount + 9 + k] = g_srLapSum[sr::kWdCount + 9 + k] + g_srCyc[k];
 #endif
         g_srLapCount = g_srLapCount + 1;
         m_lapRecord = true;
