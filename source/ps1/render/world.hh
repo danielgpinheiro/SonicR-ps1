@@ -31,8 +31,14 @@ enum WorldWord : unsigned {
     kWdClipDrop,   /* clip-path pieces dropped: still too large at the deepest split, or no room */
     kWdCells,      /* clip-path pieces visited */
     kWdRotated,    /* rotating decorations drawn (the game's mode 2) */
+    kWdGridBlocks, /* ground-grid blocks (4 x 4 tiles) that passed the sphere test */
+    kWdGridTiles,  /* ground-grid tiles submitted (all of them in the farthest bucket, behind the track) */
+    kWdGridSlow,   /* ground-grid tiles that took the clip path */
+    kWdGridCells,  /* ... the clip-path pieces they visited */
     kWdCount
 };
+
+struct WorldCtx; /* world.cpp: one frame's drawing state */
 
 struct Camera {
     int32_t x, y, z;
@@ -53,6 +59,8 @@ class World {
                   unsigned words);
 
   private:
+    unsigned drawGrid(const Camera &cam, WorldCtx &w);
+
     const SrCourseInfo *m_info = nullptr;
     const SrPart *m_parts = nullptr;
     const SrVertex *m_pv = nullptr;
@@ -61,6 +69,11 @@ class World {
     const SrVertex *m_dv = nullptr;
     const SrDecoFace *m_df = nullptr;
     const SrTexRef *m_tref = nullptr;
+    const SrGridInfo *m_grid = nullptr; /* null on Radiant Emerald */
+    const uint8_t *m_gvis = nullptr;
+    const SrTexRef *m_gtrf = nullptr;
+    const uint8_t *m_tmap = nullptr;
+    uint32_t m_gridBlocks[32] = {};     /* bit b of word r: 4 x 4-tile block (r, b) holds a tile that is drawn */
 };
 
 }  // namespace sr

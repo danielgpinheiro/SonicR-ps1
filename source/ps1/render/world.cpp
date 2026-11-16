@@ -45,7 +45,8 @@ volatile uint32_t g_srWorld[sr::kWdCount];
 #include "../platform/perf.hh"
 /* PERF build: lines spent per section of draw(), last frame: object tests, transforms, faces (fast path), clip
  * path, the whole of draw() (sections telescoped from one free-running counter, so they sum to the total). */
-volatile uint32_t g_srWorldLines[5];
+volatile uint32_t g_srWorldLines[6];
+volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (build + transform), tiles */ /* ... and [5] the ground grid, its clip path included (outside [0..3]) */
 #define SR_LAP(k)                          \
     do {                                   \
         const uint16_t now_ = lines();     \
@@ -156,8 +157,9 @@ struct Ctx {
     unsigned otLast;
     uint32_t *prims;
     unsigned used, words;
-    int32_t bias; /* added to every face's depth sum: kRoadBias for track parts, 0 for decorations */
-    unsigned faces, flat, back, far, near, big, split, slowPrims, clipDrop, cells;
+    int32_t bias;    /* added to every face's depth sum: kRoadBias for track parts, 0 for decorations */
+    int32_t affineZ; /* perspective splits nearer than this: kAffineZ, 0 for the ground grid (affine only) */
+    unsigned faces, flat, back, far, near, big, split, slowPrims, clipDrop, cells, gridTiles;
     const SrVertex *verts; /* the current object's vertices (colours; the clip path reloads its corners) */
     const int32_t *rot; /* the GTE's rotation now: the view (rows x 4, 4.12), or view x L for a rotating decoration */
     int32_t tr[3];      /* the GTE's translation now (quarter units) */
@@ -391,20 +393,20 @@ void emitPoly(Ctx &x, const Face &f, CV *const *p, const uint32_t *xy, unsigned 
 inline int iabs(int v) { return v < 0 ? -v : v; }
 
 /* The screen half of the edge rule; the fast path asks it too, with the GTE's own SXY and SZ. */
-inline bool screenSplit(uint32_t a, int32_t za, uint32_t b, int32_t zb) {
+inline bool screenSplit(uint32_t a, int32_t za, uint32_t b, int32_t zb, int32_t affineZ) {
     const int dx = iabs(sx(a) - sx(b)), dy = iabs(sy(a) - sy(b));
     if (dx > kEdgeMaxW || dy > kEdgeMaxH) return true;
     const int32_t zmin = za < zb ? za : zb, zd = za < zb ? zb - za : za - zb;
-    return zmin < kAffineZ && dx + dy > kEdgeSpan && 2 * zd > zmin;
+    return zmin < affineZ && dx + dy > kEdgeSpan && 2 * zd > zmin;
 }
 
-inline bool edgeSplit(CV &a, CV &b) {
+inline bool edgeSplit(CV &a, CV &b, int32_t affineZ) {
     const bool na = a.z < kClipZ, nb = b.z < kClipZ;
     if (na || nb) {
         if (na && nb) return false; /* wholly behind the near plane: clipped away with its piece */
         return iabs(a.x - b.x) + iabs(a.y - b.y) + iabs(a.z - b.z) > kNearSplit;
     }
-    return screenSplit(project(a), a.z, project(b), b.z);
+    return screenSplit(project(a), a.z, project(b), b.z, affineZ);
 }
 
 void cell(Ctx &x, const Face &f, CV *const *p, unsigned n, unsigned depth);
@@ -459,7 +461,7 @@ void cell(Ctx &x, const Face &f, CV *const *p, unsigned n, unsigned depth) {
     bool e[4] = {};
     unsigned ns = 0;
     if (depth < kMaxDepth)
-        for (unsigned k = 0; k < n; k++) ns += e[k] = edgeSplit(*p[k], *p[k + 1 == n ? 0 : k + 1]);
+        for (unsigned k = 0; k < n; k++) ns += e[k] = edgeSplit(*p[k], *p[k + 1 == n ? 0 : k + 1], x.affineZ);
     if (ns == 0) {
         leaf(x, f, p, n, any & kNear);
         return;
@@ -588,9 +590,9 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
     if (offScreen(bb)) return;
     /* the clip path's edge rule, asked only when it can answer yes (near, or wider than an edge may be) */
     const bool wide = bb.maxx - bb.minx > kEdgeMaxW || bb.maxy - bb.miny > kEdgeMaxH;
-    if ((wide || zmin < kAffineZ) &&
-        (screenSplit(a, z0, b, z1) || screenSplit(b, z1, c, z2) || screenSplit(c, z2, d, z3) ||
-         screenSplit(d, z3, a, z0))) {
+    if ((wide || zmin < x.affineZ) &&
+        (screenSplit(a, z0, b, z1, x.affineZ) || screenSplit(b, z1, c, z2, x.affineZ) ||
+         screenSplit(c, z2, d, z3, x.affineZ) || screenSplit(d, z3, a, z0, x.affineZ))) {
         if (wide) x.big++;
         else x.split++;
         const unsigned s[4] = {s0, s1, s2, s3};
@@ -649,6 +651,10 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
 
 }  // namespace
 
+struct WorldCtx {
+    Ctx c;
+};
+
 void cameraFromPose(Camera &cam, const SrPose &pose, unsigned farPercent) {
     cam.x = pose.x;
     cam.y = pose.y;
@@ -677,11 +683,124 @@ bool World::bind(const uint8_t *pack) {
     m_dv = reinterpret_cast<const SrVertex *>(sec(SRPK_ID('D', 'V', 'T', 'X')));
     m_df = reinterpret_cast<const SrDecoFace *>(sec(SRPK_ID('D', 'F', 'A', 'C')));
     m_tref = reinterpret_cast<const SrTexRef *>(sec(SRPK_ID('T', 'R', 'E', 'F')));
+    m_grid = reinterpret_cast<const SrGridInfo *>(sec(SRPK_ID('G', 'R', 'I', 'D')));
+    m_gvis = sec(SRPK_ID('G', 'V', 'I', 'S'));
+    m_gtrf = reinterpret_cast<const SrTexRef *>(sec(SRPK_ID('G', 'T', 'R', 'F')));
+    m_tmap = sec(SRPK_ID('T', 'M', 'A', 'P'));
+    if (!m_gvis || !m_gtrf || !m_tmap) m_grid = nullptr;
+    for (unsigned r = 0; r < 32; r++) {
+        m_gridBlocks[r] = 0;
+        for (unsigned b = 0; b < 32 && m_grid; b++)
+            for (unsigned t = 0; t < 16; t++) {
+                const unsigned tile = m_tmap[(r * 4 + t / 4) * 256 + b * 4 + t % 4];
+                if (tile < 120 && m_gvis[tile]) {
+                    m_gridBlocks[r] |= 1u << b;
+                    break;
+                }
+            }
+    }
     if (!m_info || !m_parts || !m_pv || !m_pf || !m_tref) {
         m_info = nullptr;
         return false;
     }
     return true;
+}
+
+/* The ground grid (RenderPlayfieldGridD3D): 128 x 128 tiles at y = 0, tile (r, c) drawn when its TMAP tile number
+ * is visible on this course. Walked in 4 x 4-tile blocks: a block is skipped when it holds no drawn tile (bitmap
+ * from bind) or fails the object test (centre, radius = half its diagonal); a block's 25 corners are transformed
+ * once. A tile is skipped as the game skips it, when a corner is past the far distance; it goes through face()
+ * like a track face (clip path near the eye), flat-textured in the game's grid colour, never culled, and into the
+ * farthest bucket: the grid is drawn before the track and the decorations (the game draws it with a depth bias
+ * of 64 behind them). Returns the blocks drawn. */
+unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
+    static SrVertex gv[25 + 2];
+    const SrGridInfo &g = *m_grid;
+    const uint32_t colour = gpuColour(g.rgb);
+    const int32_t asx = g.sx < 0 ? -g.sx : g.sx, asz = g.sz < 0 ? -g.sz : g.sz;
+    const int32_t radius = ((asx + asz) * 4 * 3 / 4) >> 4; /* > half the diagonal of 4 x 4 tiles */
+    Ctx &x = w.c;
+    x.bias = 1 << 28; /* clamps to the last bucket */
+    x.affineZ = 0;    /* ground tiles are drawn affine: only the GPU-size and near-plane splits (P05) */
+    x.verts = gv;
+    unsigned blocks = 0;
+#if SR_PERF
+    uint32_t lap[3] = {};
+    uint16_t mark = lines();
+#define SR_GLAP(k)                         \
+    do {                                   \
+        const uint16_t now_ = lines();     \
+        lap[k] += (uint16_t)(now_ - mark); \
+        mark = now_;                       \
+    } while (0)
+#else
+#define SR_GLAP(k) \
+    do {           \
+    } while (0)
+#endif
+    /* only blocks within the far distance of the camera: a window of rows and a column mask */
+    const int32_t span = cam.far8 + radius;
+    auto blockOf = [](int32_t v, int32_t o, int32_t step) { /* block index of world v (step in 1/16, signed) */
+        return (int32_t)(((int64_t)v * 16 - o) / (step * 4));
+    };
+    int32_t c0 = blockOf(cam.x - (g.sx > 0 ? span : -span), g.x0, g.sx) - 1;
+    int32_t c1 = blockOf(cam.x + (g.sx > 0 ? span : -span), g.x0, g.sx) + 1;
+    int32_t r0 = blockOf(cam.z - (g.sz > 0 ? span : -span), g.z0, g.sz) - 1;
+    int32_t r1 = blockOf(cam.z + (g.sz > 0 ? span : -span), g.z0, g.sz) + 1;
+    if (c0 < 0) c0 = 0;
+    if (r0 < 0) r0 = 0;
+    if (c1 > 31) c1 = 31;
+    if (r1 > 31) r1 = 31;
+    if (c0 > c1 || r0 > r1) return 0;
+    const uint32_t colMask = (c1 - c0 == 31 ? ~0u : ((1u << (c1 - c0 + 1)) - 1)) << c0;
+    for (unsigned br = (unsigned)r0; br <= (unsigned)r1; br++) {
+        uint32_t row = m_gridBlocks[br] & colMask;
+        const int32_t z0 = g.z0 + (int32_t)(br * 4) * g.sz;
+        while (row) {
+            const unsigned bc = __builtin_ctz(row);
+            row &= row - 1;
+            const int32_t x0 = g.x0 + (int32_t)(bc * 4) * g.sx;
+            const bool vis = objectVisible(cam, (x0 + 2 * g.sx) >> 4, 0, (z0 + 2 * g.sz) >> 4, radius);
+            SR_GLAP(0);
+            if (!vis) continue;
+            if (x.used + 16 * 13u > x.words) {
+                g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + 1;
+                continue;
+            }
+            blocks++;
+            SrVertex *v = gv;
+            int32_t zz = z0;
+            for (unsigned j = 0; j < 5; j++, zz += g.sz) {
+                int32_t xx = x0;
+                for (unsigned i = 0; i < 5; i++, xx += g.sx, v++) {
+                    v->x = (int16_t)(xx >> 4);
+                    v->y = 0;
+                    v->z = (int16_t)(zz >> 4);
+                    v->rgb = g.rgb;
+                }
+            }
+            transform(gv, 25);
+            SR_GLAP(1);
+            const uint8_t *tm = m_tmap + (br * 4) * 256 + bc * 4;
+            for (unsigned j = 0; j < 4; j++, tm += 256)
+                for (unsigned i = 0; i < 4; i++) {
+                    const unsigned tile = tm[i];
+                    if (tile >= 120 || !m_gvis[tile]) continue;
+                    const unsigned a = j * 5 + i;
+                    const unsigned before = x.faces;
+                    face(x, true, a, a + 1, a + 6, a + 5, colour, 2, m_gtrf[tile]);
+                    x.gridTiles += x.faces - before;
+                }
+            SR_GLAP(2);
+        }
+    }
+#if SR_PERF
+    g_srGridLines[0] = lap[0];
+    g_srGridLines[1] = lap[1];
+    g_srGridLines[2] = lap[2];
+#endif
+#undef SR_GLAP
+    return blocks;
 }
 
 unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsigned buckets, uint32_t *prims,
@@ -694,7 +813,8 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     psyqo::GTE::write<Register::OFY, Unsafe>(psyqo::FixedPoint<16>(120.0).raw());
     psyqo::GTE::write<Register::H, Unsafe>(256);
 
-    Ctx x = {};
+    WorldCtx w = {};
+    Ctx &x = w.c;
     x.far4 = cam.far8 * 4;
     x.ot = ot;
     x.otLast = buckets - 1;
@@ -704,13 +824,27 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     unsigned objects = 0, drawn = 0, dropped = 0, rotated = 0;
 #if SR_PERF
     uint32_t lap[4] = {};
-    const uint16_t start = lines();
+    uint16_t start = lines();
     uint16_t mark = start;
 #endif
 
-    /* track parts: world-position vertices under one translation (the part origin is the cull centre) */
+    /* track parts and the ground grid: world-position vertices under one translation */
     translate(cam, 0, 0, 0, x.tr);
+#if SR_PERF
+    const uint16_t g0 = lines();
+    const uint16_t slow0 = x.slowLines;
+#endif
+    const unsigned slowBefore = x.near + x.big + x.split, cellsBefore = x.cells;
+    const unsigned gridBlocks = m_grid ? drawGrid(cam, w) : 0;
+    const unsigned gridSlow = x.near + x.big + x.split - slowBefore, gridCells = x.cells - cellsBefore;
+#if SR_PERF
+    g_srWorldLines[5] = (uint16_t)(lines() - g0);
+    x.slowLines = slow0;
+    mark = lines();
+    start += g_srWorldLines[5]; /* [4] stays the rest of draw(); the grid is [5] */
+#endif
     x.bias = kRoadBias;
+    x.affineZ = kAffineZ;
     const unsigned nparts = m_info->nparts;
     for (unsigned i = 0; i < nparts; i++) {
         const SrPart &p = m_parts[i];
@@ -796,6 +930,10 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     g_srWorld[kWdClipDrop] = x.clipDrop;
     g_srWorld[kWdCells] = x.cells;
     g_srWorld[kWdRotated] = rotated;
+    g_srWorld[kWdGridBlocks] = gridBlocks;
+    g_srWorld[kWdGridTiles] = x.gridTiles;
+    g_srWorld[kWdGridSlow] = gridSlow;
+    g_srWorld[kWdGridCells] = gridCells;
     g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + dropped;
     g_srWorld[kWdWords] = x.used;
     if (x.used > g_srWorld[kWdWordsMost]) g_srWorld[kWdWordsMost] = x.used;

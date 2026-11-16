@@ -77,6 +77,19 @@ def run(data, out):
             bad.append("TERR differs from the .TER file")
         if c["map"] is not None and s["TMAP"] != c["map"]:
             bad.append("TMAP differs from the .MAP file")
+        g = C.grid_params(cid)
+        if (g is None) != ("GRID" not in s):
+            bad.append("grid sections present / absent")
+        elif g is not None:
+            gi = F.unpack_many("GridInfo", s["GRID"])[0]
+            if abs(gi["x0"] - g["x0"] * 16) > 1 or abs(gi["z0"] - g["z0"] * 16) > 1 or \
+                    abs(gi["x0"] + 128 * gi["sx"] - g["x1"] * 16) > 64 or abs(gi["z0"] + 128 * gi["sz"] - g["z1"] * 16) > 64:
+                bad.append(f"grid rectangle {gi}")
+            if list(s["GVIS"]) != g["vis"][:120]:
+                bad.append("GVIS differs from g_gridColorTable")
+            gt = F.unpack_many("TexRef", s["GTRF"])
+            if len(gt) != 120 or any((t["u0"], t["v0"]) != ((k & 7) * 32, ((k & 63) >> 3) * 32) for k, t in enumerate(gt)):
+                bad.append("GTRF cells")
         if s["AIDT"] != C.ai_memory(data, cid):
             bad.append("AIDT differs from LoadAI's buffer")
         raw = open(C.find(data, C.COURSES[cid][1]), "rb").read()

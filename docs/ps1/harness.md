@@ -33,7 +33,7 @@ make -C source/ps1 clean [TEST=1|PERF=1]
 | Script | What it does | Example |
 |---|---|---|
 | `tools/ps1/headless.sh` | The runner. Stock PCSX-Redux `-cli -testmode -interpreter -2mb`, OpenBIOS, a portable instance per run inside the run directory, pads from a script, pokes and watches of globals through the linker map, screenshots, VRAM readback (test build), RAM dump, counter CSV. `--help` lists the options | `tools/ps1/headless.sh --kind test --frames 600 --capture 590 --dump 0,0,320,240 --perf` |
-| `tools/ps1/run.sh` | Boot check with a verdict: boot words, five boot tests, 30 Hz, stack guard. Deletes its run on a pass | `tools/ps1/run.sh --kind release` · retail BIOS: `tools/ps1/run.sh --bios ../../data/bios/SCPH101.BIN --frames 1500` |
+| `tools/ps1/run.sh` | Boot check with a verdict: boot words, five boot tests, 30 Hz, stack guard. Deletes its run on a pass. With the packs on the disc the scene is the P05 world bench, whose frames still run over in PCSX-Redux: slow frames are then a `WARN` line, not a failure, until P05 WP9 | `tools/ps1/run.sh --kind release` · retail BIOS: `tools/ps1/run.sh --bios ../../data/bios/SCPH101.BIN --frames 1500` |
 | `tools/ps1/selftest.sh` | `make test`: `run.sh --kind test`, then scripted pad input read back and the stop screen | `make -C source/ps1 test` |
 | `tools/ps1/shot.sh` | One picture of the display | `tools/ps1/shot.sh /path/out.png --kind release --at 590` |
 | `tools/ps1/perf.sh` | Measurement build, counter block per vertical blank → CSV, median / 95th / worst | `tools/ps1/perf.sh --frames 900` |
@@ -64,7 +64,7 @@ RAM words the runner reads through `sonicr.map`:
 | `g_srStopMessage` | non-zero after `sr::stop()` (red screen with the message; also on the TTY) |
 | `g_srTestStop` | test build: poke 1 to take the stop path |
 | `g_srPose` | P05 bench: the pose of `course1.csv` drawn (default 0) |
-| `g_srWorld[17]` | the world renderer's counts of the last frame, `source/ps1/render/world.hh` `WorldWord`: objects, drawn, faces, flat, back, far, near, big, dropped, buffer words (and most), pose, split, clip-path primitives, clip drops, clip cells, rotating decorations |
+| `g_srWorld[21]` | the world renderer's counts of the last frame, `source/ps1/render/world.hh` `WorldWord`: objects, drawn, faces, flat, back, far, near, big, dropped, buffer words (and most), pose, split, clip-path primitives, clip drops, clip cells, rotating decorations, ground-grid blocks, tiles, tiles on the clip path and their clip cells |
 | `g_srWorldTint` | test build: 1 draws the clip path's primitives red (which faces took it), 2 sends every face through the clip path (a crack that goes away is a fast / clip path mismatch) |
 
 ## Reading the numbers

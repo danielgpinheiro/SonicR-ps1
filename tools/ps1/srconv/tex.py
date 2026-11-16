@@ -225,6 +225,17 @@ def clut_word(x, y):
     return (y << 6) | (x >> 4)
 
 
+def tile_texref(lay, t):
+    """Ground tile t -> TexRef: cell t % 64 of ground page t / 64 (the game's BuildGridUVTable: 8 x 8 cells of 32
+    texels), corners in the grid's order (x0 z0, x1 z0, x1 z1, x0 z1), inclusive texels."""
+    px, py = TILE_XY[t >> 6]
+    u, v = (t & 7) * 32, ((t & 63) >> 3) * 32
+    out = {"tpage": tpage_word(px, py, 4), "clut": clut_word(*lay["tiles_clut"][t])}
+    for k, (du, dv) in enumerate(((0, 0), (31, 0), (31, 31), (0, 31))):
+        out[f"u{k}"], out[f"v{k}"] = u + du, v + dv
+    return out
+
+
 def texref(lay, f, bi):
     """Face -> TexRef dict: atlas UVs per slot (inclusive texels: the start edge, the end edge minus one)."""
     page, bx, by, _bw, _bh = lay["blocks"][bi]

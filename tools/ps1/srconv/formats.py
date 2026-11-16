@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 2  # 2: track part vertices are world positions (P05)
+VERSION = 3  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -52,6 +52,11 @@ RECORDS = {
                  "flags = the file's low 7 bits, bit 7 = quad"),
     "TexRef": ("<HHBBBBBBBB", ["tpage", "clut", "u0", "v0", "u1", "v1", "u2", "v2", "u3", "v3"],
                "GP0 texpage attribute (x/64, y/256, depth) and CLUT word; UVs per slot, inclusive texels"),
+    "GridInfo": ("<iiiiHH", ["x0", "z0", "sx", "sz", "rgb", "reserved"],
+                 "ground grid (RenderPlayfieldGridD3D): corner (x0, z0) and the step of one tile along x and z, "
+                 "1/16 world units (game axes, the game's floats rounded); tile (row r, column c) spans x0 + c sx "
+                 ".. + sx, z0 + r sz .. + sz at y = 0, its tile number TMAP[r * 256 + c], c and r < 128; rgb = the "
+                 "game's grid colour (0xE0 grey, 15-bit)"),
     "Sub": ("<iii", ["x", "z", "ny"], "hidden-object sub-entry exactly as the game stores it: X, Z, -Y"),
     # --- texture pack ---
     "TexInfo": ("<BBHHH", ["course", "variant", "nrects", "ntiles", "reserved"],
@@ -80,6 +85,9 @@ SECTIONS = {
         ("TERR", None, "the .TER file, byte for byte"),
         ("TMAP", None, "the .MAP tile map, byte for byte (65,536)"),
         ("AIDT", None, "the AISTUFF file as LoadAI leaves it in memory (sections 1 and 2 byte-swapped)"),
+        ("GRID", "GridInfo", "the ground grid (not on Radiant Emerald)"),
+        ("GVIS", None, "120 bytes: tile t is drawn when byte t != 0 (the game's g_gridColorTable row)"),
+        ("GTRF", "TexRef", "120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT"),
     ],
     KIND_TEX: [
         ("INFO", "TexInfo", "counts"),

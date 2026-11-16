@@ -86,6 +86,17 @@ PackStatus checkCourse(const uint8_t *pack) {
                 if (idx[k] >= d.vcount) return kPkCounts;
         }
     }
+    /* the ground grid: all four sections or none of GRID / GVIS / GTRF, with the tile map they index */
+    uint32_t gs = 0, vs = 0, ts = 0, ms = 0;
+    const uint8_t *grid = packSection(pack, SRPK_ID('G', 'R', 'I', 'D'), &gs);
+    const uint8_t *gvis = packSection(pack, SRPK_ID('G', 'V', 'I', 'S'), &vs);
+    const uint8_t *gtrf = packSection(pack, SRPK_ID('G', 'T', 'R', 'F'), &ts);
+    const uint8_t *tmap = packSection(pack, SRPK_ID('T', 'M', 'A', 'P'), &ms);
+    if (grid || gvis || gtrf) {
+        if (!grid || !gvis || !gtrf || !tmap || gs != sizeof(SrGridInfo) || vs != 120 ||
+            ts != 120 * sizeof(SrTexRef) || ms != 65536)
+            return kPkCounts;
+    }
     return kPkOk;
 }
 

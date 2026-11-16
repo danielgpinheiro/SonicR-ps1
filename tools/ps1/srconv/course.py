@@ -63,6 +63,34 @@ class Rd:
         return v
 
 
+GRID_INIT = {1: "InitIsland", 2: "InitCity", 3: "InitRuin", 4: "InitFactory"}  # Emerald draws no grid
+
+
+def grid_params(cid):
+    """The ground grid of a course from the decompilation's own tables (numbers, no game bytes):
+    -> {"x0", "z0", "x1", "z1"} the grid rectangle in world units as floats (UpdatePlayfieldGridPositions: bounds
+    B..E times A clamped to 20..30; sky_render.c), "vis": 128 bytes (g_gridColorTable[(cid - 1) * 120 + tile]
+    for tile 0..127: tiles 120..127 read the next course's row as the game does), or None for Emerald."""
+    import re
+    if cid not in GRID_INIT:
+        return None
+    src = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../source/sdl/src")
+    t = open(os.path.join(src, "track_per_level.c")).read()
+    body = t[t.index("void " + GRID_INIT[cid] + "(void)"):]
+    body = body[:body.index("\n}\n")]
+    b = {k: float(v) for k, v in re.findall(r"g_worldBounds([A-E]) = (-?[0-9.]+)f;", body)}
+    a = min(30.0, max(20.0, b["A"]))
+    g = open(os.path.join(src, "render_grid_d3d.c")).read()
+    tab = g[g.index("unsigned char g_gridColorTable[5 * 120]"):]
+    tab = tab[tab.index("{") + 1:tab.index("};")]
+    tab = re.sub(r"/\*.*?\*/", "", tab, flags=re.S)
+    vals = [int(v, 16) for v in re.findall(r"0x[0-9A-Fa-f]{2}", tab)]
+    assert len(vals) == 600, len(vals)
+    row = (cid - 1) * 120
+    vis = [vals[row + k] if row + k < 600 else 0 for k in range(128)]
+    return {"x0": b["B"] * a, "z0": b["C"] * a, "x1": b["D"] * a, "z1": b["E"] * a, "vis": vis}
+
+
 def find(data, rel):
     """Case-insensitive path under the data folder (the PC install mixes cases)."""
     p = data

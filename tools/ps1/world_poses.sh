@@ -3,6 +3,7 @@
 # per pose -> OUT/poses.csv, a picture per pose with --shots (game pixels: keep them out of the repository).
 #
 #   tools/ps1/world_poses.sh [--kind test|perf|release] [--shots] [--out DIR] [--no-build] [headless.sh options]
+#   WATCH=g_srWorldLines:6 tools/ps1/world_poses.sh --kind perf    # more globals on the same lines (PERF: laps)
 #
 # Pose i is poked into g_srPose at vertical blank T0 + 60 i and read 60 blanks later (the runner prints the
 # watched words every 60), after 30 frames on the same pose. The boot (load test, three packs from the CD) takes
@@ -31,17 +32,19 @@ for ((i = 0; i < N; i++)); do
 done
 END=$((T0 + 60 * N + 1))
 [ -d "$OUT" ] && rm -r "$OUT"
+mkdir -p "$(dirname "$OUT")"
 CAPARG=()
 [ $SHOTS -eq 1 ] && CAPARG=(--capture "$CAPS")
 tools/ps1/headless.sh --kind "$KIND" --frames "$END" "${CAPARG[@]}" "${POKES[@]}" --timeout 600 \
-    --watch g_srPose,g_srWorld:17 --out "$OUT" ${ARGS[@]+"${ARGS[@]}"} >"$OUT.txt" 2>&1
+    --watch "g_srPose,g_srWorld:21${WATCH:+,$WATCH}" --out "$OUT" ${ARGS[@]+"${ARGS[@]}"} >"$OUT.txt" 2>&1
 ST=$?
 grep -aE '^---' "$OUT.txt"
 [ $ST -eq 0 ] || { echo "world_poses.sh: FAIL (headless.sh exit $ST; see $OUT.txt)"; exit $ST; }
 python3 - "$OUT.txt" "$OUT/poses.csv" "$T0" "$N" <<'PY'
 import re, sys
 names = ["objects", "drawn", "faces", "flat", "back", "far", "near", "big", "dropped", "words", "words_most", "pose",
-         "split", "slow_prims", "clip_drop", "cells", "rotated"]
+         "split", "slow_prims", "clip_drop", "cells", "rotated", "grid_blocks", "grid_tiles",
+         "grid_slow", "grid_cells"]
 t0, n = int(sys.argv[3]), int(sys.argv[4])
 rows = {}
 for l in open(sys.argv[1], errors="replace"):

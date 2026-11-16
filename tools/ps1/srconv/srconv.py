@@ -119,6 +119,15 @@ def course_pack(c, lay):
     if c["map"] is not None:
         secs.append(("TMAP", c["map"]))
     secs.append(("AIDT", c["ai"]))
+    g = C.grid_params(c["id"])
+    if g is not None:
+        if len(lay["tiles_clut"]) != 120:
+            raise ValueError(f"{c['name']}: ground tiles have {len(lay['tiles_clut'])} CLUTs")
+        sx, sz = round((g["x1"] - g["x0"]) * 16 / 128), round((g["z1"] - g["z0"]) * 16 / 128)
+        secs.append(("GRID", F.pack_rec("GridInfo", x0=round(g["x0"] * 16), z0=round(g["z0"] * 16), sx=sx, sz=sz,
+                                        rgb=rgb15(0xE0, 0xE0, 0xE0), reserved=0)))
+        secs.append(("GVIS", bytes(g["vis"][:120])))
+        secs.append(("GTRF", F.pack_many("TexRef", [T.tile_texref(lay, t) for t in range(120)])))
     blob = F.build(F.KIND_COURSE, secs)
     stats = {"size": len(blob), "sections": {s: len(b) for s, b in secs}, "flat_faces": flat,
              "track_faces": len(pf), "strip_saving": len(pf) * (12 - F.size("StripFace")), "texrefs": len(trefs)}

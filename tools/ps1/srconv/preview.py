@@ -9,7 +9,8 @@
     near plane are left out (the console clips them: P05)
   - far distance: level 2 = 60 % of the pose's far clip; the fade band from InitFarClipAndFog (the last 15/32 of
     the distance) blends toward the background colour
-  - not drawn here: the ground grid (TMAP + tiles), the sky, racers
+  - the ground grid (GRID / GVIS / GTRF + TMAP) at y = 0, drawn behind everything (as the console draws it)
+  - not drawn here: the sky, racers
   - rotating decorations (Deco flags bit 0) at the pack's starting angles, L(yaw, pitch, roll) as the game builds it
 Pictures are game pixels: write them to the scratch directory, look, delete. Never commit them.
 """
@@ -105,7 +106,20 @@ def render(out, cid, pose, far_pct=60, variant=0, emerald_grey=True):
     far = pose["far_clip"] * 8 * far_pct // 100
     fade0 = far - far * 15 // 32
     tris = []
-    for verts, cols, flat, ti in faces_world(c):
+    world = [(v, cl, fl, c["TREF"][ti], 0) for v, cl, fl, ti in faces_world(c)]
+    if "GRID" in c:
+        g = c["GRID"][0]
+        vis, tmap, gt = c["GVIS"], c["TMAP"], c["GTRF"]
+        col = rgb(g["rgb"])
+        for row in range(128):
+            for cc in range(128):
+                t = tmap[row * 256 + cc]
+                if t >= 120 or not vis[t]:
+                    continue
+                xa, xb = (g["x0"] + cc * g["sx"]) >> 4, (g["x0"] + (cc + 1) * g["sx"]) >> 4
+                za, zb = (g["z0"] + row * g["sz"]) >> 4, (g["z0"] + (row + 1) * g["sz"]) >> 4
+                world.append(([(xa, 0, za), (xb, 0, za), (xb, 0, zb), (xa, 0, zb)], [col] * 4, col, gt[t], 1))
+    for verts, cols, flat, t, behind in world:
         pts = []
         ok = True
         for (x, y, z) in verts:
@@ -122,19 +136,18 @@ def render(out, cid, pose, far_pct=60, variant=0, emerald_grey=True):
         if max(p[0] for p in pts) < 0 or min(p[0] for p in pts) >= W or max(p[1] for p in pts) < 0 or \
                 min(p[1] for p in pts) >= H:
             continue
-        t = c["TREF"][ti]
         uv = [(t[f"u{k}"], t[f"v{k}"]) for k in range(4)]
         if c["INFO"][0]["flags"] & 1 and emerald_grey:
             cols = [(200, 200, 200)] * len(cols)
             flat = None
         zavg = sum(p[2] for p in pts) / len(pts)
         for a, b_, d in ((0, 1, 2), (0, 2, 3))[:len(pts) - 2]:
-            tris.append((zavg, [pts[a], pts[b_], pts[d]], [uv[a], uv[b_], uv[d]],
+            tris.append((zavg + (1 << 30) * behind, zavg, [pts[a], pts[b_], pts[d]], [uv[a], uv[b_], uv[d]],
                          [flat or cols[a], flat or cols[b_], flat or cols[d]], t))
     tris.sort(key=lambda r: -r[0])
     fb = [BG] * (W * H)
     cache = {}
-    for zavg, p, uv, col, t in tris:
+    for _key, zavg, p, uv, col, t in tris:
         fade = 0.0 if zavg <= fade0 else min(1.0, (zavg - fade0) / max(1, far - fade0))
         raster(fb, p, uv, col, t, vram, cache, fade)
     return fb, len(tris)
