@@ -1,0 +1,259 @@
+#!/usr/bin/env python3
+"""srconv: the PC data of Sonic R -> the packs the PlayStation disc holds (P04-A: courses, textures, skies).
+
+usage: srconv.py all    [--data DIR] [--out DIR]     every course: geometry, texture and sky packs + hashes
+       srconv.py course N [--data DIR] [--out DIR]   one course (1-5)
+       srconv.py check  [--out DIR] [--data DIR]     re-read every pack and compare with the source
+       srconv.py vram   [--out DIR] [--map]          VRAM rectangles of every course and variant, overlap check
+       srconv.py header                              write source/ps1/gen/srpack.h
+       srconv.py doc                                 print the format tables for docs/ps1/asset-format.md
+
+Inputs: the user's data (default ../SonicR_Data from the repository root, verified by tools/ps1/check_data.sh).
+Outputs: build/ps1data/ (ignored by git): CRSn.PAK, TEXnN.PAK / TEXnS.PAK, SKYnTW.PAK (T = D day, N night,
+X sunrise/sunset; W = C clear, R rain, S snow), layout_n.json, hashes.txt. Nothing here is committed: game data.
+"""
+import argparse
+import hashlib
+import json
+import os
+import subprocess
+import sys
+import time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+import course as C  # noqa: E402
+import formats as F  # noqa: E402
+import tex as T  # noqa: E402
+
+REPO = os.path.abspath(os.path.join(HERE, "../../.."))
+FLAT_SPREAD = 16      # P02 / G1: a face is drawn flat when its four colours differ by <= 16 of 255
+
+
+def clamp8(v):
+    return 0 if v < 0 else 255 if v > 255 else v
+
+
+def rgb15(r, g, b):
+    return (clamp8(r) >> 3) | (clamp8(g) >> 3) << 5 | (clamp8(b) >> 3) << 10
+
+
+def s16(v, what):
+    if not -32768 <= v <= 32767:
+        raise ValueError(f"{what} out of 16 bits: {v}")
+    return v
+
+
+def course_pack(c, lay):
+    """-> (pack bytes, statistics)."""
+    trefs, tindex = [], {}
+
+    def tref(f):
+        r = T.texref(lay, f, C.block_of(lay["blocks"], f))
+        k = tuple(r[n] for n in F.RECORDS["TexRef"][1])
+        if k not in tindex:
+            tindex[k] = len(trefs)
+            trefs.append(r)
+        return tindex[k]
+    parts, pv, pf = [], [], []
+    flat = 0
+    for p in c["parts"]:
+        ox, oy, oz = p["origin"]
+        parts.append({"ox": ox, "oy": oy, "oz": -oz, "radius": p["flags"] & 0xFFFF, "vfirst": len(pv),
+                      "vcount": len(p["verts"]), "ffirst": len(pf), "fcount": len(p["faces"]),
+                      "sfirst": p["sfirst"], "scount": p["scount"]})
+        for x, y, z, r, g, b in p["verts"]:
+            pv.append({"x": x, "y": y, "z": s16(-z, "part z"), "rgb": rgb15(r, g, b)})
+        for f in p["faces"]:
+            cols = [[clamp8(ch) for ch in p["verts"][i][3:6]] for i in f["vi"]]
+            isflat = c["id"] != 5 and all(max(col[k] for col in cols) - min(col[k] for col in cols) <= FLAT_SPREAD
+                                          for k in range(3))
+            flat += isflat
+            mean = [(sum(col[k] for col in cols) + 2) // 4 for k in range(3)]
+            pf.append({"tref": tref(f), "flags": (f["flags"] & 7) | (0x80 if isflat else 0),
+                       "flat": rgb15(*mean) if isflat else 0})
+    decs, dv, df = [], [], []
+    for d in c["decs"]:
+        px, py, pz = d["origin"]
+        kx, ky, kz = d["pivot"]
+        ntri = sum(1 for f in d["faces"] if not f["quad"])
+        decs.append({"px": px, "py": py, "pz": -pz, "radius": d["flags"] & 0xFFFF, "kx": kx, "ky": ky, "kz": -kz,
+                     "rx": d["rot"][0], "ry": d["rot"][1], "rz": d["rot"][2], "vfirst": len(dv),
+                     "vcount": len(d["verts"]), "ffirst": len(df), "ntris": ntri, "nquads": len(d["faces"]) - ntri})
+        for x, y, z, r, g, b in d["verts"]:
+            dv.append({"x": x, "y": y, "z": s16(-z, "decoration z"), "rgb": rgb15(r, g, b)})
+        for f in d["faces"]:
+            vi = f["vi"]
+            if not all(0 <= i < len(d["verts"]) for i in vi):
+                raise ValueError(f"decoration index out of range: {vi}")
+            if max(vi) > 511:
+                raise ValueError(f"decoration index over 9 bits: {vi}")
+            df.append({"i0": vi[0] & 255, "i1": vi[1] & 255, "i2": vi[2] & 255, "i3": vi[3] & 255,
+                       "tref": tref(f), "flags": (f["flags"] & 0x7F) | (0x80 if f["quad"] else 0),
+                       "hi": sum(((vi[k] >> 8) & 1) << k for k in range(4))})
+    for n, v in (("parts", len(parts)), ("part vertices", len(pv)), ("part faces", len(pf)),
+                 ("decoration vertices", len(dv)), ("decoration faces", len(df)), ("texrefs", len(trefs))):
+        if v > 65535:
+            raise ValueError(f"{n}: {v} over 16 bits")
+    posn = b"".join(n.to_bytes(4, "little") for n in c["pos_counts"]) + \
+        b"".join((v & 0xFFFFFFFF).to_bytes(4, "little") for v in c["pos"])
+    subs = F.pack_many("Sub", [{"x": x, "z": z, "ny": ny} for x, z, ny in c["subs"]])
+    info = F.pack_rec("CourseInfo", course=c["id"], flags=1 if c["id"] == 5 else 0, nparts=len(parts),
+                      ndecs=len(decs), npvtx=len(pv), npfac=len(pf), ndvtx=len(dv), ndfac=len(df),
+                      ntref=len(trefs), nsubs=len(c["subs"]), nblocks=len(lay["blocks"]))
+    secs = [("INFO", info), ("PART", F.pack_many("Part", parts)), ("PVTX", F.pack_many("Vertex", pv)),
+            ("PFAC", F.pack_many("StripFace", pf)), ("DECO", F.pack_many("Deco", decs)),
+            ("DVTX", F.pack_many("Vertex", dv)), ("DFAC", F.pack_many("DecoFace", df)),
+            ("TREF", F.pack_many("TexRef", trefs)), ("SUBS", subs), ("POSN", posn), ("TERR", c["ter"])]
+    if c["map"] is not None:
+        secs.append(("TMAP", c["map"]))
+    secs.append(("AIDT", c["ai"]))
+    blob = F.build(F.KIND_COURSE, secs)
+    stats = {"size": len(blob), "sections": {s: len(b) for s, b in secs}, "flat_faces": flat,
+             "track_faces": len(pf), "strip_saving": len(pf) * (12 - F.size("StripFace")), "texrefs": len(trefs)}
+    return blob, stats
+
+
+def tex_pack(c, lay, vi, data):
+    ups, keymask, errs = T.tex_uploads(data, c, lay, vi)
+    head = 32 + 12 * (4 if keymask else 3)
+    info = F.pack_rec("TexInfo", course=c["id"], variant=vi, nrects=len(ups), ntiles=120 if keymask else 0)
+    # offsets are absolute: lay out INFO, RECT, then PIXL right after (sections aligned to 4; all sizes are)
+    rect_size = F.size("Rect") * len(ups)
+    pix_off = head + len(info) + rect_size
+    pix_off = (pix_off + 3) & ~3
+    rows, pix, o = [], b"", pix_off
+    for x, y, w, h, words in ups:
+        assert len(words) == w * h
+        rows.append({"x": x, "y": y, "w": w, "h": h, "offset": o})
+        b = b"".join(v.to_bytes(2, "little") for v in words)
+        pix += b
+        o += len(b)
+    secs = [("INFO", info), ("RECT", F.pack_many("Rect", rows)), ("PIXL", pix)]
+    if keymask:
+        secs.append(("KEYM", keymask))
+    blob = F.build(F.KIND_TEX, secs)
+    h, s = F.parse(blob)
+    got = F.unpack_many("Rect", s["RECT"])
+    assert blob[got[0]["offset"]:got[0]["offset"] + 8] == pix[:8], "PIXL offset"
+    return blob, ups, errs
+
+
+def sky_pack(cid, tod, weather, fname, data):
+    px = T.sky_image(data, cid, tod, weather, fname)
+    pal, words, mean, p99 = T.sky_upload(px)
+    info = F.pack_rec("SkyInfo", course=cid, tod=tod, weather=weather, x=T.SKY_XY[0], y=T.SKY_XY[1],
+                      clut_x=T.SKY_CLUT[0], clut_y=T.SKY_CLUT[1])
+    pix = b"".join(v.to_bytes(2, "little") for v in words + pal)
+    return F.build(F.KIND_SKY, [("INFO", info), ("PIXL", pix)]), (mean, p99)
+
+
+def convert(cid, data, out, log):
+    t0 = time.time()
+    c = C.parse(data, cid)
+    lay = T.layout(data, c)
+    blob, st = course_pack(c, lay)
+    write(out, f"CRS{cid}.PAK", blob)
+    n4 = sum(1 for d in lay["depth"] if d == 4)
+    log(f"== {cid} {c['name']}: CRS{cid}.PAK {len(blob):,} B; blocks {len(lay['blocks'])} (4-bit {n4}, 8-bit "
+        f"{len(lay['blocks']) - n4}); atlas pages " +
+        ", ".join(f"{p['depth']}-bit@{p['xy']}" for p in lay["pages"]) +
+        f"; CLUT16 used {lay['clut16_used']}, free {lay['clut16_free']}; flat {st['flat_faces']}/{st['track_faces']} "
+        f"track faces; texrefs {st['texrefs']}")
+    log("   sections " + ", ".join(f"{k} {v:,}" for k, v in st["sections"].items()))
+    rects = []
+    for vi in T.variants(cid):
+        tb, ups, errs = tex_pack(c, lay, vi, data)
+        name = f"TEX{cid}{'NS'[vi]}.PAK"
+        write(out, name, tb)
+        rects.append([list(u[:4]) for u in ups])
+        for kind in ("4-bit block", "8-bit page", "ground tile"):
+            e = [x for x in errs if x[0] == kind]
+            if e:
+                log(f"   {name} {kind}s {len(e)}: mean error avg {sum(x[2] for x in e) / len(e):.2f}, worst mean "
+                    f"{max(x[2] for x in e):.2f}, worst p99 {max(x[3] for x in e):.1f}; over the 4-bit line "
+                    f"{sum(1 for x in e if x[2] > T.OK_MEAN or x[3] > T.OK_P99)}")
+        log(f"   {name} {len(tb):,} B, {len(ups)} uploads")
+    skies = []
+    for tod, w, fname, tag in T.sky_variants(cid):
+        sb, (mean, p99) = sky_pack(cid, tod, w, fname, data)
+        write(out, f"SKY{cid}{tag}.PAK", sb)
+        skies.append(f"{tag} {mean:.2f}/{p99:.1f}")
+    log(f"   skies (256 colours, mean/p99): " + ", ".join(skies))
+    lay_json = {"course": cid, "pages": [{"depth": p["depth"], "xy": p["xy"], "clut": p.get("clut")}
+                                         for p in lay["pages"]],
+                "blocks": [{"src": b, "depth": d, "at": w, "clut": cl} for b, d, w, cl in
+                           zip(lay["blocks"], lay["depth"], lay["where"], lay["clut"])],
+                "tiles_clut": lay["tiles_clut"], "rects": rects, "stats": st}
+    with open(os.path.join(out, f"layout_{cid}.json"), "w") as fh:
+        json.dump(lay_json, fh, indent=0, sort_keys=True)
+    log(f"   {time.time() - t0:.0f} s")
+    return st
+
+
+def write(out, name, blob):
+    with open(os.path.join(out, name), "wb") as fh:
+        fh.write(blob)
+
+
+def hashes(out):
+    rows = []
+    for n in sorted(os.listdir(out)):
+        if n.endswith(".PAK"):
+            rows.append(f"{hashlib.sha256(open(os.path.join(out, n), 'rb').read()).hexdigest()}  {n}")
+    with open(os.path.join(out, "hashes.txt"), "w") as fh:
+        fh.write("\n".join(rows) + "\n")
+    return rows
+
+
+def check_data(data):
+    r = subprocess.run([os.path.join(REPO, "tools/ps1/check_data.sh"), data], capture_output=True, text=True)
+    if r.returncode:
+        sys.exit(f"srconv: the data folder does not match the manifest:\n{r.stdout}{r.stderr}")
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("cmd")
+    ap.add_argument("n", nargs="?", type=int)
+    ap.add_argument("--data", default=os.path.join(REPO, "../SonicR_Data"))
+    ap.add_argument("--out", default=os.path.join(REPO, "build/ps1data"))
+    ap.add_argument("--map", action="store_true")
+    a = ap.parse_args()
+    if a.cmd == "header":
+        p = os.path.join(REPO, "source/ps1/gen/srpack.h")
+        os.makedirs(os.path.dirname(p), exist_ok=True)
+        with open(p, "w") as fh:
+            fh.write(F.header_c() + "\n")
+        print(p)
+        return
+    if a.cmd == "doc":
+        print(F.doc_tables())
+        return
+    if a.cmd in ("all", "course"):
+        check_data(a.data)
+        os.makedirs(a.out, exist_ok=True)
+        ids = [a.n] if a.cmd == "course" else sorted(C.COURSES)
+        lines = []
+
+        def log(s):
+            print(s, flush=True)
+            lines.append(s)
+        for cid in ids:
+            convert(cid, a.data, a.out, log)
+        for r in hashes(a.out):
+            log(r)
+        with open(os.path.join(a.out, "srconv.log"), "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+        return
+    if a.cmd == "check":
+        import check
+        sys.exit(check.run(a.data, a.out))
+    if a.cmd == "vram":
+        import check
+        sys.exit(check.vram(a.out, a.map))
+    sys.exit(__doc__)
+
+
+if __name__ == "__main__":
+    main()

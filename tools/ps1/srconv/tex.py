@@ -1,0 +1,392 @@
+"""srconv: textures and the VRAM layout of a course (P04-A).
+
+VRAM (1024x512 halfwords), fixed for every course and variant:
+  (0,0) (0,240)      framebuffers 320x240
+  (0,480) 320x31     CLUT strip of the texture pack (rows 480-510)
+  (0,511) 256x1      sky CLUT (sky pack)
+  slots              64x256 at x = 320 + 64c (c = 0..10), y = 0 / 256
+    row 1, c 9-10    sky: one 8-bit page (four 256x64 panels)
+    row 1, c 7-8     ground tiles: two 4-bit pages laid out as the game's (tile t at cell t % 64)
+    the rest         course atlas pages from slot 0: 4-bit = one slot, 8-bit = two slots of one row
+  (P04-B adds the shared sets — racers, items, HUD — in the slots the course leaves free.)
+
+Colour: the game converts 24-bit texels to 15 bits by >> 3; so does the converter. Key green (r5 0, g5 31,
+b5 0; IS_COLOR_KEY_RGB5) becomes CLUT index 0 = the transparent word 0x0000; opaque black is stored as 0x8000.
+A block is 4-bit when a 16-colour CLUT stays within mean 1.0 / 99th percentile 4.0 steps (texcensus.py's line),
+on every variant; otherwise it goes to an 8-bit page whose blocks share one 256-colour CLUT.
+"""
+import os
+import sys
+
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."))
+import texcensus  # noqa: E402
+
+import course as C  # noqa: E402
+
+KEY = (0, 31, 0)
+OK_MEAN, OK_P99 = texcensus.OK_MEAN, texcensus.OK_P99
+SLOT_X = [320 + 64 * c for c in range(11)]
+SKY_XY = (SLOT_X[9], 256)
+TILE_XY = [(SLOT_X[7], 256), (SLOT_X[8], 256)]
+CLUT_Y0, CLUT_ROWS = 480, 31
+SKY_CLUT = (0, 511)
+ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(11)] + [(SLOT_X[c], 256) for c in range(7)]
+VARIANTS = ("normal", "snow")
+NAMES = {1: "Resort Island", 2: "Radical City", 3: "Regal Ruin", 4: "Reactive Factory", 5: "Radiant Emerald"}
+SKY_LETTER = {1: "I", 2: "C", 3: "R", 4: "F"}
+SKY_DIR = {1: "ISLAND/PARALLAX", 2: "CITY/PARALLAX", 3: "RUIN/PARALLAX", 4: "FACTORY/PARALLAX",
+           5: "EMERALD/PARALLAX"}
+TOD = {0: "sunrise", 1: "day", 2: "sunset", 3: "night"}
+WEATHER = {0: "clear", 1: "rain", 2: "snow"}
+RAINBOW_ANGLE = {1: 0x07B4, 2: 0x0372, 3: 0x088C, 4: 0x02E8}
+
+
+# ---------------------------------------------------------------- pixels
+class Img:
+    """24-bit image reduced to 15-bit tuples (the game's >> 3)."""
+    _cache = {}
+
+    def __init__(self, path, w):
+        b = open(path, "rb").read()
+        self.w, self.h = w, len(b) // 3 // w
+        self.px = [(b[i] >> 3, b[i + 1] >> 3, b[i + 2] >> 3) for i in range(0, self.w * self.h * 3, 3)]
+
+    @classmethod
+    def get(cls, path, w=256):
+        k = (path, w)
+        if k not in cls._cache:
+            cls._cache[k] = Img(path, w)
+        return cls._cache[k]
+
+    def rect(self, x, y, w, h):
+        return [self.px[(y + j) * self.w + x + i] for j in range(h) for i in range(w)]
+
+
+def page_file(cid, page, vi):
+    _rel, pages, _ply, _par = texcensus.PAGES[NAMES[cid]]
+    files = pages[page]
+    return files[vi] or files[0]
+
+
+def variants(cid):
+    return [0] if cid == 5 else [0, 1]
+
+
+# ---------------------------------------------------------------- quantisation
+def dist2(a, b):
+    return (a[0] - b[0]) ** 2 + (a[1] - b[1]) ** 2 + (a[2] - b[2]) ** 2
+
+
+def quantise(pixels, n):
+    """-> (palette of 15-bit tuples, index list, mean error, p99 error). Index 0 = key when the key occurs."""
+    hist = {}
+    for c in pixels:
+        hist[c] = hist.get(c, 0) + 1
+    has_key = KEY in hist
+    h = {c: k for c, k in hist.items() if c != KEY}
+    slots = n - (1 if has_key else 0)
+    if len(h) <= slots:
+        pal = sorted(h)
+    else:
+        pal = sorted({tuple(int(round(v)) for v in p) for p in texcensus.median_cut(h, slots)})
+    pal = ([KEY] if has_key else []) + pal
+    look, errs = {}, []
+    start = 1 if has_key else 0
+    if has_key:
+        look[KEY] = 0
+    for c in sorted(h):
+        bi = min(range(start, len(pal)), key=lambda i: dist2(c, pal[i])) if len(pal) > start else 0
+        look[c] = bi
+        errs.append((dist2(c, pal[bi]) ** 0.5, h[c]))
+    tot = sum(k for _, k in errs) or 1
+    mean = sum(e * k for e, k in errs) / tot
+    errs.sort()
+    acc, p99 = 0, 0.0
+    for e, k in errs:
+        acc += k
+        if acc >= tot * 0.99:
+            p99 = e
+            break
+    return pal, [look[c] for c in pixels], mean, p99, has_key
+
+
+def word(c, has_key_slot, i):
+    """15-bit palette entry -> VRAM halfword. The key slot is 0x0000 (transparent); black is 0x8000."""
+    if has_key_slot and i == 0:
+        return 0
+    v = c[0] | c[1] << 5 | c[2] << 10
+    return v or 0x8000
+
+
+# ---------------------------------------------------------------- layout
+def block_pixels(data, cid, blk, vi):
+    page, bx, by, bw, bh = blk
+    return Img.get(C.find(data, page_file(cid, page, vi))).rect(bx * 32, by * 32, bw * 32, bh * 32)
+
+
+def layout(data, c):
+    """Placement of every block, the same for all variants of the course.
+    -> dict with blocks, per-block depth / page / cell position, page list."""
+    cid = c["id"]
+    blks = C.blocks(c)
+    depth, stats = [], []
+    for b in blks:
+        d, worst = 4, (0.0, 0.0)
+        for vi in variants(cid):
+            _p, _i, mean, p99, _k = quantise(block_pixels(data, cid, b, vi), 16)
+            worst = (max(worst[0], mean), max(worst[1], p99))
+            if mean > OK_MEAN or p99 > OK_P99:
+                d = 8
+        depth.append(d)
+        stats.append(worst)
+    # place: largest first, then source order; first page of the right depth with room (cell grid 8x8)
+    order = sorted(range(len(blks)), key=lambda i: (-blks[i][3] * blks[i][4], -blks[i][4], blks[i]))
+    pages = []          # {"depth", "grid": set of used cells, "slot"}
+    where = [None] * len(blks)
+    for i in order:
+        _pg, _bx, _by, bw, bh = blks[i]
+        placed = False
+        for pi, pg in enumerate(pages):
+            if pg["depth"] != depth[i]:
+                continue
+            spot = fit(pg["grid"], bw, bh)
+            if spot:
+                where[i] = (pi,) + spot
+                mark(pg["grid"], spot, bw, bh)
+                placed = True
+                break
+        if not placed:
+            pages.append({"depth": depth[i], "grid": set()})
+            spot = fit(pages[-1]["grid"], bw, bh)
+            where[i] = (len(pages) - 1,) + spot
+            mark(pages[-1]["grid"], spot, bw, bh)
+    # 4-bit pages first in slot order, then 8-bit pages on two slots of one row
+    si = 0
+    for pg in [p for p in pages if p["depth"] == 4] + [p for p in pages if p["depth"] == 8]:
+        if pg["depth"] == 8 and (si + 1 >= len(ATLAS_SLOTS) or ATLAS_SLOTS[si][1] != ATLAS_SLOTS[si + 1][1]):
+            si += 1
+        if si + (pg["depth"] == 8) >= len(ATLAS_SLOTS):
+            raise ValueError(f"{c['name']}: VRAM atlas slots exhausted")
+        pg["xy"] = ATLAS_SLOTS[si]
+        si += 2 if pg["depth"] == 8 else 1
+    # CLUTs: one 256-entry row per 8-bit page, then 16-entry CLUTs (one per 4-bit block, one per ground tile)
+    row = 0
+    for pg in pages:
+        if pg["depth"] == 8:
+            pg["clut"] = (0, CLUT_Y0 + row)
+            row += 1
+    small = []          # free 16-entry positions
+    for r in range(CLUT_ROWS):
+        y = CLUT_Y0 + r
+        x0 = 256 if r < row else 0
+        small += [(x, y) for x in range(x0, 320, 16)]
+    clut = [None] * len(blks)
+    k = 0
+    for i in range(len(blks)):
+        if depth[i] == 4:
+            clut[i] = small[k]
+            k += 1
+        else:
+            clut[i] = pages[where[i][0]]["clut"]
+    tiles_clut = small[k:k + 120] if c["map"] is not None else []
+    k += len(tiles_clut)
+    if k > len(small):
+        raise ValueError(f"{c['name']}: CLUT strip full ({k} of {len(small)})")
+    return {"blocks": blks, "depth": depth, "where": where, "pages": pages, "clut": clut, "stats": stats,
+            "tiles_clut": tiles_clut, "clut16_used": k, "clut16_free": len(small) - k}
+
+
+def fit(grid, w, h):
+    for y in range(0, 9 - h):
+        for x in range(0, 9 - w):
+            if all((x + i, y + j) not in grid for i in range(w) for j in range(h)):
+                return (x, y)
+    return None
+
+
+def mark(grid, spot, w, h):
+    for i in range(w):
+        for j in range(h):
+            grid.add((spot[0] + i, spot[1] + j))
+
+
+def tpage_word(x, y, depth):
+    return (x // 64) | ((y // 256) << 4) | ((0 if depth == 4 else 1) << 7)
+
+
+def clut_word(x, y):
+    return (y << 6) | (x >> 4)
+
+
+def texref(lay, f, bi):
+    """Face -> TexRef dict: atlas UVs per slot (inclusive texels: the start edge, the end edge minus one)."""
+    page, bx, by, _bw, _bh = lay["blocks"][bi]
+    pi, cx, cy = lay["where"][bi]
+    pg = lay["pages"][pi]
+    tx = C.corners(f)
+    out = {"tpage": tpage_word(pg["xy"][0], pg["xy"][1], pg["depth"]), "clut": clut_word(*lay["clut"][bi])}
+    for k in range(4):
+        if k >= len(tx):
+            u, v = out["u2"], out["v2"]
+        else:
+            u = tx[k][0] - bx * 32 + cx * 32
+            v = tx[k][1] - by * 32 + cy * 32
+        if not (0 <= u <= 255 and 0 <= v <= 255):
+            raise ValueError(f"UV out of page: {u},{v}")
+        out[f"u{k}"], out[f"v{k}"] = u, v
+    return out
+
+
+# ---------------------------------------------------------------- texture pack (per variant)
+def tex_uploads(data, c, lay, vi):
+    """-> list of (x, y, w, h, halfwords), plus error statistics."""
+    cid = c["id"]
+    ups, errs = [], []
+    clut_strip = [0] * (320 * CLUT_ROWS)
+
+    def put_clut(xy, words):
+        o = (xy[1] - CLUT_Y0) * 320 + xy[0]
+        clut_strip[o:o + len(words)] = words
+    for pi, pg in enumerate(lay["pages"]):
+        texels = [0] * (256 * 256)
+        members = [i for i in range(len(lay["blocks"])) if lay["where"][i][0] == pi]
+        if pg["depth"] == 8:
+            allpx = []
+            for i in members:
+                allpx += block_pixels(data, cid, lay["blocks"][i], vi)
+            pal, _idx, mean, p99, hk = quantise(allpx, 256)
+            look = {}
+            for i in members:
+                px = block_pixels(data, cid, lay["blocks"][i], vi)
+                for col in set(px):
+                    if col not in look:
+                        look[col] = 0 if (hk and col == KEY) else min(range(1 if hk else 0, len(pal)),
+                                                                        key=lambda j: dist2(col, pal[j]))
+                place(texels, lay, i, [look[p] for p in px])
+            errs.append(("8-bit page", len(members), mean, p99))
+            put_clut(pg["clut"], [word(pal[j], hk, j) for j in range(len(pal))] + [0] * (256 - len(pal)))
+        else:
+            for i in members:
+                pal, idx, mean, p99, hk = quantise(block_pixels(data, cid, lay["blocks"][i], vi), 16)
+                place(texels, lay, i, idx)
+                put_clut(lay["clut"][i], [word(pal[j], hk, j) for j in range(len(pal))] + [0] * (16 - len(pal)))
+                errs.append(("4-bit block", 1, mean, p99))
+        ups.append(pg["xy"] + ((64 if pg["depth"] == 4 else 128), 256, pack_texels(texels, pg["depth"])))
+    keymask = b""
+    if c["map"] is not None:
+        _rel, _pages, ply, _par = texcensus.PAGES[NAMES[cid]]
+        img = Img.get(C.find(data, ply[vi]), 320)
+        mask = bytearray()
+        for half in range(2):
+            texels = [0] * (256 * 256)
+            for t in range(64 * half, min(120, 64 * half + 64)):
+                tx, ty = t % 10, t // 10
+                px = img.rect(tx * 32, ty * 32, 32, 32)
+                pal, idx, mean, p99, hk = quantise(px, 16)
+                errs.append(("ground tile", 1, mean, p99))
+                lt = t - 64 * half
+                for j in range(32):
+                    texels[(lt // 8 * 32 + j) * 256 + lt % 8 * 32:(lt // 8 * 32 + j) * 256 + lt % 8 * 32 + 32] = \
+                        idx[j * 32:j * 32 + 32]
+                put_clut(lay["tiles_clut"][t], [word(pal[k], hk, k) for k in range(len(pal))] + [0] * (16 - len(pal)))
+            ups.append(TILE_XY[half] + (64, 256, pack_texels(texels, 4)))
+        for t in range(120):
+            tx, ty = t % 10, t // 10
+            px = img.rect(tx * 32, ty * 32, 32, 32)
+            for j in range(32):
+                bits = 0
+                for i in range(32):
+                    if px[j * 32 + i] == KEY:
+                        bits |= 1 << i
+                mask += bits.to_bytes(4, "little")
+        keymask = bytes(mask)
+    ups.append((0, CLUT_Y0, 320, CLUT_ROWS, clut_strip))
+    return ups, keymask, errs
+
+
+def place(texels, lay, i, idx):
+    _page, _bx, _by, bw, bh = lay["blocks"][i]
+    _pi, cx, cy = lay["where"][i]
+    W = bw * 32
+    for j in range(bh * 32):
+        o = (cy * 32 + j) * 256 + cx * 32
+        texels[o:o + W] = idx[j * W:(j + 1) * W]
+
+
+def pack_texels(texels, depth):
+    """256x256 indices -> halfwords of a 4-bit (64 wide) or 8-bit (128 wide) page; first texel in the low bits."""
+    out = []
+    if depth == 4:
+        for o in range(0, len(texels), 4):
+            out.append(texels[o] | texels[o + 1] << 4 | texels[o + 2] << 8 | texels[o + 3] << 12)
+    else:
+        for o in range(0, len(texels), 2):
+            out.append(texels[o] | texels[o + 1] << 8)
+    return out
+
+
+# ---------------------------------------------------------------- sky
+def sky_variants(cid):
+    """Distinct sky images: (tod class, weather, file, pack tag). PickParallaxPath gives day its own image,
+    night its own, and sunrise and sunset the same ("_DD"); Emerald has one."""
+    if cid == 5:
+        return [(1, 0, "_E.RAW", "DC")]
+    L = SKY_LETTER[cid]
+    out = []
+    for tod, tsuf, tl in ((1, "", "D"), (3, "_N", "N"), (0, "_DD", "X")):
+        for w, wsuf, wl in ((0, "", "C"), (1, "_R", "R"), (2, "_S", "S")):
+            out.append((tod, w, f"_{L}{wsuf}{tsuf}.RAW", tl + wl))
+    return out
+
+
+def sky_image(data, cid, tod, weather, fname):
+    """1664x128 24-bit with the rain-day rainbow composited (CompositeRainbowOnParallax32), then 2x2 box
+    average to 832x64 -> list of 15-bit tuples."""
+    raw = bytearray(open(C.find(data, SKY_DIR[cid] + "/" + fname), "rb").read())
+    W = 1664
+    if cid in RAINBOW_ANGLE and weather == 1 and tod == 1:
+        rb = open(C.find(data, "GENERAL/RAINBOW.RAW"), "rb").read()
+        pos = RAINBOW_ANGLE[cid] + W
+        if pos >= 2 * W:
+            pos -= 2 * W
+        cx = pos * W // (2 * W)
+        right = (cx + 224 - 64) % W
+        left = (cx - 288) % W
+        step = 0xFFFFFF // 127
+        for p in range(2):
+            ruv = 0
+            for row in range(128):
+                rr = min(ruv >> 16, 255)
+                cuv = 0 if p == 0 else 0xFFFFFF
+                dx = right if p == 0 else left
+                for _ in range(128):
+                    s = (rr * 256 + (cuv >> 16)) * 3
+                    o = (row * W + dx) * 3
+                    for k in range(3):
+                        raw[o + k] = min(255, raw[o + k] + rb[s + k] // 2)
+                    dx = (dx + 1) % W
+                    cuv += step if p == 0 else -step
+                ruv += step
+    out = []
+    for y in range(64):
+        for x in range(832):
+            acc = [0, 0, 0]
+            for dy in range(2):
+                for dx in range(2):
+                    o = ((2 * y + dy) * W + 2 * x + dx) * 3
+                    for k in range(3):
+                        acc[k] += raw[o + k]
+            out.append(tuple((a // 4) >> 3 for a in acc))
+    return out
+
+
+def sky_upload(px):
+    """832x64 -> (palette words, panel halfwords 128x256) and errors."""
+    pal, idx, mean, p99, hk = quantise(px, 256)
+    texels = [0] * (256 * 256)
+    for p in range(4):
+        w = 256 if p < 3 else 64
+        for y in range(64):
+            texels[(64 * p + y) * 256:(64 * p + y) * 256 + w] = idx[y * 832 + 256 * p:y * 832 + 256 * p + w]
+    return [word(pal[j], hk, j) for j in range(len(pal))] + [0] * (256 - len(pal)), pack_texels(texels, 8), \
+        mean, p99

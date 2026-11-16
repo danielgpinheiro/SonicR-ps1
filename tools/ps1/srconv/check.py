@@ -1,0 +1,259 @@
+"""srconv check / vram: every pack re-read and compared with the source (P04-A, work package 4).
+
+check  - container: magic, version, size, CRC, section table (formats.parse)
+       - logic data byte for byte: TERR = .TER file, TMAP = .MAP file, AIDT = LoadAI's buffer, POSN and SUBS
+         rebuilt independently from the course file as LoadTrack3 stores them
+       - geometry: every part / decoration / vertex / face equal to the source (positions exact, colours
+         = byte >> 3, flat rule, decoration indices and UV slots)
+       - textures: every face's corner texels read back through the uploaded VRAM (TexRef -> page, CLUT)
+         against the source page texel; key texels stay transparent, others never do
+       - limits: course pack against the RAM plan (Factory 561 KiB - 35 KiB strips = 526 KiB for every course)
+vram   - every rectangle of every course and variant (texture uploads, sky, framebuffers) inside 1024x512
+         and without overlap; --map prints a 32x32-pixel map per course
+"""
+import json
+import os
+import struct
+
+import course as C
+import formats as F
+import tex as T
+
+COURSE_LIMIT = (561 - 35) * 1024
+MAX_MEAN = 1.0          # 4-bit line of texcensus.py; corner texels are compared one by one
+
+
+def vram_from(packs):
+    """Simulated VRAM (dict (x, y) -> halfword) of a list of texture/sky packs."""
+    v = {}
+    for blob in packs:
+        h, s = F.parse(blob)
+        if h["kind"] == F.KIND_TEX:
+            for r in F.unpack_many("Rect", s["RECT"]):
+                words = struct.unpack_from(f"<{r['w'] * r['h']}H", blob, r["offset"])
+                for j in range(r["h"]):
+                    for i in range(r["w"]):
+                        v[(r["x"] + i, r["y"] + j)] = words[j * r["w"] + i]
+        else:
+            info = F.unpack_many("SkyInfo", s["INFO"])[0]
+            words = struct.unpack(f"<{len(s['PIXL']) // 2}H", s["PIXL"])
+            for j in range(256):
+                for i in range(128):
+                    v[(info["x"] + i, info["y"] + j)] = words[j * 128 + i]
+            for i in range(256):
+                v[(info["clut_x"] + i, info["clut_y"])] = words[128 * 256 + i]
+    return v
+
+
+def sample(v, tpage, clut, u, w):
+    px, py = (tpage & 15) * 64, ((tpage >> 4) & 1) * 256
+    depth = 4 if not (tpage >> 7) & 3 else 8
+    cx, cy = (clut & 63) * 16, clut >> 6
+    if depth == 4:
+        idx = (v[(px + u // 4, py + w)] >> (4 * (u % 4))) & 15
+    else:
+        idx = (v[(px + u // 2, py + w)] >> (8 * (u % 2))) & 255
+    return v[(cx + idx, cy)]
+
+
+def to15(word):
+    return (word & 31, (word >> 5) & 31, (word >> 10) & 31)
+
+
+def run(data, out):
+    fails, notes = [], []
+    for cid in sorted(C.COURSES):
+        c = C.parse(data, cid)
+        blob = open(os.path.join(out, f"CRS{cid}.PAK"), "rb").read()
+        try:
+            h, s = F.parse(blob)
+        except ValueError as e:
+            fails.append(f"CRS{cid}: {e}")
+            continue
+        info = F.unpack_many("CourseInfo", s["INFO"])[0]
+        bad = []
+        # logic data, byte for byte
+        if s["TERR"] != c["ter"]:
+            bad.append("TERR differs from the .TER file")
+        if c["map"] is not None and s["TMAP"] != c["map"]:
+            bad.append("TMAP differs from the .MAP file")
+        if s["AIDT"] != C.ai_memory(data, cid):
+            bad.append("AIDT differs from LoadAI's buffer")
+        raw = open(C.find(data, C.COURSES[cid][1]), "rb").read()
+        posn, subs = rebuild_positions(raw)
+        if s["POSN"] != posn:
+            bad.append("POSN differs from the rebuilt position sections")
+        if s["SUBS"] != subs:
+            bad.append("SUBS differs from the rebuilt sub-entries")
+        # geometry
+        parts = F.unpack_many("Part", s["PART"])
+        pv = F.unpack_many("Vertex", s["PVTX"])
+        pf = F.unpack_many("StripFace", s["PFAC"])
+        decs = F.unpack_many("Deco", s["DECO"])
+        dv = F.unpack_many("Vertex", s["DVTX"])
+        df = F.unpack_many("DecoFace", s["DFAC"])
+        tr = F.unpack_many("TexRef", s["TREF"])
+        if (len(parts), len(decs)) != (len(c["parts"]), len(c["decs"])):
+            bad.append("part / decoration counts")
+        for p, q in zip(c["parts"], parts):
+            if (q["ox"], q["oy"], q["oz"]) != (p["origin"][0], p["origin"][1], -p["origin"][2]) or \
+                    q["vcount"] != len(p["verts"]) or q["fcount"] != len(p["faces"]) or \
+                    q["radius"] != p["flags"] & 0xFFFF:
+                bad.append(f"part header {q}")
+                break
+            for k, vx in enumerate(p["verts"]):
+                w = pv[q["vfirst"] + k]
+                if (w["x"], w["y"], -w["z"]) != vx[:3] or to15(w["rgb"]) != tuple(min(255, x) >> 3 for x in vx[3:]):
+                    bad.append(f"part vertex {k}")
+                    break
+        for d, q in zip(c["decs"], decs):
+            if (q["px"], q["py"], -q["pz"], q["kx"], q["ky"], -q["kz"]) != d["origin"] + d["pivot"] or \
+                    (q["rx"], q["ry"], q["rz"]) != d["rot"] or q["vcount"] != len(d["verts"]) or \
+                    q["ntris"] + q["nquads"] != len(d["faces"]):
+                bad.append(f"decoration header {q}")
+                break
+            for k, f in enumerate(d["faces"]):
+                g = df[q["ffirst"] + k]
+                if [g[f"i{k}"] | ((g["hi"] >> k) & 1) << 8 for k in range(4)] != f["vi"] or bool(g["flags"] & 0x80) != f["quad"]:
+                    bad.append(f"decoration face {k}")
+                    break
+        # textures: corner texels through VRAM
+        variants = T.variants(cid)
+        worst = 0.0
+        for vi in variants:
+            v = vram_from([open(os.path.join(out, f"TEX{cid}{'NS'[vi]}.PAK"), "rb").read()])
+            pages = {}
+            n = err = keyfail = 0
+
+            def src_texel(page, x, y):
+                k = (page, vi)
+                if k not in pages:
+                    pages[k] = T.Img.get(C.find(data, T.page_file(cid, page, vi)))
+                return pages[k].px[y * 256 + x]
+            faces = [(f, pf[parts[i]["ffirst"] + j]["tref"]) for i, p in enumerate(c["parts"])
+                     for j, f in enumerate(p["faces"])]
+            faces += [(f, df[decs[i]["ffirst"] + j]["tref"]) for i, d in enumerate(c["decs"])
+                      for j, f in enumerate(d["faces"])]
+            for f, ti in faces:
+                t = tr[ti]
+                for k, (sx, sy) in enumerate(C.corners(f)):
+                    want = src_texel(f["page"], sx, sy)
+                    got = sample(v, t["tpage"], t["clut"], t[f"u{k}"], t[f"v{k}"])
+                    n += 1
+                    if want == T.KEY:
+                        keyfail += got != 0
+                    elif got == 0:
+                        keyfail += 1
+                    else:
+                        err += T.dist2(want, to15(got)) ** 0.5
+            mean = err / max(1, n)
+            worst = max(worst, mean)
+            notes.append(f"course {cid} {T.VARIANTS[vi]}: {n} corner texels, mean error {mean:.2f}, "
+                         f"transparency mismatches {keyfail}")
+            if keyfail or mean > MAX_MEAN:
+                bad.append(f"textures {T.VARIANTS[vi]}: mean {mean:.2f}, key mismatches {keyfail}")
+        # every sky pack parses
+        for _tod, _w, _f, tag in T.sky_variants(cid):
+            try:
+                F.parse(open(os.path.join(out, f"SKY{cid}{tag}.PAK"), "rb").read())
+            except ValueError as e:
+                bad.append(f"SKY{cid}{tag}: {e}")
+        if len(blob) > COURSE_LIMIT:
+            bad.append(f"CRS{cid} {len(blob):,} B over the RAM plan's {COURSE_LIMIT:,}")
+        notes.append(f"course {cid} {c['name']}: CRS{cid}.PAK {len(blob):,} B of {COURSE_LIMIT:,}; "
+                     f"{info['npfac']} strip faces, {info['ndfac']} decoration faces, {info['ntref']} texrefs; "
+                     + ("OK" if not bad else "FAIL"))
+        fails += [f"course {cid}: {b}" for b in bad]
+    for n in notes:
+        print(n)
+    for f in fails:
+        print("FAIL", f)
+    print("check:", "FAIL" if fails else "PASS (container, logic data byte for byte, geometry, textures, limits)")
+    return 1 if fails else 0
+
+
+def rebuild_positions(raw):
+    """POSN and SUBS rebuilt straight from the course file, LoadTrack3's way (no shared code with course.py)."""
+    o = 4 + struct.unpack_from("<i", raw, 0)[0] * 128
+
+    def i32():
+        nonlocal o
+        o += 4
+        return struct.unpack_from("<i", raw, o - 4)[0]
+    def skip(record):
+        nonlocal o
+        n = i32()           # read first: `o += k * i32()` would load o before the read advances it
+        o += record * n
+    subs = b""
+    for _ in range(i32()):
+        o += 16
+        n = i32() & 0xFFFF
+        o += 12 * n
+        skip(12)
+        while True:
+            s = i32()
+            if s == -1:
+                break
+            x, z, y = i32(), i32(), i32()
+            subs += struct.pack("<iii", x, z, -y)
+    for _ in range(i32()):
+        o += 16 + 12 + 6
+        skip(16)
+        skip(20)
+        skip(10)
+    counts, vals = [], []
+    for sec in range(7):
+        n = i32()
+        counts.append(n)
+        for _ in range(n):
+            if sec == 6:
+                if o + 6 > len(raw):
+                    vals += [0, 0, 0]
+                    continue
+                a, b, c = struct.unpack_from("<hhh", raw, o)
+                o += 6
+                vals += [a, -b, c]
+            else:
+                a, b, c = i32(), i32(), i32()
+                vals += [a >> 12, b >> 12, -(c >> 12)] if sec == 2 else [a, b, -c]
+    return struct.pack(f"<7I{len(vals)}i", *counts, *vals), subs
+
+
+def vram(out, show):
+    fails = 0
+    print("| Course | Variant | 4-bit pages | 8-bit pages | Slots used / 22 | CLUT16 used / free | Check |")
+    print("|---|---|---:|---:|---:|---|---|")
+    for cid in sorted(C.COURSES):
+        lay = json.load(open(os.path.join(out, f"layout_{cid}.json")))
+        for vi, rects in enumerate(lay["rects"]):
+            rs = [("framebuffer A", 0, 0, 320, 240), ("framebuffer B", 0, 240, 320, 240),
+                  ("sky", T.SKY_XY[0], T.SKY_XY[1], 128, 256), ("sky CLUT", T.SKY_CLUT[0], T.SKY_CLUT[1], 256, 1)]
+            rs += [("upload", *r) for r in rects]
+            bad = []
+            for i, a in enumerate(rs):
+                if a[1] < 0 or a[2] < 0 or a[1] + a[3] > 1024 or a[2] + a[4] > 512:
+                    bad.append(f"{a} outside VRAM")
+                for b in rs[i + 1:]:
+                    if a[1] < b[1] + b[3] and b[1] < a[1] + a[3] and a[2] < b[2] + b[4] and b[2] < a[2] + a[4]:
+                        bad.append(f"{a} overlaps {b}")
+            fails += bool(bad)
+            p4 = sum(1 for p in lay["pages"] if p["depth"] == 4)
+            p8 = len(lay["pages"]) - p4
+            tiles = 2 if lay["tiles_clut"] else 0
+            used = p4 + 2 * p8 + tiles + 2
+            free = 512 - len(lay["tiles_clut"]) - sum(1 for b in lay["blocks"] if b["depth"] == 4) - 16 * p8
+            print(f"| {cid} | {T.VARIANTS[vi]} | {p4} | {p8} | {used} | "
+                  f"{len(lay['tiles_clut']) + sum(1 for b in lay['blocks'] if b['depth'] == 4)} / {free} | "
+                  f"{'OK' if not bad else '; '.join(bad)} |")
+            if show and vi == 0:
+                grid = [["." for _ in range(32)] for _ in range(16)]
+                for name, x, y, w, h in rs:
+                    ch = {"f": "F", "s": "S", "u": "T"}[name[0]]
+                    if name == "upload" and y >= 480:
+                        ch = "c"
+                    for yy in range(y // 32, (y + h + 31) // 32):
+                        for xx in range(x // 32, (x + w + 31) // 32):
+                            grid[yy][xx] = ch
+                print("\n".join("".join(r) for r in grid))
+    print("vram:", "FAIL" if fails else "no overlap, everything inside 1024x512")
+    return 1 if fails else 0

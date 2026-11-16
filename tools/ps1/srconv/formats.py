@@ -1,0 +1,235 @@
+"""srconv: the single definition of every pack structure (P04-A).
+
+A pack is one file the console reads into RAM and uses in place:
+
+  header        32 bytes  (PackHeader)
+  section table nsec x 12 bytes (SectionEntry), right after the header
+  sections      each aligned to 4 bytes, in table order
+  padding       zeros up to a multiple of 2,048 bytes (one CD sector)
+
+All values little-endian. Offsets are from the start of the file, never pointers. The CRC-32 (zlib's) covers
+the whole padded file with the crc field read as zero. `header_c()` writes source/ps1/gen/srpack.h from the
+same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
+"""
+import struct
+import zlib
+
+VERSION = 1
+MAGIC = b"SRPK"
+SECTOR = 2048
+CRC_OFFSET = 16    # PackHeader.crc
+
+KIND_COURSE = 1     # geometry + logic data of one course (all variants)
+KIND_TEX = 2        # VRAM uploads of one course variant (normal / snow) + ground-tile key mask
+KIND_SKY = 3        # one sky image (course x time of day x weather)
+
+# (name, struct format, field names, comment) -- every record type of every pack.
+RECORDS = {
+    "PackHeader": ("<4sHHHHII12x", ["magic", "version", "kind", "nsec", "flags", "size", "crc"],
+                   "32 bytes; flags: kind-specific"),
+    "SectionEntry": ("<4sII", ["id", "offset", "size"], "12 bytes"),
+    # --- course pack ---
+    "CourseInfo": ("<BBHHHHHHHHHH", ["course", "flags", "nparts", "ndecs", "npvtx", "npfac", "ndvtx", "ndfac",
+                                     "ntref", "nsubs", "nblocks", "reserved"],
+                   "flags bit0: vertex colours are replaced at load (Radiant Emerald)"),
+    "Part": ("<iiiHHHHHHHH", ["ox", "oy", "oz", "radius", "vfirst", "vcount", "ffirst", "fcount", "sfirst",
+                              "scount", "reserved"],
+             "track part; origin in game axes (z negated); index order = the file's (the logic indexes parts)"),
+    "Vertex": ("<hhhH", ["x", "y", "z", "rgb"],
+               "local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3)"),
+    "StripFace": ("<HBBH", ["tref", "flags", "reserved", "flat"],
+                  "track face f of a part uses vertices 2f, 2f+1, 2f+3, 2f+2 (slots 0..3); "
+                  "flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per "
+                  "channel, `flat` = their mean as 15-bit colour (0 when not flat)"),
+    "Deco": ("<iiiiiihhhHHHHHHH", ["px", "py", "pz", "kx", "ky", "kz", "rx", "ry", "rz", "radius",
+                                   "vfirst", "vcount", "ffirst", "ntris", "nquads", "reserved"],
+             "decoration: position and pivot in game axes (z negated), rotation as in the file"),
+    "DecoFace": ("<BBBBHBB", ["i0", "i1", "i2", "i3", "tref", "flags", "hi"],
+                 "vertex indices (relative to the decoration, 9 bits: low byte here, bit 8 in `hi` bit k for "
+                 "index k) in the game's slot order +0x20..+0x26; triangles repeat index 2 in slot 3; "
+                 "flags = the file's low 7 bits, bit 7 = quad"),
+    "TexRef": ("<HHBBBBBBBB", ["tpage", "clut", "u0", "v0", "u1", "v1", "u2", "v2", "u3", "v3"],
+               "GP0 texpage attribute (x/64, y/256, depth) and CLUT word; UVs per slot, inclusive texels"),
+    "Sub": ("<iii", ["x", "z", "ny"], "hidden-object sub-entry exactly as the game stores it: X, Z, -Y"),
+    # --- texture pack ---
+    "TexInfo": ("<BBHHH", ["course", "variant", "nrects", "ntiles", "reserved"],
+                "variant 0 normal, 1 snow"),
+    "Rect": ("<HHHHI", ["x", "y", "w", "h", "offset"],
+             "VRAM upload: w x h halfwords at (x, y), pixel data at offset (from the start of the pack)"),
+    # --- sky pack ---
+    "SkyInfo": ("<BBBBHHHH", ["course", "tod", "weather", "reserved", "x", "y", "clut_x", "clut_y"],
+                "half-resolution 832x64, 8-bit: four 256x64 panels stacked at (x, y + 64p); CLUT 256 entries"),
+}
+
+# Sections: id -> (record or None for raw bytes, description)
+SECTIONS = {
+    KIND_COURSE: [
+        ("INFO", "CourseInfo", "counts"),
+        ("PART", "Part", "track parts"),
+        ("PVTX", "Vertex", "track part vertices"),
+        ("PFAC", "StripFace", "track faces as strips"),
+        ("DECO", "Deco", "decorations"),
+        ("DVTX", "Vertex", "decoration vertices"),
+        ("DFAC", "DecoFace", "decoration triangles and quads"),
+        ("TREF", "TexRef", "texture references (VRAM positions final)"),
+        ("SUBS", "Sub", "hidden-object sub-entries"),
+        ("POSN", None, "the seven position sections: 7 x u32 count, then the int32 triples as the game stores "
+                       "them (sections 1-6: X, Y, -Z; section 3 >> 12; section 7: s0, -s1, s2)"),
+        ("TERR", None, "the .TER file, byte for byte"),
+        ("TMAP", None, "the .MAP tile map, byte for byte (65,536)"),
+        ("AIDT", None, "the AISTUFF file as LoadAI leaves it in memory (sections 1 and 2 byte-swapped)"),
+    ],
+    KIND_TEX: [
+        ("INFO", "TexInfo", "counts"),
+        ("RECT", "Rect", "VRAM uploads"),
+        ("PIXL", None, "pixel data of the uploads"),
+        ("KEYM", None, "ground-tile key mask: 120 tiles x 32 rows x 32 bits (bit x of row y = key green)"),
+    ],
+    KIND_SKY: [
+        ("INFO", "SkyInfo", "position"),
+        ("PIXL", None, "832x64 indices as four 256x64 panels (128 halfwords a row), then the 256-entry CLUT"),
+    ],
+}
+
+
+def size(rec):
+    return struct.calcsize(RECORDS[rec][0])
+
+
+def pack_rec(rec, **kw):
+    fmt, names, _ = RECORDS[rec]
+    return struct.pack(fmt, *[kw.get(n, 0) for n in names])
+
+
+def pack_many(rec, rows):
+    fmt, names, _ = RECORDS[rec]
+    s = struct.Struct(fmt)
+    return b"".join(s.pack(*[r.get(n, 0) for n in names]) for r in rows)
+
+
+def unpack_many(rec, data):
+    fmt, names, _ = RECORDS[rec]
+    s = struct.Struct(fmt)
+    return [dict(zip(names, s.unpack_from(data, o))) for o in range(0, len(data), s.size)]
+
+
+def build(kind, sections, flags=0):
+    """sections: list of (id, bytes) in the order of SECTIONS[kind] (missing ids allowed)."""
+    order = [s[0] for s in SECTIONS[kind]]
+    ids = [s[0] for s in sections]
+    assert ids == [i for i in order if i in ids], f"section order {ids}"
+    n = len(sections)
+    off = size("PackHeader") + n * size("SectionEntry")
+    table, body = [], b""
+    for sid, data in sections:
+        off_al = (off + 3) & ~3
+        body += b"\0" * (off_al - off)
+        table.append(pack_rec("SectionEntry", id=sid.encode(), offset=off_al, size=len(data)))
+        body += data
+        off = off_al + len(data)
+    total = (off + SECTOR - 1) // SECTOR * SECTOR
+    hdr = pack_rec("PackHeader", magic=MAGIC, version=VERSION, kind=kind, nsec=n, flags=flags, size=total, crc=0)
+    blob = bytearray(hdr + b"".join(table) + body + b"\0" * (total - off))
+    crc = zlib.crc32(bytes(blob)) & 0xFFFFFFFF
+    struct.pack_into("<I", blob, CRC_OFFSET, crc)
+    return bytes(blob)
+
+
+def parse(blob):
+    """-> (header dict, {id: bytes}); raises on any inconsistency."""
+    h = unpack_many("PackHeader", blob[:32])[0]
+    if h["magic"] != MAGIC or h["version"] != VERSION:
+        raise ValueError(f"bad magic/version {h['magic']} {h['version']}")
+    if h["size"] != len(blob) or len(blob) % SECTOR:
+        raise ValueError(f"size {h['size']} vs file {len(blob)}")
+    z = bytearray(blob)
+    struct.pack_into("<I", z, CRC_OFFSET, 0)
+    if zlib.crc32(bytes(z)) & 0xFFFFFFFF != h["crc"]:
+        raise ValueError("CRC mismatch")
+    secs = {}
+    for e in unpack_many("SectionEntry", blob[32:32 + 12 * h["nsec"]]):
+        sid = e["id"].decode()
+        if e["offset"] & 3 or e["offset"] + e["size"] > len(blob):
+            raise ValueError(f"section {sid} out of range")
+        secs[sid] = blob[e["offset"]:e["offset"] + e["size"]]
+    return h, secs
+
+
+# ---------------------------------------------------------------- generated header / document
+CTYPES = {"i": "int32_t", "I": "uint32_t", "h": "int16_t", "H": "uint16_t", "b": "int8_t", "B": "uint8_t"}
+
+
+def _fields(rec):
+    fmt, names, _ = RECORDS[rec]
+    out, i, pad = [], 0, 0
+    for ch in [c for c in _expand(fmt[1:])]:
+        if ch == "x":
+            if out and out[-1][1].startswith(f"pad{pad - 1}["):
+                n = out[-1][2] + 1
+                out[-1] = ("uint8_t", f"pad{pad - 1}[{n}]", n)
+            else:
+                out.append(("uint8_t", f"pad{pad}[1]", 1))
+                pad += 1
+        elif ch == "4s":
+            out.append(("char", names[i] + "[4]", 4))
+            i += 1
+        else:
+            out.append((CTYPES[ch], names[i], struct.calcsize("<" + ch)))
+            i += 1
+    return out
+
+
+def _expand(f):
+    out, num = [], ""
+    for c in f:
+        if c.isdigit():
+            num += c
+        elif c == "s":
+            out.append(num + "s")
+            num = ""
+        else:
+            out.extend([c] * int(num or 1))
+            num = ""
+    return out
+
+
+def header_c():
+    L = ["/* Generated by tools/ps1/srconv/srconv.py header -- do not edit. Pack format of docs/ps1/asset-format.md. */",
+         "#pragma once", "#include <stdint.h>", "",
+         f"#define SRPK_VERSION {VERSION}", "#define SRPK_MAGIC 0x4b505253u /* 'SRPK' */",
+         f"#define SRPK_SECTOR {SECTOR}",
+         f"#define SRPK_KIND_COURSE {KIND_COURSE}", f"#define SRPK_KIND_TEX {KIND_TEX}",
+         f"#define SRPK_KIND_SKY {KIND_SKY}", "",
+         "#define SRPK_ID(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)",
+         ""]
+    for rec, (fmt, names, com) in RECORDS.items():
+        L.append(f"/* {com} */")
+        L.append(f"struct Sr{rec} {{")
+        for t, n, _ in _fields(rec):
+            L.append(f"    {t} {n};")
+        L.append("};")
+        L.append(f"static_assert(sizeof(struct Sr{rec}) == {size(rec)}, \"Sr{rec}\");")
+        L.append("")
+    return "\n".join(L)
+
+
+def doc_tables():
+    L = []
+    for rec, (fmt, names, com) in RECORDS.items():
+        L.append(f"**{rec}** ({size(rec)} bytes) — {com}")
+        L.append("")
+        L.append("| Field | Type |")
+        L.append("|---|---|")
+        for t, n, _ in _fields(rec):
+            L.append(f"| `{n}` | `{t}` |")
+        L.append("")
+    for kind, secs in SECTIONS.items():
+        name = {KIND_COURSE: "course", KIND_TEX: "texture", KIND_SKY: "sky"}[kind]
+        L.append(f"**Sections of a {name} pack (kind {kind})**")
+        L.append("")
+        L.append("| Id | Record | Content |")
+        L.append("|---|---|---|")
+        for sid, rec, d in secs:
+            L.append(f"| `{sid}` | {rec or 'bytes'} | {d} |")
+        L.append("")
+    return "\n".join(L)
