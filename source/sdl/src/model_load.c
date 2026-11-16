@@ -487,6 +487,8 @@ void LoadModelData(const char *filename)
         if (feof(fp) || vertCount <= 0) {
             break;
         }
+        SR_POOL_CHECK("limbs", g_modelLimbCount + 1, SR_LIMB_ENTRIES);
+        SR_POOL_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + vertCount, SR_VERTEX_ENTRIES);
         /* Record limb metadata */
         limbPtr[0] = g_modelVertexCount;      /* vertex start for this limb */
         limbPtr[1] = vertCount;                /* vertex count */
@@ -520,6 +522,8 @@ void LoadModelData(const char *filename)
         if (triCount < 0) {
             triCount = 0;
         }
+        SR_POOL_CHECK("racer faces", (int)(((char *)polyPtr - (char *)g_charFaceBase) / 0x30) + triCount,
+                      SR_CHARFACE_ENTRIES);
         limbPtr[3] = triCount;   /* triangle count */
         limbPtr[4] = triCount;   /* total poly count (updated after quads) */
         meta->polyCount += triCount;
@@ -568,6 +572,8 @@ void LoadModelData(const char *filename)
 
         /* Read quad count (int32) */
         int quadCount = ReadInt32(fp);
+        SR_POOL_CHECK("racer faces", (int)(((char *)polyPtr - (char *)g_charFaceBase) / 0x30) + quadCount,
+                      SR_CHARFACE_ENTRIES);
         if (quadCount < 0) {
             quadCount = 0;
         }

@@ -324,9 +324,9 @@ void LoadGameState(void)
     g_ringSpawnReadPtr = g_randomRingBuffer;
     /* Array allocations — must happen before LoadCharacterModels writes into them.
      * In the original binary these are allocated earlier in the init sequence. */
-    memset(g_objectStructStorage, 0, sizeof(uint32_t) * 4096 * 17);
-    memset(g_vertexArrayStorage, 0, sizeof(SrcVertex) * 32768);
-    memset(g_ringSpawnStorage, 0, sizeof(uint32_t) * 4096 * 4);
+    memset(g_objectStructStorage, 0, sizeof(uint32_t) * SR_OBJECT_ENTRIES * 17);
+    memset(g_vertexArrayStorage, 0, sizeof(SrcVertex) * SR_VERTEX_ENTRIES);
+    memset(g_ringSpawnStorage, 0, sizeof(uint32_t) * SR_RING_ENTRIES * 4);
     memset(g_splineWaypointStorage, 0, sizeof(uint32_t) * SR_SPLINE_STORAGE_WORDS);
     g_objectStructArray = g_objectStructStorage;
     g_vertexArrayBase   = g_vertexArrayStorage;

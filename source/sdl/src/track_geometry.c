@@ -119,6 +119,7 @@ void LoadTrack3(void)
 
     /* TRACK PARTS */
     int numParts = ReadDword(fp);
+    SR_POOL_CHECK("objects", numParts, SR_OBJECT_ENTRIES);
     g_objectCount = numParts;
 
     for (int partIdx = 0; partIdx < numParts; partIdx++) {
@@ -142,6 +143,7 @@ void LoadTrack3(void)
         /* Vertex count: Dword (only low 16 used by the game).
          * Binary 0x00426fea-0x00426ff5: reads 4 bytes, stores low 16 to obj+0x3a. */
         int vertCount = ReadDword(fp);
+        SR_POOL_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + vertCount, SR_VERTEX_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x3A) = (unsigned short)vertCount;
 
         /* Read vertices: 6 fread calls per vertex (3 short pos + 3 values for color) */
@@ -173,6 +175,8 @@ void LoadTrack3(void)
 
         /* Face count: Dword */
         int faceCount = ReadDword(fp);
+        SR_POOL_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + faceCount,
+                      SR_POLYGON_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x32) = (unsigned short)faceCount;
 
         /* Read faces: quad strip — vertex indices are implicit */
@@ -254,6 +258,7 @@ void LoadTrack3(void)
      * Each decoration has: position, pivot, rotation, then tri/quad/vertex data.
      * Object struct entries are populated AFTER the parts entries. */
     int decCount = ReadDword(fp);
+    SR_POOL_CHECK("objects", (int)(objPtr - (int *)g_objectStructArray) / 17 + decCount, SR_OBJECT_ENTRIES);
     g_sceneryCount = decCount;
 
     for (int dIdx = 0; dIdx < decCount; dIdx++) {
@@ -287,6 +292,8 @@ void LoadTrack3(void)
 
         /* Triangles */
         int triCount = ReadDword(fp);
+        SR_POOL_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + triCount,
+                      SR_POLYGON_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x32) = (unsigned short)triCount;
 
         for (int t = 0; t < triCount; t++) {
@@ -328,6 +335,8 @@ void LoadTrack3(void)
 
         /* Quads */
         int quadCount = ReadDword(fp);                   /* line 3868 */
+        SR_POOL_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + quadCount,
+                      SR_POLYGON_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x32) += (unsigned short)quadCount; /* line 3869 */
 
         for (int q = 0; q < quadCount; q++) {
@@ -363,6 +372,7 @@ void LoadTrack3(void)
 
         /* Vertices */
         int dVertCount = ReadDword(fp);
+        SR_POOL_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + dVertCount, SR_VERTEX_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x3A) = (unsigned short)dVertCount;
 
         for (int dv = 0; dv < dVertCount; dv++) {
@@ -537,6 +547,7 @@ static void LoadTrack3Pack(void)
     }
 
     /* TRACK PARTS */
+    SR_POOL_CHECK("objects", (int)info->nparts + (int)info->ndecs, SR_OBJECT_ENTRIES);
     g_objectCount = info->nparts;
     for (int partIdx = 0; partIdx < (int)info->nparts; partIdx++) {
         const struct SrPart *p = &parts[partIdx];

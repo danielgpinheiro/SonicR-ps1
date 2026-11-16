@@ -30,6 +30,28 @@
 #define SR_RANDOM_TABLE_SHORTS 16384
 #endif
 
+/* The model stores (P06 WP3). In a race they hold the racers only (3,349 vertices, 1,917 faces in g_charFaceStorage:
+ * the course is in its pack, LoadTrack3Pack) and up to 811 object structs (Radiant Emerald); the front end's scenes
+ * still load whole files (LoadTrack3File: 11,203 vertices, 6,628 track faces, 1,016 objects at most over the input
+ * logs) until the P11 overlay. Capacity = that peak + about 10 %; the ring store is the game's own write limit.
+ * SR_POOL_CHECK stops the PS1 builds (twin: exit 3) before a store would overflow; the desktop build has no check. */
+#ifdef SONICR_PS1
+#define SR_VERTEX_ENTRIES 12288
+#define SR_POLYGON_ENTRIES 7168
+#define SR_OBJECT_ENTRIES 1152
+#define SR_RING_ENTRIES 1024
+void sr_poolOverflow(const char *pool, int need, int capacity); /* never returns */
+#define SR_POOL_CHECK(pool, need, cap) ((need) > (cap) ? sr_poolOverflow((pool), (need), (cap)) : (void)0)
+#else
+#define SR_VERTEX_ENTRIES 32768
+#define SR_POLYGON_ENTRIES 16384
+#define SR_OBJECT_ENTRIES 4096
+#define SR_RING_ENTRIES 4096
+#define SR_POOL_CHECK(pool, need, cap) ((void)0)
+#endif
+#define SR_CHARFACE_ENTRIES 2048
+#define SR_LIMB_ENTRIES 128
+
 #ifdef _WIN32
 /* On Windows we only need the core Win32 + multimedia headers — windows.h
  * gives us BOOL/HWND/DWORD/LPRECT/etc., mmsystem.h provides timeGetTime.

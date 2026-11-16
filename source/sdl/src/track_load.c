@@ -432,7 +432,7 @@ void SkipTrackHeader(void) {
     }
 }
 
-#if !defined(SONICR_DC) && !defined(__EMSCRIPTEN__)
+#if !defined(SONICR_DC) && !defined(__EMSCRIPTEN__) && !defined(SONICR_PS1)
 #define SONICR_SKY32 1
 #endif
 
@@ -453,7 +453,7 @@ void SkipTrackHeader(void) {
 #define PARA_W         1664
 #define PARA_H         128
 
-#ifndef SONICR_SKY32
+#if !defined(SONICR_SKY32) && !defined(SONICR_PS1)
 static void CompositeRainbowOnParallax(unsigned short *buf)
 {
     if (buf == NULL) {
@@ -638,10 +638,12 @@ void DitherConvertImageRGB565(const unsigned char *raw,
                               unsigned short *dst, int w, int h);
 #endif
 
+#ifndef SONICR_PS1
 /* Static parallax source buffer — 212992 src pixels (16bpp). */
 static uint32_t __attribute__((aligned(32))) s_parallaxSrcStorage[PARALLAX_SRC_PIXELS / 2 + 1]; /* 212992 shorts */
+#endif
 
-#if !defined(SONICR_DC) && !defined(__EMSCRIPTEN__)
+#if !defined(SONICR_DC) && !defined(__EMSCRIPTEN__) && !defined(SONICR_PS1)
 /* Full-precision 32-bit RGBA source for the desktop sky (1664×128), built
  * straight from the 24-bit RAW with no 5/6-bit truncation → no banding. */
 static unsigned char s_parallaxSrc32[PARALLAX_SRC_PIXELS * 4];
@@ -762,6 +764,18 @@ void S3D_LoadAndScaleParallax(const char *filename, int destWidth, int destHeigh
         DebugLog("  Failed to open parallax: %s\n", filename);
         return;
     }
+#ifdef SONICR_PS1
+    /* P06 WP3: the console's sky, with the rain rainbow, is the sky pack (P04, tools/ps1/srconv/tex.py) uploaded
+     * straight to VRAM (P09). The 1664x128 source, its 32-bit copy and the folded page (1.25 MiB of buffers) are
+     * desktop drawing; only the texture-page bookkeeping the rest of the game sees stays. */
+    fClose(fp);
+    ClaimTpage(g_tpageCount, 512, 512, 4);
+    R_SetTpageGreen6(g_tpageCount, 1);
+    R_SetNoColorKey(g_tpageCount);
+    R_MarkTextureDirty(g_tpageCount);
+    (void)destWidth;
+    (void)destHeight;
+#else
 
     unsigned short *srcBuf = (unsigned short *)s_parallaxSrcStorage;
 
@@ -918,5 +932,6 @@ parallax_loaded:;
     }
     #undef PARALLAX_TPAGE_W
     #undef PARALLAX_TPAGE_H
+#endif /* SONICR_PS1 */
 }
 

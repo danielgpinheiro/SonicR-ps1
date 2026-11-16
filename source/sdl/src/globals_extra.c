@@ -129,22 +129,22 @@ int g_raceDistanceAlt;
  * identified — nothing in the port indexes past 9. */
 ModelMeta __attribute__((aligned(32))) g_modelMeta[26];      /* 0x007130A4 */
 int g_resultModelIndices[40];                                 /* 0x0068153C — per-player model indices for result 3D objects */
-int __attribute__((aligned(32))) g_limbMetaTable[768];       /* 0x007133A0 — 128 limbs × 6 ints (need 690 for 115 limbs) */
+int __attribute__((aligned(32))) g_limbMetaTable[SR_LIMB_ENTRIES * 6];       /* 0x007133A0 — 128 limbs × 6 ints (need 690 for 115 limbs) */
 /* Static storage for big game arrays — originally calloc'd in init.c.
  * In the binary these are fixed BSS addresses. Sizes match init.c allocations.
  * uint32_t for alignment (binary uses int-aligned BSS). */
-uint32_t __attribute__((aligned(32))) g_objectStructStorage[4096 * 17];    /* 0x00712D44 — 4K objects × 68 bytes (17 ints) = 272 KB */
-SrcVertex __attribute__((aligned(32))) g_vertexArrayStorage[32768];        /* 0x0072A5D8 — 32K vertices × 64 bytes = 2 MB */
-uint32_t __attribute__((aligned(32))) g_ringSpawnStorage[4096 * 4];        /* heap in binary — 4K rings × 16 bytes (4 ints) = 64 KB */
+uint32_t __attribute__((aligned(32))) g_objectStructStorage[SR_OBJECT_ENTRIES * 17];    /* 0x00712D44 — 4K objects × 68 bytes (17 ints) = 272 KB */
+SrcVertex __attribute__((aligned(32))) g_vertexArrayStorage[SR_VERTEX_ENTRIES];        /* 0x0072A5D8 — 32K vertices × 64 bytes = 2 MB */
+uint32_t __attribute__((aligned(32))) g_ringSpawnStorage[SR_RING_ENTRIES * 4];        /* heap in binary — 4K rings × 16 bytes (4 ints) = 64 KB */
 uint32_t __attribute__((aligned(32))) g_splineWaypointStorage[SR_SPLINE_STORAGE_WORDS];   /* heap in binary — 4K waypoints × 12 bytes (3 ints) = 48 KB */
 
 /* Static storage for polygon/face data — max ~16K polys (1917 model + ~14K track).
  * Original BSS address 0x00712D4C. g_polygonArrayBase points here. */
-char __attribute__((aligned(32))) g_polygonStorage[16384 * 48];  /* 768 KB */
+char __attribute__((aligned(32))) g_polygonStorage[SR_POLYGON_ENTRIES * 48];  /* 768 KB */
 
 /* Character model face data — SEPARATE from g_polygonArrayBase.
  * Original BSS address 0x00713E68. 10 models, max 1917 polys total. */
-char __attribute__((aligned(32))) g_charFaceStorage[2048 * 48];  /* 96 KB */
+char __attribute__((aligned(32))) g_charFaceStorage[SR_CHARFACE_ENTRIES * 48];  /* 96 KB */
 void *g_charFaceBase = g_charFaceStorage;
 unsigned char g_polyTypeTable[4096]; /* 0x008F6428 */
 /* 3349 verts * 32 levels * 3 channels = 321,504 ints. Round up to 322K. */

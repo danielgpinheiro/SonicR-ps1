@@ -26,6 +26,7 @@ extern int g_charLightingTable[], g_animFrameData[], g_limbMetaTable[];
 extern unsigned char g_polyTypeTable[];
 extern unsigned short g_taGhostBuffer[], g_taGhostSource[];
 extern CollectEffect g_collectEffectBuf[];
+extern int g_modelVertexCount, g_modelPolygonCount, g_objectCount, g_vertexIndexRunning, g_polygonIndexRunning;
 
 static const struct {
     const char *name;
@@ -38,14 +39,14 @@ static const struct {
     {"g_gateHistoryBuf", g_gateHistoryBuf, 5 * 0x800, 1, 0x800},
     {"g_randomRingBuffer", g_randomRingBuffer, 2 * SR_RANDOM_TABLE_SHORTS, 1, 0},
     {"g_splineWaypointStorage", g_splineWaypointStorage, 4 * SR_SPLINE_STORAGE_WORDS, 12, 0},
-    {"g_objectStructStorage", g_objectStructStorage, 4 * 4096 * 17, 68, 0},
-    {"g_ringSpawnStorage", g_ringSpawnStorage, 4 * 4096 * 4, 16, 0},
-    {"g_vertexArrayStorage", g_vertexArrayStorage, sizeof(SrcVertex) * 32768, sizeof(SrcVertex), 0},
-    {"g_polygonStorage", g_polygonStorage, 16384 * 48, 48, 0},
-    {"g_charFaceStorage", g_charFaceStorage, 2048 * 48, 48, 0},
+    {"g_objectStructStorage", g_objectStructStorage, 4 * SR_OBJECT_ENTRIES * 17, 68, 0},
+    {"g_ringSpawnStorage", g_ringSpawnStorage, 4 * SR_RING_ENTRIES * 4, 16, 0},
+    {"g_vertexArrayStorage", g_vertexArrayStorage, sizeof(SrcVertex) * SR_VERTEX_ENTRIES, sizeof(SrcVertex), 0},
+    {"g_polygonStorage", g_polygonStorage, SR_POLYGON_ENTRIES * 48, 48, 0},
+    {"g_charFaceStorage", g_charFaceStorage, SR_CHARFACE_ENTRIES * 48, 48, 0},
     {"g_charLightingTable", g_charLightingTable, 4 * 322000, 4, 0},
     {"g_animFrameData", g_animFrameData, 4 * 16384 * 6, 24, 0},
-    {"g_limbMetaTable", g_limbMetaTable, 4 * 768, 24, 0},
+    {"g_limbMetaTable", g_limbMetaTable, 4 * SR_LIMB_ENTRIES * 6, 24, 0},
     {"g_polyTypeTable", g_polyTypeTable, 4096, 1, 0},
     {"g_taGhostBuffer", g_taGhostBuffer, 2 * 0x1600, 2, 0},
     {"g_taGhostSource", g_taGhostSource, 2 * 0x8000, 2, 0},
@@ -78,4 +79,15 @@ void twin_report_peaks(void)
         fprintf(stderr, "peak %s %zu of %zu (%.4f) %zu of %zu\n", s_pools[i].name, used, total,
                 (double)used / (double)total, (used + el - 1) / el, total / el);
     }
+    /* the running counters at the end of the run (a race log ends in the race: racers' models + the course) */
+    fprintf(stderr, "count models %d vertices %d faces | running vertices %d faces %d | objects %d\n",
+            g_modelVertexCount, g_modelPolygonCount, g_vertexIndexRunning, g_polygonIndexRunning, g_objectCount);
+}
+
+/* SR_POOL_CHECK (sonicr_types.h): a store would overflow its PS1 capacity. The console stops the same way (sr::stop). */
+void sr_poolOverflow(const char *pool, int need, int capacity)
+{
+    fprintf(stderr, "twin: pool %s needs %d, capacity %d\n", pool, need, capacity);
+    fflush(NULL);
+    _Exit(3);
 }
