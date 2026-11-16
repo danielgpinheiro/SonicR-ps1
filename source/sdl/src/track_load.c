@@ -12,6 +12,7 @@
 #include "r_state.h"
 #include "ter_types.h"
 #include "endian_util.h"
+#include "sr_pack.h"
 
 extern void SFX_Stop(int slot);
 extern void R_MarkTextureDirty(int tpage);
@@ -36,6 +37,18 @@ extern int g_terScalar5d4;
 extern int g_terScalar5d8;
 extern int g_terCollisionMeshSize;
 
+#ifdef SONICR_PS1
+/* The .TER file is the course pack's TERR section, byte for byte, used in place (P06, asset-format.md). */
+static void *s_terRawBuffer;
+
+void LoadTerrain(void)
+{
+    if (g_trackId < TRACK_RESORT_ISLAND || g_trackId > TRACK_RADIANT_EMERALD) {
+        return;
+    }
+    s_terRawBuffer = (void *)sr_courseSection(SR_SEC('T', 'E', 'R', 'R'), NULL);
+}
+#else
 /* Static buffer for .TER file data — largest is ISLAND.TER at 80,492 bytes. */
 static uint32_t __attribute__((aligned(32))) s_terRawStorage[20123];  /* 80,492 bytes */
 static void *s_terRawBuffer = s_terRawStorage;
@@ -69,6 +82,7 @@ void LoadTerrain(void)
     fRead(s_terRawBuffer, 1, size, fp);
     fClose(fp);
 }
+#endif
 
 /**
  * ParseTerrainHeader — FUN_004d8904 — 423 bytes
@@ -177,6 +191,19 @@ void ParseTerrainHeader(void)
 #endif
 }
 
+#ifdef SONICR_PS1
+/* The AI file as LoadAI leaves it in memory is the course pack's AIDT section (P06, asset-format.md). */
+static unsigned char *s_aiDataBuf;
+
+void LoadAI(void)
+{
+    DebugLog("LoadAI\n");
+    if (g_trackId < TRACK_RESORT_ISLAND || g_trackId > TRACK_RADIANT_EMERALD) {
+        return;
+    }
+    s_aiDataBuf = (unsigned char *)sr_courseSection(SR_SEC('A', 'I', 'D', 'T'), NULL);
+}
+#else
 static unsigned char __attribute__((aligned(32))) s_aiDataBuf[0x20000];  /* AI data buffer — large enough for all sections */
 
 /**
@@ -335,6 +362,7 @@ void LoadAI(void)
      * FUN_0041e494 (called from InitRaceStart), not here.
      * LoadAI just loads the raw data into s_aiDataBuf. */
 }
+#endif
 
 /**
  * GetAIDataBuffer — returns the raw AI data buffer loaded by LoadAI.

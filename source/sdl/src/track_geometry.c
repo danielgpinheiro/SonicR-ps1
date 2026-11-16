@@ -519,7 +519,7 @@ static void LoadTrack3Pack(void)
     g_sceneryPolygonCount = 0;
     g_totalPositions = 0;
 
-    sr_courseLoad(g_trackId);   /* stops on a bad pack */
+    /* LoadTrackGeometry has read the course pack (sr_courseLoad, track_per_level.c) */
     const struct SrCourseInfo *info = (const struct SrCourseInfo *)sr_courseSection(SR_SEC('I', 'N', 'F', 'O'), NULL);
     const struct SrPart *parts = (const struct SrPart *)sr_courseSection(SR_SEC('P', 'A', 'R', 'T'), NULL);
     const struct SrStripFace *pfac = (const struct SrStripFace *)sr_courseSection(SR_SEC('P', 'F', 'A', 'C'), NULL);

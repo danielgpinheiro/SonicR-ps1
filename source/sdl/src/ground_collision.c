@@ -36,7 +36,11 @@ int LoopSurfaceCheck(Player *player, int surfaceIdx, int heightThreshold);
 
 /* Tile map — 256 tile indices covering the track grid.
  * Non-static: also used by sky_render_d3d.c for sky grid visibility lookup. */
+#ifdef SONICR_PS1
+unsigned char *g_tileMap;   /* LoadResource64K points it at the course pack's TMAP (P06) */
+#else
 unsigned char __attribute__((aligned(32))) g_tileMap[256 * 256];  /* 0x0068B2C0 */
+#endif
 
 /* Scratch globals written by PointInPolygon, read by GroundCollision + SampleTerrainGrid */
 int s_hitSurfaceIdx;     /* 0x6da584 */

@@ -1010,7 +1010,11 @@ extern int g_avoidanceCounter;
 extern void *g_podiumCenter;          /* 0x9024a8 */
 extern short g_configLapCount;          /* 0x901de4 */
 extern int g_terCollectibleCount;
+#ifdef SONICR_PS1
+extern unsigned char *g_tileMap;          /* the course pack's TMAP section (P06, sr_pack.h) */
+#else
 extern unsigned char __attribute__((aligned(32))) g_tileMap[];          /* 0x0068b2c0 */
+#endif
 extern intptr_t g_bounceStateArray[];          /* 0x907af0 */
 extern int g_ringCollectPos[];          /* 0x901c8c */
 extern int g_raceTimerB[];          /* 0x901c98 */

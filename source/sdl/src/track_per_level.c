@@ -16,6 +16,7 @@
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
 #include "sonicr_functions.h"
+#include "sr_pack.h"
 #include "sonicr_paths.h"
 
 /* Binary passes struct base at 0x713080 + charId*0x50, which is 0x24 bytes
@@ -93,6 +94,19 @@ static const char *s_trackBinPaths[] = {
  * EAX = filename (from caller).
  * Original: fopen(EAX, "rb"), fread(0x68b2c0, 0x10000, 1, fp), fclose
  * ===================================================================== */
+#ifdef SONICR_PS1
+/* The course's .MAP is the pack's TMAP section, byte for byte (asset-format.md); the island fixes below write into
+ * it in place. A course without one (Radiant Emerald) never calls this. */
+void LoadResource64K(const char *filename)  /* EAX */
+{
+    (void)filename;
+    uint32_t size = 0;
+    unsigned char *map = (unsigned char *)sr_courseSection(SR_SEC('T', 'M', 'A', 'P'), &size);
+    if (map != NULL && size == 0x10000) {
+        g_tileMap = map;
+    }
+}
+#else
 void LoadResource64K(const char *filename)  /* EAX */
 {
     FILE *fp = fOpen(filename, "rb");
@@ -101,6 +115,7 @@ void LoadResource64K(const char *filename)  /* EAX */
         fClose(fp);
     }
 }
+#endif
 
 static void LoadTrackGeometry(void)
 {
@@ -113,6 +128,14 @@ static void LoadTrackGeometry(void)
     OpenTrackFileA();
     OpenTrackFileB();
     SkipTrackHeader();
+#ifdef SONICR_PS1
+    /* Where the original opens the course's files: the course pack is read and checked here, before the tile map
+     * (LoadResource64K) and LoadTrackData point into it (P06). */
+    if (g_trackId >= TRACK_RESORT_ISLAND && g_trackId <= TRACK_RADIANT_EMERALD) {
+        g_tileMap = NULL;   /* Radiant Emerald has no map; its logic never reads one (physics_small.c, weather.c) */
+        sr_courseLoad(g_trackId);
+    }
+#endif
 }
 
 static void LoadTrackData(void)
