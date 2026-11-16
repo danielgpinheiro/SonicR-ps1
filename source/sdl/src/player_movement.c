@@ -13,6 +13,9 @@
 #include "sonicr_globals.h"
 #include "sonicr_functions.h"
 #include "player_struct.h"
+#ifdef SONICR_PS1
+#include "sr_imath.h" /* P06 WP4: the integer forms of the float sites */
+#endif
 #include <math.h>
 
 /* Sub-functions called by UpdatePlayerMovement */
@@ -139,8 +142,14 @@ static int WallHeightGate(Player *player, short *seg0, short *seg1)
              *(short *)((char *)seg0 + 4);                                 /* 0x4D61AF */
 
     /* Wall angle and rotation setup — same pattern as WallBounce */
+#ifdef SONICR_PS1
+    int wallAngle = sr_atan2Steps(dX, dZ, SR_ANG_C);            /* 0x4D61BA: atan2(dX, dZ) */
+#else
     sr_double angle_f = sr_atan2((sr_double)dX, (sr_double)dZ);            /* 0x4D61BA: atan2(dX, dZ) */
+#endif
+#ifndef SONICR_PS1
     int wallAngle = (int)(angle_f * 4096.0 * 0.15915494327375637);
+#endif
     wallAngle = ((wallAngle << 4) >> 4);
     int negAngle = (-wallAngle) & 0xFFF;                                   /* 0x4D61DC */
 
@@ -385,8 +394,14 @@ static void WallBounce(Player *player, int bounceMag, short *seg0, short *seg1)
              *(short *)((char *)seg0 + 4);                               /* 0x4D7F4D */
 
     /* Wall angle: atan2(dX, dZ) → 12-bit game angle */
+#ifdef SONICR_PS1
+    int wallAngle = sr_atan2Steps(dX, dZ, SR_ANG_C);          /* 0x4D7F64: fild dZ, fild dX → atan2(dX, dZ) */
+#else
     sr_double angle_f = sr_atan2((sr_double)dX, (sr_double)dZ);          /* 0x4D7F64: fild dZ, fild dX → atan2(dX, dZ) */
+#endif
+#ifndef SONICR_PS1
     int wallAngle = (int)(angle_f * 4096.0 * 0.15915494327375637);       /* 0x4D7F69: *4096/(2π) */
+#endif
     wallAngle = ((wallAngle << 4) >> 4) & 0xFFF;                         /* 0x4D7F80 */
 
     /* Player displacement from previous position */
@@ -433,7 +448,11 @@ static void WallBounce(Player *player, int bounceMag, short *seg0, short *seg1)
         int negEdgeDX = -edgeDX;                                           /* 0x4D80D0 */
 
         int distSq = edgeDZ * edgeDZ + negEdgeDX * negEdgeDX;             /* 0x4D80DA */
+#ifdef SONICR_PS1
+        int dist = sr_sqrtD(distSq);
+#else
         int dist = (int)sr_sqrt((sr_double)distSq);                       /* 0x4D80E2: fild+fsqrt = 80-bit */
+#endif
         dist = ((dist << 8) >> 8);                                         /* 0x4D80EF: 24-bit sign-extend */
 
         int normZ = (edgeDZ << 12) / dist;                                /* 0x4D8106 */
@@ -655,8 +674,14 @@ static void SurfaceNormalPhysics(Player *player)
         /* Compute azimuth angle of slope direction:
          * atan2(normalX, normalZ) → game angle (4096 = full circle)
          * VALIDATED: binary multiplies by 4096.0 and 1/(2π) */
+#ifdef SONICR_PS1
+        int gameAngle = sr_atan2Steps(normalX, normalZ, SR_ANG_C);
+#else
         sr_double angle = sr_atan2((sr_double)normalX, (sr_double)normalZ);
+#endif
+#ifndef SONICR_PS1
         int gameAngle = (int)(angle * 4096.0 * 0.15915494327375637);
+#endif
         gameAngle = (gameAngle << 4) >> 4;                           /* sign-extend 28-bit */
         gameAngle &= 0xFFF;
 
@@ -735,13 +760,21 @@ static void SlopeMovement(Player *player)
      * Cast to unsigned for the multiply to avoid signed overflow UB,
      * then back to int for the fild (matching binary's signed load). */
     int hDistSq = (int)((unsigned)dx * (unsigned)dx + (unsigned)dz * (unsigned)dz);
+#ifdef SONICR_PS1
+    int hDist = sr_sqrtD(hDistSq); /* negative (wrapped) -> 0, as the NaN test below */
+#else
     sr_double hDist_f = sr_sqrt((sr_double)hDistSq);
     int hDist = (hDist_f >= 0.0 && hDist_f < 2.147e9) ? (int)hDist_f : 0;
+#endif
 
     /* 3D distance = sqrt(dx² + dy² + dz²) */
     int fullDistSq = (int)((unsigned)dx * (unsigned)dx + (unsigned)dy * (unsigned)dy + (unsigned)dz * (unsigned)dz);
+#ifdef SONICR_PS1
+    int fullDist = sr_sqrtD(fullDistSq);
+#else
     sr_double fullDist_f = sr_sqrt((sr_double)fullDistSq);
     int fullDist = (fullDist_f >= 0.0 && fullDist_f < 2.147e9) ? (int)fullDist_f : 0;
+#endif
 
     if (hDist > 0 && fullDist > 0) {
         /* Scale position by hDist/fullDist — projects 3D movement onto horizontal plane.
@@ -1087,8 +1120,14 @@ static void UpdateLoopOrientation(Player *player)
     int normalZ = *(short *)(norm + 4);          /* +0x1A high word */
 
     /* Compute target yaw: atan2(normalX, -normalY) → 12-bit game angle */
+#ifdef SONICR_PS1
+    int targetYaw = sr_atan2Steps(normalXS, (-normalY), SR_ANG_C);
+#else
     sr_double yawAngle = sr_atan2((sr_double)normalXS, (sr_double)(-normalY));
+#endif
+#ifndef SONICR_PS1
     int targetYaw = (int)(yawAngle * 4096.0 * 0.15915494327375637);
+#endif
     targetYaw = (targetYaw << 4) >> 4;  /* sign-extend 28-bit */
     targetYaw &= 0xFFF;
 
@@ -1100,10 +1139,16 @@ static void UpdateLoopOrientation(Player *player)
     int rollProjected = (cosA * (-normalY) - sinA * normalZ) / 4096;
 
     /* Compute target roll — binary: atan2(*(short*)norm, rollProjected) */
+#ifdef SONICR_PS1
+    int targetRoll = sr_atan2Steps(*(short *)norm, rollProjected, SR_ANG_C);
+#else
     sr_double rollAngle = sr_atan2((sr_double)*(short *)norm, (sr_double)rollProjected);
+#endif
     /* The binary multiplies by the two FP constants already loaded on the FPU stack
      * from the yaw computation (fmulp st(2), fmulp st(1)), reusing them. */
+#ifndef SONICR_PS1
     int targetRoll = (int)(rollAngle * 4096.0 * 0.15915494327375637);
+#endif
     targetRoll = (targetRoll << 4) >> 4;
     targetRoll &= 0xFFF;
     targetRoll = (-targetRoll) & 0xFFF;
@@ -1202,7 +1247,11 @@ static void PositionUpdate(Player *player)
         int magSq = velX * velX + scaledFwd * scaledFwd + velZ * velZ;
 
         /* 0x4d52c1..0x4d52d7 — mag = (int)sqrt((double)magSq) */
+#ifdef SONICR_PS1
+        int mag = sr_sqrtD(magSq);
+#else
         int mag = (int)sr_sqrt((sr_double)magSq);
+#endif
         /* 0x4d52dd..0x4d52e3 — shl 8; sar 8 sign-extends from 24 bits (no-op for typical values) */
 
         /* 0x4d52db..0x4d530a — normalize: normX/Fwd/Z = (component << 12) / mag */
@@ -1224,13 +1273,19 @@ static void PositionUpdate(Player *player)
 
         /* 0x4d5387..0x4d5393 — first atan2: fild projLat, fild projFwd, call wrapper
          * wrapper: fxch; fpatan → atan2(projFwd, projLat) = atan2(projFwd, -normFwd) */
+#ifdef SONICR_PS1
+        int angle1_12 = sr_atan2Steps(projFwd, projLat, SR_ANG_K);
+#else
         sr_double angle1 = sr_atan2((sr_double)projFwd, (sr_double)projLat);
+#endif
 
         /* 0x4d5398..0x4d53a1 — compute slope modifier (in edx, parallel with FP ops) */
         int slopeVal = player->yawDelta * speedFact;  /* edx */
 
         /* 0x4d53a4..0x4d53b9 — convert atan2 to 12-bit angle */
+#ifndef SONICR_PS1
         int angle1_12 = (int)(angle1 * (4096.0 / (2.0 * 3.14159265358979323846)));
+#endif
 
         /* 0x4d53bd..0x4d53cf — surface pitch effect: ((angle12+0x10)*speedFact^2) >> 15 */
         int angle1_se = (angle1_12 << 4) >> 4;  /* sign-extend from 28 bits */
@@ -1266,10 +1321,16 @@ static void PositionUpdate(Player *player)
 
         /* 0x4d54ae..0x4d54b6 — second atan2: fild negRotLat, fild worldLat, call wrapper
          * wrapper: fxch; fpatan → atan2(worldLat, negRotLat) */
+#ifdef SONICR_PS1
+        int angle2_12 = sr_atan2Steps(worldLat, negRotLat, SR_ANG_K);
+#else
         sr_double angle2 = sr_atan2((sr_double)worldLat, (sr_double)negRotLat);
+#endif
 
         /* 0x4d54bb..0x4d54d8 — convert second atan2 to 12-bit angle */
+#ifndef SONICR_PS1
         int angle2_12 = (int)(angle2 * (4096.0 / (2.0 * 3.14159265358979323846)));
+#endif
         angle2_12 = (angle2_12 << 4) >> 4;   /* sign-extend from 28 bits */
         angle2_12 &= 0xFFF;
 
@@ -1286,10 +1347,16 @@ static void PositionUpdate(Player *player)
 
         /* 0x4d553b..0x4d5543 — third atan2: fild temp3, fild worldFwd, call wrapper
          * wrapper: fxch; fpatan → atan2(worldFwd, temp3) */
+#ifdef SONICR_PS1
+        int angle3_12 = sr_atan2Steps(worldFwd, temp3, SR_ANG_K);
+#else
         sr_double angle3 = sr_atan2((sr_double)worldFwd, (sr_double)temp3);
+#endif
 
         /* 0x4d5548..0x4d555f — convert third atan2 to 12-bit angle, multiply by leftover constants */
+#ifndef SONICR_PS1
         int angle3_12 = (int)(angle3 * (4096.0 / (2.0 * 3.14159265358979323846)));
+#endif
         angle3_12 = (angle3_12 << 4) >> 4;   /* sign-extend from 28 bits */
         angle3_12 &= 0xFFF;
 
