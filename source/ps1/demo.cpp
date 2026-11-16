@@ -28,11 +28,16 @@
 extern volatile uint32_t g_srTestStop;
 #endif
 
+volatile uint32_t g_srPose = 0;
+volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
+
 namespace sr {
 
 namespace {
 
 using namespace psyqo::trig_literals;
+
+uint32_t s_prims[2][kPrimWords]; /* the world's GP0 packets, one buffer per frame in flight */
 
 /* The texture: 64x64 texels, 4 bits each (16 halfwords a row), at VRAM (640, 0); its 16 colours at (640, 64). */
 /* The system slot (row 0, x 960; tools/ps1/srconv/tex.py SYSTEM_RECT): the font is at (960,0) 64x48, this texture
@@ -122,8 +127,12 @@ void DemoScene::frame() {
     auto &ot = m_ot[parity];
     uint32_t prims = 0, words = 0;
 
+    if (m_course && !m_world.bound()) m_world.bind(m_course);
+    const bool world = m_world.bound();
+
     auto &clear = m_clear[parity];
-    gpu().getNextClear(clear.primitive, {{.r = 0x10, .g = 0x18, .b = 0x30}});
+    gpu().getNextClear(clear.primitive, world ? psyqo::Color{{.r = 40, .g = 56, .b = 72}}
+                                              : psyqo::Color{{.r = 0x10, .g = 0x18, .b = 0x30}});
     gpu().chain(clear);
 
     /* Status cells: one per boot test, 16x10, along the top. */
@@ -150,7 +159,26 @@ void DemoScene::frame() {
     }
     g_srPad = padWord;
 
+    if (world) {
+        /* P05 bench: Resort Island from an oracle pose */
+        const unsigned n = srPoseCount[1];
+        const unsigned k = g_srPose < n ? g_srPose : 0;
+        g_srWorld[kWdPose] = k;
+        Camera cam;
+        cameraFromPose(cam, srPoses1[k], g_srFarPct);
+        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWords);
+        prims += faces;
+        words += g_srWorld[kWdWords];
+        if (faces > 0) g_srPass = g_srPass | (1u << kTestCube);
+        gpu().chain(ot);
+    } else {
     /* Cube. */
+    psyqo::GTE::write<psyqo::GTE::Register::OFX, psyqo::GTE::Unsafe>(psyqo::FixedPoint<16>(160.0).raw());
+    psyqo::GTE::write<psyqo::GTE::Register::OFY, psyqo::GTE::Unsafe>(psyqo::FixedPoint<16>(124.0).raw());
+    psyqo::GTE::write<psyqo::GTE::Register::H, psyqo::GTE::Unsafe>(300);
+    psyqo::GTE::clear<psyqo::GTE::Register::TRX, psyqo::GTE::Unsafe>();
+    psyqo::GTE::clear<psyqo::GTE::Register::TRY, psyqo::GTE::Unsafe>();
+    psyqo::GTE::write<psyqo::GTE::Register::TRZ, psyqo::GTE::Unsafe>(1024);
     psyqo::Matrix33 rot = psyqo::SoftMath::generateRotationMatrix33(m_angleX, psyqo::SoftMath::Axis::X, m_trig);
     const psyqo::Matrix33 rotY = psyqo::SoftMath::generateRotationMatrix33(m_angleY, psyqo::SoftMath::Axis::Y, m_trig);
     psyqo::SoftMath::multiplyMatrix33(rotY, rot, &rot);
@@ -198,6 +226,7 @@ void DemoScene::frame() {
     }
     if (drawn > 0) g_srPass = g_srPass | (1u << kTestCube);
     gpu().chain(ot);
+    }
 
     const psyqo::Color grey = {{.r = 0xc0, .g = 0xc0, .b = 0xc0}};
     m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);

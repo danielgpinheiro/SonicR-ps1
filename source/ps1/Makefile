@@ -29,7 +29,7 @@ OUT := $(ROOT)/build/ps1/$(KIND)
 .PHONY: all disc dist test clean
 
 all:
-	@mkdir -p $(OUT)/platform
+	@mkdir -p $(OUT)/platform $(OUT)/render
 	@$(MAKE) --no-print-directory -C $(OUT) -f $(ROOT)/source/ps1/build.mk ROOT=$(ROOT) KIND=$(KIND)
 
 disc:
@@ -48,5 +48,5 @@ test:
 	@$(ROOT)/tools/ps1/selftest.sh
 
 clean:
-	rm -rf $(OUT)/platform $(OUT)/*.o $(OUT)/*.dep $(OUT)/sonicr.elf $(OUT)/sonicr.ps-exe $(OUT)/sonicr.map \
+	rm -rf $(OUT)/platform $(OUT)/render $(OUT)/*.o $(OUT)/*.dep $(OUT)/sonicr.elf $(OUT)/sonicr.ps-exe $(OUT)/sonicr.map \
 	       $(OUT)/srbuild.h $(OUT)/test_crc.h $(OUT)/iso $(OUT)/game.bin $(OUT)/game.cue $(OUT)/disc.xml $(OUT)/mkpsxiso.log

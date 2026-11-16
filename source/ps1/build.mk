@@ -13,6 +13,7 @@ SRCS = \
 main.cpp \
 demo.cpp \
 pack.cpp \
+render/world.cpp \
 platform/arena.cpp \
 platform/irq_guard.cpp \
 platform/pad.cpp \
@@ -32,6 +33,9 @@ include $(ROOT)/../nugget/psyqo/psyqo.mk
 # The R3000A has no FPU: soft float and libgcc's helpers, after the include so it overrides common.mk's flags.
 CPPFLAGS += -msoft-float
 LDFLAGS += -msoft-float -lgcc
+
+# The world renderer's inner loops: speed over size (P05).
+render/world.o: CPPFLAGS += -O2
 
 # Stock console: 2 MiB.
 LDFLAGS += -Wl,--defsym,RAM_SIZE=2M

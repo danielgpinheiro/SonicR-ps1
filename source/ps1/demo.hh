@@ -11,6 +11,7 @@
 #include <psyqo/trigonometry.hh>
 
 #include "platform/pad.hh"
+#include "render/world.hh"
 
 namespace sr {
 
@@ -18,7 +19,8 @@ namespace sr {
 /* kTestPack: set only when the disc carries the load test's packs (tools/ps1/mkdisc.sh, build/ps1/<kind>/packs.txt). */
 enum Test : unsigned { kTestArena, kTestCdCrc, kTestCdSeek, kTestStack, kTestCube, kTestPack, kTestCount };
 
-constexpr unsigned kOtBuckets = 1024;
+constexpr unsigned kOtBuckets = 2048;
+constexpr unsigned kPrimWords = 24576; /* per buffer: about 1,900 quads (P05 sizes it) */
 
 /* A Gouraud-shaded textured quad as the GPU reads it (GP0 3Ch, 12 words): the world renderer's primitive. */
 struct QuadGT {
@@ -51,6 +53,7 @@ class DemoScene final : public psyqo::Scene {
   public:
     psyqo::Font<8> *m_font = nullptr;
     PS1Pad *m_pad = nullptr;
+    const uint8_t *m_course = nullptr; /* the course pack the boot left resident (checked), or null */
 
   private:
     psyqo::Trig<> m_trig;
@@ -59,6 +62,7 @@ class DemoScene final : public psyqo::Scene {
     psyqo::Fragments::SimpleFragment<QuadGT> m_face[2][6];
     psyqo::Fragments::SimpleFragment<Cell> m_cell[2][kTestCount];
     psyqo::Angle m_angleX = 0, m_angleY = 0;
+    World m_world;
     bool m_texReady = false;
     uint32_t m_lastFlip = 0;
 };
@@ -66,3 +70,5 @@ class DemoScene final : public psyqo::Scene {
 }  // namespace sr
 
 extern volatile uint32_t g_srFrame, g_srBootDone, g_srPass, g_srFail, g_srPad;
+/* P05 bench: the pose of gen/poses.h drawn (index into srPoses1; the runner pokes it) and the far distance in % */
+extern volatile uint32_t g_srPose, g_srFarPct;

@@ -163,6 +163,7 @@ psyqo::Coroutine<> SrApp::boot() {
             {"TEX1N.PAK;1", SRPK_KIND_TEX}, {"SKY1DC.PAK;1", SRPK_KIND_SKY}, {"CRS1.PAK;1", SRPK_KIND_COURSE}};
         sr::Arena &arena = sr::g_arena[sr::kArCourse];
         unsigned present = 0, good = 0;
+        const uint8_t *course = nullptr;
         for (unsigned row = 0; row < sr::kLoadRows; row++) {
             volatile uint32_t *w = g_srLoad[row];
             arena.reset();
@@ -186,6 +187,7 @@ psyqo::Coroutine<> SrApp::boot() {
             if (st == sr::kPkOk && items[row].kind != SRPK_KIND_COURSE) {
                 co_await sr::packUpload(buf, row); /* the frame loop uploads (pack.hh: never a timer here) */
             }
+            if (st == sr::kPkOk && items[row].kind == SRPK_KIND_COURSE) course = buf;
             w[sr::kLdStatus] = st;
             good += st == sr::kPkOk;
             printf("SONICR load: %s %u bytes, status %u, read %u vbl, check %u vbl, upload %u vbl, vram crc %08x, "
@@ -194,7 +196,9 @@ psyqo::Coroutine<> SrApp::boot() {
                    (unsigned)w[sr::kLdCheckVbl], (unsigned)w[sr::kLdUploadVbl], (unsigned)w[sr::kLdVramCrc],
                    (unsigned)w[sr::kLdArenaMost]);
         }
-        arena.reset();
+        /* P05: the course pack (loaded last) stays resident for the world bench; textures and sky are in VRAM */
+        if (course) g_scene.m_course = course;
+        else arena.reset();
         if (present) test(sr::kTestPack, good == present && present == sr::kLoadRows);
     }
 
