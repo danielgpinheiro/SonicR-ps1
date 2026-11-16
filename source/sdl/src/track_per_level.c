@@ -134,6 +134,7 @@ static void LoadTrackGeometry(void)
     if (g_trackId >= TRACK_RESORT_ISLAND && g_trackId <= TRACK_RADIANT_EMERALD) {
         g_tileMap = NULL;   /* Radiant Emerald has no map; its logic never reads one (physics_small.c, weather.c) */
         sr_courseLoad(g_trackId);
+        sr_courseKeyLoad(g_trackId, g_weatherType == WEATHER_SNOW);
     }
 #endif
 }

@@ -25,5 +25,12 @@ const uint8_t *sr_courseSection(uint32_t id, uint32_t *size);
 
 #define SR_SEC(a, b, c, d) SRPK_ID(a, b, c, d)
 
+/* The ground tiles' key mask of course n (KEYM of TEXnN.PAK, or TEXnS.PAK when snow): 120 tiles x 32 rows of 32
+ * bits, bit x of row y set where the texel is key green (IsOnTrackSurface: off the track). The console keeps it
+ * when it uploads the texture pack; a course without ground tiles (Radiant Emerald) has none. */
+#define SR_KEYM_BYTES (120u * 32u * 4u)
+void sr_courseKeyLoad(int course, int snow);
+const uint32_t *sr_courseKeyMask(void);   /* null when the course has none */
+
 #endif
 #endif

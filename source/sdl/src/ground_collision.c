@@ -14,6 +14,7 @@
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
 #include "sonicr_functions.h"
+#include "sr_pack.h"
 #include <math.h>
 
 /* Terrain sub-table pointers (set by LoadTerrain / ParseTerrainHeader) */
@@ -795,6 +796,40 @@ int IsOnTrackSurface(float x, float z)
     int subZ = (0xFFF - gridZ) & 0x1F;
     int subX = gridX & 0x1F;
 
+#ifdef SONICR_PS1
+    /* The texture pack's key mask in place of the ground texels (P06; sr_pack.h). Tiles 120-127 are the part of the
+     * second page the game leaves black (on the track); no course's map uses a number >= 120 (its pages 2-3). */
+    const uint32_t *keyMask = sr_courseKeyMask();
+    int onTrackKey = (tileIdx >= 120 || keyMask == NULL) ? 1 : !((keyMask[tileIdx * 32 + subZ] >> subX) & 1);
+#if defined(SONICR_TWIN)
+    if (!getenv("SR_TWIN_KEYCHECK")) {
+        return onTrackKey;
+    }
+    static const uint32_t *s_checked;
+    if (keyMask != NULL && keyMask != s_checked && g_tpagePixelBuf[g_tpageUIAlt] && g_tpagePixelBuf[g_tpageUIAlt + 1]) {
+        /* once per loaded mask: every texel of the 120 tiles against the game's ground pages */
+        int bad = 0;
+        for (int t = 0; t < 120; t++) {
+            const unsigned short *pg = (const unsigned short *)g_tpagePixelBuf[g_tpageUIAlt + (t >> 6)];
+            for (int y = 0; y < 32; y++) {
+                for (int x = 0; x < 32; x++) {
+                    unsigned short px = pg[(((t & 0x3F) / 8) * 32 + y) * 256 + (t & 7) * 32 + x];
+                    int key = IS_COLOR_KEY_RGB5((px >> 11) & 0x1F, (px >> 6) & 0x1F, px & 0x1F) ? 1 : 0;
+                    bad += key != (int)((keyMask[t * 32 + y] >> x) & 1);
+                }
+            }
+        }
+        fprintf(stderr, "twin: key mask check, course %d: %d of %d texels differ\n", g_trackId, bad, 120 * 1024);
+        if (bad) {
+            exit(5);
+        }
+        s_checked = keyMask;
+    }
+#else
+    return onTrackKey;
+#endif
+#endif
+
     /* D3D mode: decode tile byte into tpage index + sub-page offset */
     int tpageRow = (tileIdx & 0x3F) / 8;
 
@@ -822,6 +857,13 @@ int IsOnTrackSurface(float x, float z)
     unsigned char r5 = (pixel >> 11) & 0x1F;
     unsigned char g5 = (pixel >> 6) & 0x1F;
     unsigned char b5 = pixel & 0x1F;
+#if defined(SONICR_TWIN)
+    /* SR_TWIN_KEYCHECK: the original test beside the key mask, on every call (P06 proof) */
+    if ((IS_COLOR_KEY_RGB5(r5, g5, b5) ? 0 : 1) != onTrackKey) {
+        fprintf(stderr, "twin: key mask differs: tile %d row %d col %d\n", tileIdx, subZ, subX);
+        exit(5);
+    }
+#endif
     if (IS_COLOR_KEY_RGB5(r5, g5, b5)) {
         return 0;  /* green = off-track */
     }
