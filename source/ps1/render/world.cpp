@@ -44,6 +44,17 @@
 #include <psyqo/gte-registers.hh>
 
 #include "srbuild.h"
+#include "hot_abi.h"
+
+#ifndef WORLD_ASM
+#define WORLD_ASM 1
+#endif
+/* render/hot.S (WORLD_ASM=1; the C loops below are the reference, WORLD_ASM=0); the context is world.cpp's Ctx */
+extern "C" {
+void sr_stripFaces(void *x, const SrStripFace *sf, unsigned n, const SrTexRef *tref);
+void sr_decoFaces(void *x, const SrDecoFace *df, unsigned n, const SrTexRef *tref);
+void sr_faceOut(void *x, unsigned quad, uint32_t s01, uint32_t s23, uint32_t flat, unsigned flags, const SrTexRef *t);
+}
 
 volatile uint32_t g_srWorld[sr::kWdCount];
 #if SR_PERF
@@ -51,7 +62,17 @@ volatile uint32_t g_srWorld[sr::kWdCount];
 /* PERF build: lines spent per section of draw(), last frame: object tests, transforms, faces (fast path), clip
  * path, the whole of draw() (sections telescoped from one free-running counter, so they sum to the total). */
 volatile uint32_t g_srWorldLines[6]; /* ... and [5] the ground grid (its clip path included) and the backdrop */
+volatile uint32_t g_srFaceIn[4];
+volatile uint32_t g_srLoopLines[4];
+volatile uint32_t g_srOutLines; /* PERF: lines in faceOut (general face + clip path), last frame */ /* PERF: lines in the same four loops, last frame */ /* PERF: faces handed to the hot strip / hot decoration / lean strip / lean decoration loops, last frame */
 volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (build + transform), tiles */ /* ... and [5] the ground grid, its clip path included (outside [0..3]) */
+#define SR_FACEIN(k, n) (g_srFaceIn[k] = g_srFaceIn[k] + (n))
+#define SR_LOOP(k, call)                                                 \
+    do {                                                                 \
+        const uint16_t t0_ = lines();                                    \
+        call;                                                            \
+        g_srLoopLines[k] = g_srLoopLines[k] + (uint16_t)(lines() - t0_); \
+    } while (0)
 #define SR_LAP(k)                          \
     do {                                   \
         const uint16_t now_ = lines();     \
@@ -59,6 +80,10 @@ volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (bu
         mark = now_;                       \
     } while (0)
 #else
+#define SR_FACEIN(k, n) \
+    do {                \
+    } while (0)
+#define SR_LOOP(k, call) call
 #define SR_LAP(k) \
     do {          \
     } while (0)
@@ -190,10 +215,8 @@ void transform(const SrVertex *v, unsigned n) {
     }
 }
 
+/* hot.S reads and writes fields by the offsets of render/hot_abi.h (checked below the struct) */
 struct Ctx {
-#if SR_PERF
-    uint32_t slowLines;
-#endif
     int32_t far4;
     psyqo::Fragments::ChainEntry *ot;
     unsigned otLast;
@@ -217,7 +240,38 @@ struct Ctx {
     int bandTop, bandBottom; /* screen rows covered by faces deeper than bandZ */
     unsigned fogged;         /* faces drawn with faded colours */
     unsigned easy;           /* faces drawn by the lean loops */
+    const uint32_t *xy;      /* s_xy and s_z for the assembly loops */
+    const int32_t *z;
+    uint32_t tmp[4];         /* hot.S: a face's vertex offsets while its corners are in registers */
+#if SR_PERF
+    uint32_t slowLines;
+#endif
 };
+#define SR_CX(f, o) static_assert(__builtin_offsetof(Ctx, f) == o, "hot_abi.h: " #f)
+SR_CX(far4, CX_FAR4);
+SR_CX(ot, CX_OT);
+SR_CX(otLast, CX_OTLAST);
+SR_CX(prims, CX_PRIMS);
+SR_CX(used, CX_USED);
+SR_CX(bias, CX_BIAS);
+SR_CX(affineZ, CX_AFFINEZ);
+SR_CX(faces, CX_FACES);
+SR_CX(flat, CX_FLAT);
+SR_CX(back, CX_BACK);
+SR_CX(far, CX_FAR);
+SR_CX(gridTiles, CX_GRIDTILES);
+SR_CX(verts, CX_VERTS);
+SR_CX(fog0, CX_FOG0);
+SR_CX(fog1, CX_FOG1);
+SR_CX(fogK, CX_FOGK);
+SR_CX(fadeZ, CX_FADEZ);
+SR_CX(outZ, CX_OUTZ);
+SR_CX(flatZ, CX_FLATZ);
+SR_CX(fogged, CX_FOGGED);
+SR_CX(xy, CX_XY);
+SR_CX(z, CX_Z);
+SR_CX(tmp, CX_TMP);
+#undef SR_CX
 
 /* A GPU colour faded towards the horizon tone at depth z (quarter units): linear over (fog0, fog1]. The GPU's
  * texture modulation multiplies (texel x colour / 128), so the far track takes the horizon's tint and brightness;
@@ -808,7 +862,13 @@ inline void linkAt(psyqo::Fragments::ChainEntry *ot, uint32_t *q, uint32_t words
  * (a vertex near the eye or nearer than the perspective limit, a face too large for the GPU, the band variant). */
 __attribute__((noinline)) void faceOut(Ctx &x, bool quad, uint32_t s01, uint32_t s23, uint32_t flat, uint8_t flags,
                                        const SrTexRef &t) {
+#if SR_PERF
+    const uint16_t t0 = lines();
+#endif
     face(x, quad, s01 & 0xffff, s01 >> 16, s23 & 0xffff, s23 >> 16, flat, flags, t);
+#if SR_PERF
+    g_srOutLines = g_srOutLines + (uint16_t)(lines() - t0);
+#endif
 }
 
 /* The fade on the GTE (DPCS), from the loop's own registers; FC is set once per frame (draw()). */
@@ -836,19 +896,31 @@ inline int32_t bucketOf(const Ctx &x, int32_t sum) {
 enum : unsigned { kOnScreen, kOffScreen, kTooWide };
 inline unsigned screenTest(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     /* branchless: off the screen when every corner is past one edge (sign bits of an AND / OR); "wide" is
-     * conservative (a corner more than half the GPU's limit from corner a), those faces take the general path */
+     * conservative (a corner more than half the GPU's limit from corner a: x - ax in -255..256, y - ay in
+     * -127..128, tested as one OR of the offsets; hot.S tests exactly the same), those faces take the general path */
     const int ax = sx(a), bx = sx(b), cx = sx(c), dx = sx(d), ay = sy(a), by = sy(b), cy = sy(c), dy = sy(d);
     const int off = (ax & bx & cx & dx) | (ay & by & cy & dy) |
                     ~((ax - kScreenW) | (bx - kScreenW) | (cx - kScreenW) | (dx - kScreenW)) |
                     ~((ay - kScreenH) | (by - kScreenH) | (cy - kScreenH) | (dy - kScreenH));
     if (off < 0) return kOffScreen;
-    constexpr unsigned hw = kEdgeMaxW / 2, hh = kEdgeMaxH / 2;
-    if (((unsigned)(bx - ax + hw) > 2 * hw) | ((unsigned)(cx - ax + hw) > 2 * hw) | ((unsigned)(dx - ax + hw) > 2 * hw) |
-        ((unsigned)(by - ay + hh) > 2 * hh) | ((unsigned)(cy - ay + hh) > 2 * hh) | ((unsigned)(dy - ay + hh) > 2 * hh))
+    constexpr int hw = kEdgeMaxW / 2, hh = kEdgeMaxH / 2; /* 255, 127 */
+    if (((unsigned)((bx - ax + hw) | (cx - ax + hw) | (dx - ax + hw)) > 2 * hw + 1) |
+        ((unsigned)((by - ay + hh) | (cy - ay + hh) | (dy - ay + hh)) > 2 * hh + 1))
         return kTooWide;
     return kOnScreen;
 }
 
+#if WORLD_ASM
+/* the assembly loops take s_xy / s_z through the context; g_srExp 3-5 (stops inside the loop) are C-only */
+inline void stripFaces(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
+#if SR_PERF
+    if (g_srExp == 1 || g_srExp == 7) return;
+#endif
+    x.xy = s_xy;
+    x.z = s_z;
+    sr_stripFaces(&x, sf, n, tref);
+}
+#else
 __attribute__((noinline)) void stripFaces(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
 #if SR_PERF
     if (g_srExp == 1 || g_srExp == 7) return;
@@ -949,7 +1021,18 @@ __attribute__((noinline)) void stripFaces(Ctx &x, const SrStripFace *sf, unsigne
     }
     x.used = q - x.prims;
 }
+#endif
 
+#if WORLD_ASM
+inline void decoFaces(Ctx &x, const SrDecoFace *df, unsigned n, const SrTexRef *tref) {
+#if SR_PERF
+    if (g_srExp == 1 || g_srExp == 6) return;
+#endif
+    x.xy = s_xy;
+    x.z = s_z;
+    sr_decoFaces(&x, df, n, tref);
+}
+#else
 __attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned n, const SrTexRef *tref) {
 #if SR_PERF
     if (g_srExp == 1 || g_srExp == 6) return;
@@ -1081,6 +1164,7 @@ __attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned 
     }
     x.used = q - x.prims;
 }
+#endif
 
 /* Hot loop for one 4 x 4 block of ground tiles (corners j * 5 + i on the scratchpad): flat-textured, double-sided,
  * affine, into the farthest bucket. Same decisions as face(); the near plane and faces too large for the GPU go to
@@ -1721,10 +1805,13 @@ void World::drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const
         transform(dv + cl->vfirst, cl->vcount);
         s_xy -= cl->vfirst;
         s_z -= cl->vfirst;
-        if (easyObject(cam, x, cx, cy, cz, cl->radius))
-            easyDeco(x, df + cl->ffirst, cl->nfaces, m_tref);
-        else
-            decoFaces(x, df + cl->ffirst, cl->nfaces, m_tref);
+        if (easyObject(cam, x, cx, cy, cz, cl->radius)) {
+            SR_FACEIN(3, cl->nfaces);
+            SR_LOOP(3, easyDeco(x, df + cl->ffirst, cl->nfaces, m_tref));
+        } else {
+            SR_FACEIN(1, cl->nfaces);
+            SR_LOOP(1, decoFaces(x, df + cl->ffirst, cl->nfaces, m_tref));
+        }
     }
 }
 
@@ -1740,6 +1827,10 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
 
     /* the frame's context on the scratchpad too: the face code reads it for every face (WP9) */
     __builtin_memset(&s_wctx, 0, sizeof(s_wctx));
+#if SR_PERF
+    for (unsigned k = 0; k < 4; k++) g_srFaceIn[k] = g_srLoopLines[k] = 0;
+    g_srOutLines = 0;
+#endif
     WorldCtx &w = s_wctx;
     Ctx &x = w.c;
     x.far4 = cam.far8 * 4;
@@ -1815,10 +1906,13 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         transform(x.verts, p.vcount);
         SR_LAP(1);
         const SrStripFace *sf = m_pf + p.ffirst;
-        if (easyObject(cam, x, p.ox, p.oy, p.oz, p.radius))
-            easyStrip(x, sf, p.fcount, m_tref);
-        else
-            stripFaces(x, sf, p.fcount, m_tref);
+        if (easyObject(cam, x, p.ox, p.oy, p.oz, p.radius)) {
+            SR_FACEIN(2, p.fcount);
+            SR_LOOP(2, easyStrip(x, sf, p.fcount, m_tref));
+        } else {
+            SR_FACEIN(0, p.fcount);
+            SR_LOOP(0, stripFaces(x, sf, p.fcount, m_tref));
+        }
         SR_LAP(2);
     }
 
@@ -1860,10 +1954,13 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         const SrDecoFace *df = m_df + d.ffirst;
         /* the lean test with 2.5 x the radius: a few decorations reach past theirs (2.26 x on course 3) */
         if (rotating ? easyObject(cam, x, d.kx, d.ky, d.kz, d.radius * 5 / 2)
-                     : easyObject(cam, x, d.px, d.py, d.pz, d.radius * 5 / 2))
-            easyDeco(x, df, nf, m_tref);
-        else
-            decoFaces(x, df, nf, m_tref);
+                     : easyObject(cam, x, d.px, d.py, d.pz, d.radius * 5 / 2)) {
+            SR_FACEIN(3, nf);
+            SR_LOOP(3, easyDeco(x, df, nf, m_tref));
+        } else {
+            SR_FACEIN(1, nf);
+            SR_LOOP(1, decoFaces(x, df, nf, m_tref));
+        }
         if (rotating) {
             setRotation(view);
             x.rot = view;
@@ -1927,3 +2024,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
 }
 
 }  // namespace sr
+
+/* hot.S hands the faces it does not draw itself to the general face (C). */
+extern "C" __attribute__((used)) void sr_faceOut(void *x, unsigned quad, uint32_t s01, uint32_t s23, uint32_t flat,
+                                                 unsigned flags, const SrTexRef *t) {
+    sr::faceOut(*static_cast<sr::Ctx *>(x), quad != 0, s01, s23, flat, (uint8_t)flags, *t);
+}

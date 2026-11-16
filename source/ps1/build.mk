@@ -25,6 +25,12 @@ ifeq ($(KIND),test)
 SRCS += platform/vramread.cpp
 endif
 
+# The world's hot face loops in assembly (P05b); WORLD_ASM=0 builds the C reference loops instead.
+WORLD_ASM ?= 1
+ifeq ($(WORLD_ASM),1)
+SRCS += render/hot.S
+endif
+
 CPPFLAGS += -I$(ROOT)/source/ps1 -I.
 CXXFLAGS += -std=c++20 -fcoroutines
 
@@ -34,8 +40,10 @@ include $(ROOT)/../nugget/psyqo/psyqo.mk
 CPPFLAGS += -msoft-float
 LDFLAGS += -msoft-float -lgcc
 
-# The world renderer's inner loops: speed over size (P05).
+# The world renderer's inner loops: speed over size (P05); the hot face loops in assembly (P05b, WORLD_ASM=0 builds
+# the C reference loops instead).
 render/world.o: CPPFLAGS += -O2
+CPPFLAGS += -DWORLD_ASM=$(WORLD_ASM)
 
 # Stock console: 2 MiB.
 LDFLAGS += -Wl,--defsym,RAM_SIZE=2M
