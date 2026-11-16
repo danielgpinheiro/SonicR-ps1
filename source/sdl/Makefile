@@ -145,7 +145,7 @@ ifeq ($(PS1SIM),1)
   # logical CD track and its timer drive screen logic; P10 replaces them).
   TWIN_DROP ?= qrcodegen r_gl_backend r_soft_backend render_gl hud_full render_char_sprites \
                render_character_credits render_character_d3d render_character_podium \
-               render_grid_d3d render_helpers render_hidden_obj render_track_d3d render_track_sdl
+               render_grid_d3d render_helpers render_hidden_obj render_track_d3d render_track_sdl sky_render
   CSRC := $(filter-out $(addprefix $(SRCDIR)/,$(addsuffix .c,$(TWIN_DROP))), \
             $(wildcard $(SRCDIR)/*.c $(SRCDIR)/sound/*.c $(SRCDIR)/input/*.c))
   # twin/null_<file>.c stands in for a dropped <file>.c; null_net.c and null_oracle.c always (no network, no census)

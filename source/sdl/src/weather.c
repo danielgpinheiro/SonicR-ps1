@@ -607,6 +607,7 @@ void TickEmeraldParticles(void)
  */
 void DrawOtherParticles(void)
 {
+#ifndef SONICR_PS1 /* drawing only (it changes no state): the PS1 renderer draws g_particleArray (docs/ps1/float-sites.md) */
     int farClipThresh = g_farClipDepth << 3;
     if (farClipThresh <= 0) {
         farClipThresh = 0x15800;
@@ -730,6 +731,7 @@ void DrawOtherParticles(void)
     }
 
     R_SetBlendMode(R_BLEND_ALPHA);
+#endif
 }
 
 /* =====================================================================
@@ -826,6 +828,11 @@ void DrawSnowParticles(int viewportIdx)
         /* Mark as visible */
         p->state = 1;
 
+#ifdef SONICR_PS1
+        /* Drawing: the PS1 renderer draws the particles marked visible here (docs/ps1/float-sites.md) */
+        (void)x0; (void)y0; (void)x1; (void)y1;
+        continue;
+#else
         /* Viewport clip test */
         if (x0 > g_clipRight || x1 < g_clipLeft || y0 > g_clipBottom || y1 < g_clipTop) {
             continue;
@@ -880,6 +887,7 @@ void DrawSnowParticles(int viewportIdx)
             { (float)x0, (float)y1, fZ, fRHW, color, 0, u0, v1 },
         };
         R_DrawQuad(verts);
+#endif
     }
 
     R_PopState();
