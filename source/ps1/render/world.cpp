@@ -38,6 +38,7 @@
 #include "world.hh"
 
 #include "../pack.hh"
+#include "../platform/arena.hh"
 
 #include <psyqo/fixed-point.hh>
 #include <psyqo/gte-kernels.hh>
@@ -72,15 +73,15 @@ volatile uint32_t g_srWorld[sr::kWdCount];
 /* PERF build: lines spent per section of draw(), last frame: object tests, transforms, faces (fast path), clip
  * path, the whole of draw() (sections telescoped from one free-running counter, so they sum to the total). */
 volatile uint32_t g_srWorldLines[6]; /* ... and [5] the ground grid (its clip path included) and the backdrop */
-volatile uint32_t g_srFaceIn[4];
-volatile uint32_t g_srLoopLines[4];
-volatile uint32_t g_srOutLines;
+volatile uint32_t g_srFaceIn[4];    /* faces handed to the hot strip / hot decoration / lean strip / lean decoration loops */
+volatile uint32_t g_srLoopLines[4]; /* lines in the same four loops */
+volatile uint32_t g_srOutLines;     /* lines in faceOut (general face + clip path) */
 /* PERF: system-clock cycles in the clip path, last frame: [0] slowFace, [1] its corner loads, [2] leaf (emit included),
  * [3] emitPoly, [4] cell's frustum tests, [5] cell's edge tests, [6] faceOut, [7] slowFace calls */
 volatile uint32_t g_srCyc[8];
 #define SR_CYC0() const uint16_t cyc0_ = cycles()
-#define SR_CYC(k) (g_srCyc[k] = g_srCyc[k] + (uint16_t)(cycles() - cyc0_)) /* PERF: lines in faceOut (general face + clip path), last frame */ /* PERF: lines in the same four loops, last frame */ /* PERF: faces handed to the hot strip / hot decoration / lean strip / lean decoration loops, last frame */
-volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (build + transform), tiles */ /* ... and [5] the ground grid, its clip path included (outside [0..3]) */
+#define SR_CYC(k) (g_srCyc[k] = g_srCyc[k] + (uint16_t)(cycles() - cyc0_))
+volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (build + transform), tiles */
 #define SR_FACEIN(k, n) (g_srFaceIn[k] = g_srFaceIn[k] + (n))
 #define SR_LOOP(k, call)                                                 \
     do {                                                                 \
@@ -327,6 +328,40 @@ bool objectVisible(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t 
     /* 120 - 256 (cy +- r) / cz beyond 239 or below 0 */
     if (-256 * (cy + radius) > (kScreenH / 2 - 1) * cz || 256 * (cy - radius) > (kScreenH / 2) * cz) return false;
     return true;
+}
+
+/* objectVisible with the camera-space products on the GTE (P05b: the C one's nine multiplies cost about 145 cycles
+ * a call on the timing of record). The GTE holds the view (draw(): rows 4 m0 0 4 m2 / -4 m3..5 / 4 m6..8), so
+ * MVMVA without shift or translation gives 4 x the C sums exactly (they fit 32 bits) and >> 14 is the C's >> 12.
+ * Only while the GTE holds the view and m[1] = 0 (s_gteCull, set by draw()), and for offsets that fit 16 bits. */
+bool s_gteCull = false;
+bool cullGte(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t radius) {
+    const int32_t dx = ox - c.x, dy = oy - c.y, dz = oz - c.z;
+    if (!s_gteCull || (uint32_t)(dx + 0x8000) > 0xffff || (uint32_t)(dy + 0x8000) > 0xffff ||
+        (uint32_t)(dz + 0x8000) > 0xffff)
+        return objectVisible(c, ox, oy, oz, radius);
+    psyqo::GTE::write<Register::VXY0, Unsafe>((uint32_t)(dx & 0xffff) | ((uint32_t)dy << 16));
+    psyqo::GTE::write<Register::VZ0, psyqo::GTE::Safe>((uint32_t)dz);
+    psyqo::GTE::Kernels::mvmva<psyqo::GTE::Kernels::MX::RT, psyqo::GTE::Kernels::MV::V0,
+                               psyqo::GTE::Kernels::TV::Zero, psyqo::GTE::Kernels::SF::Unshifted>();
+    int32_t cz = (int32_t)psyqo::GTE::readRaw<Register::MAC3, psyqo::GTE::Safe>() >> 14;
+    if (cz - radius > c.far8) return false;
+    if (cz < -radius) return false;
+    if (cz < 1) cz = 1;
+    const int32_t cx = (int32_t)psyqo::GTE::readRaw<Register::MAC1, psyqo::GTE::Safe>() >> 14;
+    if (256 * (cx - radius) > (kScreenW / 2 - 1) * cz || 256 * (cx + radius) < -(kScreenW / 2) * cz) return false;
+    const int32_t cy = (int32_t)(0u - psyqo::GTE::readRaw<Register::MAC2, psyqo::GTE::Safe>()) >> 14;
+    if (-256 * (cy + radius) > (kScreenH / 2 - 1) * cz || 256 * (cy - radius) > (kScreenH / 2) * cz) return false;
+    return true;
+}
+inline bool cullVisible(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t radius) {
+#if SR_TEST
+    const bool v = cullGte(c, ox, oy, oz, radius);
+    if (v != objectVisible(c, ox, oy, oz, radius)) sr::stop("world: GTE object test differs from the C one");
+    return v;
+#else
+    return cullGte(c, ox, oy, oz, radius);
+#endif
 }
 
 /* GTE translation for an object whose vertices are relative to `origin`: (R d) >> 12 times 4 (quarter units). */
@@ -1324,10 +1359,9 @@ inline bool easyObject(const Camera &c, const Ctx &x, int32_t ox, int32_t oy, in
 
 /* The same for a ground-grid block, drawn affine (no perspective limit): `r` bounds the block, `tile` one tile's
  * diagonal. Every corner at least 200 world units in front (no near plane; corners stay inside the GPU's range),
- * the whole block nearer than the fade band, and one tile smaller on screen than 255 pixels. */
-inline bool easyGridBlock(const Camera &c, const Ctx &x, int32_t ox, int32_t oz, int32_t r, int32_t tile) {
-    const int32_t dx = ox - c.x, dy = -c.y, dz = oz - c.z;
-    const int32_t cz = (c.m[6] * dx + c.m[7] * dy + c.m[8] * dz) >> 12;
+ * the whole block nearer than the fade band, and one tile smaller on screen than 255 pixels. `cz` is the block
+ * centre's camera depth (the cull camera's: it shares the eye and the rows). */
+inline bool easyGridZ(const Ctx &x, int32_t cz, int32_t r, int32_t tile) {
     const int32_t zn = cz - r;
     if (zn < 200 || 4 * (cz + r) > x.fog0) return false;
     return tile < zn;
@@ -1508,6 +1542,12 @@ bool World::bind(const uint8_t *pack) {
         m_info = nullptr;
         return false;
     }
+    /* draw() keeps one bit per object on its stack */
+    if (m_info->nparts + (m_decos ? m_info->ndecs : 0) > kMaxCellObjects) {
+        m_info = nullptr;
+        return false;
+    }
+    buildCells();
     return true;
 }
 
@@ -1565,15 +1605,36 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
     if (r1 > 31) r1 = 31;
     if (c0 > c1 || r0 > r1) return 0;
     const uint32_t colMask = (c1 - c0 == 31 ? ~0u : ((1u << (c1 - c0 + 1)) - 1)) << c0;
+    /* objectVisible's tests per block with each row's y and z products computed once: a block adds only its own
+     * x products (the same 32-bit sums, so the same decisions) */
+    const int16_t *const cm = cull.m;
+    const int32_t dy = -cull.y;
+    const int32_t farR = cull.far8 + radius;
     for (unsigned br = (unsigned)r0; br <= (unsigned)r1; br++) {
         uint32_t row = m_gridBlocks[br] & colMask;
         const int32_t z0 = g.z0 + (int32_t)(br * 4) * g.sz;
+        const int32_t dz = ((z0 + 2 * g.sz) >> 4) - cull.z;
+        const int32_t rowX = cm[1] * dy + cm[2] * dz;
+        const int32_t rowY = cm[4] * dy + cm[5] * dz;
+        const int32_t rowZ = cm[7] * dy + cm[8] * dz;
         while (row) {
             const unsigned bc = __builtin_ctz(row);
             row &= row - 1;
             const int32_t x0 = g.x0 + (int32_t)(bc * 4) * g.sx;
+            const int32_t dx = ((x0 + 2 * g.sx) >> 4) - cull.x;
             /* culled at the fog end, as the track (see draw()) */
-            const bool vis = objectVisible(cull, (x0 + 2 * g.sx) >> 4, 0, (z0 + 2 * g.sz) >> 4, radius);
+            const int32_t bz = (cm[6] * dx + rowZ) >> 12;
+            int32_t cz = bz;
+            bool vis = cz <= farR && cz >= -radius;
+            if (vis) {
+                if (cz < 1) cz = 1;
+                const int32_t cx = (cm[0] * dx + rowX) >> 12;
+                vis = !(256 * (cx - radius) > (kScreenW / 2 - 1) * cz || 256 * (cx + radius) < -(kScreenW / 2) * cz);
+                if (vis) {
+                    const int32_t cy = (cm[3] * dx + rowY) >> 12;
+                    vis = !(-256 * (cy + radius) > (kScreenH / 2 - 1) * cz || 256 * (cy - radius) > (kScreenH / 2) * cz);
+                }
+            }
             SR_GLAP(0);
             if (!vis) continue;
             if (x.used + 16 * 13u > x.words) {
@@ -1603,7 +1664,7 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
 #endif
             SR_GLAP(1);
             const uint8_t *tm = m_tmap + (br * 4) * 256 + bc * 4;
-            if (colour && easyGridBlock(cam, x, (x0 + 2 * g.sx) >> 4, (z0 + 2 * g.sz) >> 4, tight, tileDiag)) {
+            if (colour && easyGridZ(x, bz, tight, tileDiag)) {
                 /* lean: every tile flat-textured into the last bucket, no per-tile test (the game draws the grid
                  * double-sided) */
 #if WORLD_ASM
@@ -1882,6 +1943,187 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
     return prims;
 }
 
+void World::objectSphere(unsigned k, int32_t *s) const {
+    const unsigned np = m_info->nparts;
+    if (k < np) {
+        const SrPart &p = m_parts[k];
+        s[0] = p.ox, s[1] = p.oy, s[2] = p.oz, s[3] = p.radius;
+        return;
+    }
+    const SrDeco &d = m_decos[k - np];
+    if (d.flags & 1) s[0] = d.kx, s[1] = d.ky, s[2] = d.kz;
+    else s[0] = d.px, s[1] = d.py, s[2] = d.pz;
+    s[3] = d.radius;
+}
+
+namespace {
+uint32_t isqrt64(uint64_t v) { /* floor(sqrt(v)) */
+    uint64_t r = 0, bit = (uint64_t)1 << 62;
+    while (bit > v) bit >>= 2;
+    while (bit) {
+        if (v >= r + bit) {
+            v -= r + bit;
+            r = (r >> 1) + bit;
+        } else {
+            r >>= 1;
+        }
+        bit >>= 2;
+    }
+    return (uint32_t)r;
+}
+
+/* objectVisible for a cell's sphere, rejecting only what holds no visible member (World::buildCells): the screen
+ * tests only when the whole sphere is at least one unit in front (members' depths then need no clamp). */
+bool cellVisible(const Camera &c, const int32_t *s) {
+    const int32_t r = s[3];
+    const int32_t dx = s[0] - c.x, dy = s[1] - c.y, dz = s[2] - c.z;
+    const int32_t cz = (c.m[6] * dx + c.m[7] * dy + c.m[8] * dz) >> 12;
+    if (cz - r > c.far8) return false;
+    if (cz < -r) return false;
+    if (cz - r < 1) return true;
+    const int32_t cx = (c.m[0] * dx + c.m[1] * dy + c.m[2] * dz) >> 12;
+    if (256 * (cx - r) > (kScreenW / 2 - 1) * cz || 256 * (cx + r) < -(kScreenW / 2) * cz) return false;
+    const int32_t cy = (c.m[3] * dx + c.m[4] * dy + c.m[5] * dz) >> 12;
+    if (-256 * (cy + r) > (kScreenH / 2 - 1) * cz || 256 * (cy - r) > (kScreenH / 2) * cz) return false;
+    return true;
+}
+
+inline void cullCentre(const SrPart &p, int32_t *c) { c[0] = p.ox, c[1] = p.oy, c[2] = p.oz; }
+inline void cullCentre(const SrDeco &d, int32_t *c) {
+    if (d.flags & 1) c[0] = d.kx, c[1] = d.ky, c[2] = d.kz;
+    else c[0] = d.px, c[1] = d.py, c[2] = d.pz;
+}
+
+/* easyObject from the sphere's camera depth */
+inline bool easyZ(int32_t cz, int32_t r, int32_t fog0) {
+    const int32_t zn = cz - r;
+    if (4 * zn < kAffineZ || 4 * (cz + r) > fog0) return false;
+    return 512 * r < 240 * zn;
+}
+
+/* objectVisible over the set bits [lo, hi) of `bits` (bit k = obj[k - lo]), clearing the bits of the objects that
+ * fail it or are hidden: one pass with the camera in registers and the products on the GTE as cullGte. A visible
+ * object's bit in `easy` is easyObject's answer for radius x rHalf / 2 (2 for parts, 5 for decorations, as draw()
+ * asks it); the cull camera shares the eye and rows with the view, so the depth is the same. */
+template <class T>
+void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const T *obj, uint32_t *easy,
+              int32_t fog0, int32_t rHalf) {
+    if (lo >= hi) return;
+    const int32_t ex = cam.x, ey = cam.y, ez = cam.z, far = cam.far8;
+    const bool gte = s_gteCull;
+    for (unsigned w = lo >> 5; w <= (hi - 1) >> 5; w++) {
+        const unsigned base = w << 5;
+        uint32_t m = bits[w];
+        if (base < lo) m &= ~0u << (lo - base);
+        if (hi - base < 32) m &= (1u << (hi - base)) - 1;
+        const uint32_t m0_ = (base < lo ? ~0u << (lo - base) : ~0u) & (hi - base < 32 ? (1u << (hi - base)) - 1 : ~0u);
+        uint32_t keep = bits[w] & ~m, ez_ = 0;
+        while (m) {
+            const unsigned k = __builtin_ctz(m);
+            m &= m - 1;
+            const T &o = obj[base + k - lo];
+            const int32_t r = o.radius;
+            if (r == 0xffff) continue;
+            int32_t c[3];
+            cullCentre(o, c);
+            const int32_t dx = c[0] - ex, dy = c[1] - ey, dz = c[2] - ez;
+            bool vis;
+            int32_t z0;
+            if (!gte || (uint32_t)(dx + 0x8000) > 0xffff || (uint32_t)(dy + 0x8000) > 0xffff ||
+                (uint32_t)(dz + 0x8000) > 0xffff) {
+                vis = objectVisible(cam, c[0], c[1], c[2], r);
+                z0 = (cam.m[6] * dx + cam.m[7] * dy + cam.m[8] * dz) >> 12;
+            } else {
+                psyqo::GTE::write<Register::VXY0, Unsafe>((uint32_t)(dx & 0xffff) | ((uint32_t)dy << 16));
+                psyqo::GTE::write<Register::VZ0, psyqo::GTE::Safe>((uint32_t)dz);
+                psyqo::GTE::Kernels::mvmva<psyqo::GTE::Kernels::MX::RT, psyqo::GTE::Kernels::MV::V0,
+                                           psyqo::GTE::Kernels::TV::Zero, psyqo::GTE::Kernels::SF::Unshifted>();
+                int32_t cz = (int32_t)psyqo::GTE::readRaw<Register::MAC3, psyqo::GTE::Safe>() >> 14;
+                z0 = cz;
+                vis = false;
+                if (cz - r <= far && cz >= -r) {
+                    if (cz < 1) cz = 1;
+                    const int32_t cx = (int32_t)psyqo::GTE::readRaw<Register::MAC1, psyqo::GTE::Safe>() >> 14;
+                    if (!(256 * (cx - r) > (kScreenW / 2 - 1) * cz || 256 * (cx + r) < -(kScreenW / 2) * cz)) {
+                        const int32_t cy = (int32_t)(0u - psyqo::GTE::readRaw<Register::MAC2, psyqo::GTE::Safe>()) >> 14;
+                        vis = !(-256 * (cy + r) > (kScreenH / 2 - 1) * cz || 256 * (cy - r) > (kScreenH / 2) * cz);
+                    }
+                }
+#if SR_TEST
+                if (vis != objectVisible(cam, c[0], c[1], c[2], r)) sr::stop("world: GTE object test differs from the C one");
+#endif
+            }
+            if (vis) {
+                keep |= 1u << k;
+                if (easyZ(z0, r * rHalf / 2, fog0)) ez_ |= 1u << k;
+            }
+        }
+        bits[w] = keep;
+        easy[w] = (easy[w] & ~m0_) | ez_;
+    }
+}
+}  // namespace
+
+/* The cells' spheres: centre = the middle of the members' centres' box, radius = 301 / 256 x the box's half
+ * diagonal + the largest member radius + 4. objectVisible's screen tests are linear forms 256 cx -+ 159 cz (and
+ * 256 cy -+ 119 / 120 cz) against 256 r, whose gradient is at most 301 long, so a member's form differs from the
+ * cell's by at most 301 x its offset, which the radius covers; the far and behind tests by its offset alone; the
+ * floors of the >> 12 by under 2 x (256 + 160), covered by the 4. */
+void World::buildCells() {
+    m_cellsOn = false;
+    const unsigned np = m_info->nparts, nd = m_decos ? m_info->ndecs : 0, n = np + nd;
+    m_objects = 0;
+    int32_t lo[3] = {0x7fffffff, 0x7fffffff, 0x7fffffff}, hi[3] = {-0x7fffffff, -0x7fffffff, -0x7fffffff};
+    int32_t s[4];
+    for (unsigned k = 0; k < n; k++) {
+        objectSphere(k, s);
+        if (s[3] == 0xffff) continue;
+        m_objects++;
+        for (unsigned a = 0; a < 3; a += 2) {
+            if (s[a] < lo[a]) lo[a] = s[a];
+            if (s[a] > hi[a]) hi[a] = s[a];
+        }
+    }
+    if (m_objects == 0) return;
+    const int32_t w = (hi[0] - lo[0]) / (int32_t)kCells + 1, d = (hi[2] - lo[2]) / (int32_t)kCells + 1;
+    auto cellOf = [&](const int32_t *c) { return (unsigned)((c[2] - lo[2]) / d) * kCells + (unsigned)((c[0] - lo[0]) / w); };
+    uint16_t count[kCells * kCells] = {};
+    int32_t bl[kCells * kCells][3], bh[kCells * kCells][3], rmax[kCells * kCells] = {};
+    for (unsigned c = 0; c < kCells * kCells; c++)
+        for (unsigned a = 0; a < 3; a++) bl[c][a] = 0x7fffffff, bh[c][a] = -0x7fffffff;
+    for (unsigned k = 0; k < n; k++) {
+        objectSphere(k, s);
+        if (s[3] == 0xffff) continue;
+        const unsigned c = cellOf(s);
+        count[c]++;
+        for (unsigned a = 0; a < 3; a++) {
+            if (s[a] < bl[c][a]) bl[c][a] = s[a];
+            if (s[a] > bh[c][a]) bh[c][a] = s[a];
+        }
+        if (s[3] > rmax[c]) rmax[c] = s[3];
+    }
+    m_cellStart[0] = 0;
+    for (unsigned c = 0; c < kCells * kCells; c++) {
+        m_cellStart[c + 1] = m_cellStart[c] + count[c];
+        if (!count[c]) continue;
+        uint64_t q = 0;
+        for (unsigned a = 0; a < 3; a++) {
+            m_cellSphere[c][a] = bl[c][a] + (bh[c][a] - bl[c][a]) / 2;
+            const uint64_t h = (uint64_t)(bh[c][a] - bl[c][a]) / 2 + 1;
+            q += h * h;
+        }
+        m_cellSphere[c][3] = (int32_t)((301 * (uint64_t)isqrt64(q) + 511) / 256) + rmax[c] + 4;
+    }
+    uint16_t fill[kCells * kCells];
+    for (unsigned c = 0; c < kCells * kCells; c++) fill[c] = m_cellStart[c];
+    for (unsigned k = 0; k < n; k++) {
+        objectSphere(k, s);
+        if (s[3] == 0xffff) continue;
+        m_cellIdx[fill[cellOf(s)]++] = (uint16_t)k;
+    }
+    m_cellsOn = true;
+}
+
 /* The pieces of a large static decoration (DCLU): pivot + local, no rotation. A piece whose sphere is past the fog
  * end or off the screen draws nothing (exact: every vertex is inside it), so its vertices are not transformed. The
  * faces keep indices relative to the decoration: the vertex arrays are offset by the piece's first vertex. */
@@ -1893,7 +2135,7 @@ void World::drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const
     const SrDecoCluster *cl = m_dcl + d.cfirst;
     for (const SrDecoCluster *e = cl + d.ccount; cl < e; cl++) {
         const int32_t cx = d.kx + cl->cx, cy = d.ky + cl->cy, cz = d.kz + cl->cz;
-        if (!objectVisible(cull, cx, cy, cz, cl->radius)) continue;
+        if (!cullVisible(cull, cx, cy, cz, cl->radius)) continue;
         transform(dv + cl->vfirst, cl->vcount);
         s_xy -= cl->vfirst;
         s_z -= cl->vfirst;
@@ -1913,6 +2155,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     const int16_t *m = cam.m;
     const int32_t view[9] = {4 * m[0], 0, 4 * m[2], -4 * m[3], -4 * m[4], -4 * m[5], 4 * m[6], 4 * m[7], 4 * m[8]};
     setRotation(view);
+    s_gteCull = m[1] == 0;
     psyqo::GTE::write<Register::OFX, Unsafe>(psyqo::FixedPoint<16>(160.0).raw());
     psyqo::GTE::write<Register::OFY, Unsafe>(psyqo::FixedPoint<16>(120.0).raw());
     psyqo::GTE::write<Register::H, Unsafe>(256);
@@ -1989,11 +2232,51 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.bias = kRoadBias;
     x.affineZ = kAffineZ;
     const unsigned nparts = m_info->nparts;
-    for (unsigned i = 0; i < nparts; i++) {
+    const unsigned nall = nparts + (m_decos ? m_info->ndecs : 0);
+    /* the objects of the cells that pass (buildCells), in index order */
+    uint32_t cand[kMaxCellObjects / 32];
+    if (m_cellsOn) {
+        for (unsigned k = 0; k < (nall + 31) / 32; k++) cand[k] = 0;
+        for (unsigned c = 0; c < kCells * kCells; c++) {
+            const unsigned a = m_cellStart[c], b = m_cellStart[c + 1];
+            if (a == b) continue;
+            if (!cellVisible(cull, m_cellSphere[c])) {
+#if SR_TEST
+                for (unsigned k = a; k < b; k++) { /* the bound must hold: no member of a rejected cell passes */
+                    int32_t s[4];
+                    objectSphere(m_cellIdx[k], s);
+                    if (objectVisible(cull, s[0], s[1], s[2], s[3])) sr::stop("world: cell cull rejected a visible object");
+                }
+#endif
+                continue;
+            }
+            for (unsigned k = a; k < b; k++) {
+                const unsigned o = m_cellIdx[k];
+                cand[o >> 5] |= 1u << (o & 31);
+            }
+        }
+    }
+    else {
+        for (unsigned k = 0; k < (nall + 31) / 32; k++) cand[k] = ~0u;
+    }
+    uint32_t easy[kMaxCellObjects / 32] = {};
+    cullBits(cull, cand, 0, nparts, m_parts, easy, x.fog0, 2);
+    if (m_decos) cullBits(cull, cand, nparts, nall, m_decos, easy, x.fog0, 5);
+    /* the next visible object from i */
+    auto next = [&](unsigned i, unsigned end) -> unsigned {
+        while (i < end) {
+            const uint32_t bits = cand[i >> 5] >> (i & 31);
+            if (bits) {
+                i += __builtin_ctz(bits);
+                return i < end ? i : end;
+            }
+            i = (i | 31) + 1;
+        }
+        return end;
+    };
+    objects = m_objects;
+    for (unsigned i = next(0, nparts); i < nparts; i = next(i + 1, nparts)) {
         const SrPart &p = m_parts[i];
-        if (p.radius == 0xffff) continue;
-        objects++;
-        if (!objectVisible(cull, p.ox, p.oy, p.oz, p.radius)) continue;
         if (x.used + p.fcount * 13u > words) {
             dropped++;
             continue;
@@ -2004,7 +2287,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         transform(x.verts, p.vcount);
         SR_LAP(1);
         const SrStripFace *sf = m_pf + p.ffirst;
-        if (easyObject(cam, x, p.ox, p.oy, p.oz, p.radius)) {
+        if (easy[i >> 5] >> (i & 31) & 1) {
             SR_FACEIN(2, p.fcount);
             SR_LOOP(2, easyStrip(x, sf, p.fcount, m_tref));
         } else {
@@ -2016,15 +2299,12 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
 
     x.bias = 0;
     const unsigned ndecs = m_info->ndecs;
-    for (unsigned i = 0; i < ndecs && m_decos; i++) {
+    for (unsigned i = m_decos ? next(nparts, nall) - nparts : 0; i < ndecs && m_decos;
+         i = next(nparts + i + 1, nall) - nparts) {
         const SrDeco &d = m_decos[i];
         if (d.radius == 0xffff) continue;
-        objects++;
         /* the game culls a static decoration at its position (obj[0..2]), a rotating one at its pivot (obj[8..10]) */
         const bool rotating = d.flags & 1;
-        if (!(rotating ? objectVisible(cull, d.kx, d.ky, d.kz, d.radius)
-                       : objectVisible(cull, d.px, d.py, d.pz, d.radius)))
-            continue;
         const unsigned nf = d.ntris + d.nquads;
         if (x.used + nf * 13u > words || (d.vcount > kMaxVerts && !d.ccount)) {
             dropped++;
@@ -2051,8 +2331,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         SR_LAP(1);
         const SrDecoFace *df = m_df + d.ffirst;
         /* the lean test with 2.5 x the radius: a few decorations reach past theirs (2.26 x on course 3) */
-        if (rotating ? easyObject(cam, x, d.kx, d.ky, d.kz, d.radius * 5 / 2)
-                     : easyObject(cam, x, d.px, d.py, d.pz, d.radius * 5 / 2)) {
+        if (easy[(nparts + i) >> 5] >> ((nparts + i) & 31) & 1) { /* easyObject, cullBits */
             SR_FACEIN(3, nf);
             SR_LOOP(3, easyDeco(x, df, nf, m_tref));
         } else {

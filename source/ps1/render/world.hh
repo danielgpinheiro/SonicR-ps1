@@ -72,6 +72,10 @@ class World {
     unsigned drawGrid(const Camera &cam, WorldCtx &w);
     unsigned drawBackdrop(const Camera &cam, WorldCtx &w);
     void drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const SrDeco &d);
+    void buildCells();
+    /* object k's cull sphere (centre, radius; radius 0xFFFF = hidden): the part's origin, a static decoration's
+     * position, a rotating one's pivot (as draw() tests them) */
+    void objectSphere(unsigned k, int32_t *s) const;
 
     const SrCourseInfo *m_info = nullptr;
     const SrPart *m_parts = nullptr;
@@ -87,6 +91,16 @@ class World {
     const SrTexRef *m_gtrf = nullptr;
     const uint8_t *m_tmap = nullptr;
     uint32_t m_gridBlocks[32] = {};     /* bit b of word r: 4 x 4-tile block (r, b) holds a tile that is drawn */
+    /* Coarse object cells (P05b): the parts and decorations by the cell of their cull centre on an 8 x 8 grid over
+     * the course, each cell bounded by a sphere that holds its objects' spheres for objectVisible's tests. A cell
+     * that fails the test holds no object that passes, so its objects are not tested (built by bind; off when the
+     * course has no object; a course pack holds at most kMaxCellObjects). Index k < nparts is part k, else decoration k - nparts. */
+    static constexpr unsigned kCells = 8, kMaxCellObjects = 1024;
+    bool m_cellsOn = false;
+    unsigned m_objects = 0;             /* parts and decorations not hidden (the `objects` counter) */
+    uint16_t m_cellStart[kCells * kCells + 1] = {};
+    uint16_t m_cellIdx[kMaxCellObjects] = {};
+    int32_t m_cellSphere[kCells * kCells][4] = {}; /* x, y, z, radius (world units) */
     bool m_sky = false;
     uint32_t m_skyTpage = 0, m_skyClut = 0; /* GP0 texpage attribute and CLUT word, in the high halves */
     uint32_t m_skyColour = 0, m_fillColour = 0; /* GP0 colours: texel (0, 0); texel (0, 0) x the water fill tint */
