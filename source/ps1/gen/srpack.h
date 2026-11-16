@@ -172,3 +172,11 @@ struct SrSkyInfo {
 };
 static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 
+/* Section ids of each kind in file order (a pack may leave one out, never reorder them). */
+#define SRPK_NSEC_COURSE 13
+static const uint32_t srpkSectionsCourse[13] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T')};
+#define SRPK_NSEC_TEX 4
+static const uint32_t srpkSectionsTex[4] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M')};
+#define SRPK_NSEC_SKY 2
+static const uint32_t srpkSectionsSky[2] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'I', 'X', 'L')};
+

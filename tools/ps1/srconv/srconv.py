@@ -6,6 +6,7 @@ usage: srconv.py all    [--data DIR] [--out DIR]     every course: geometry, tex
        srconv.py check  [--out DIR] [--data DIR]     re-read every pack and compare with the source
        srconv.py vram   [--out DIR] [--map]          VRAM rectangles of every course and variant, overlap check
        srconv.py preview N --pose K [--far 60] --png P  draw course N from its packs at pose K (scratch only)
+       srconv.py vramcrc PACK...                     CRC-32 of the VRAM each pack uploads (mkdisc.sh's packs.txt)
        srconv.py header                              write source/ps1/gen/srpack.h
        srconv.py doc                                 print the format tables for docs/ps1/asset-format.md
 
@@ -207,6 +208,20 @@ def hashes(out):
     return rows
 
 
+def vram_crc(blob):
+    """CRC-32 of what a pack puts in VRAM, rectangle by rectangle in pack order, rows of little-endian halfwords:
+    what the TEST build reads back after the upload (source/ps1/pack.cpp). 0 for a course pack."""
+    import zlib
+    h, s = F.parse(blob)
+    crc = 0
+    if h["kind"] == F.KIND_TEX:
+        for r in F.unpack_many("Rect", s["RECT"]):
+            crc = zlib.crc32(blob[r["offset"]:r["offset"] + 2 * r["w"] * r["h"]], crc)
+    elif h["kind"] == F.KIND_SKY:
+        crc = zlib.crc32(s["PIXL"][:2 * 128 * 256 + 2 * 256], crc)
+    return crc & 0xFFFFFFFF
+
+
 def check_data(data):
     r = subprocess.run([os.path.join(REPO, "tools/ps1/check_data.sh"), data], capture_output=True, text=True)
     if r.returncode:
@@ -216,7 +231,7 @@ def check_data(data):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd")
-    ap.add_argument("n", nargs="?", type=int)
+    ap.add_argument("rest", nargs="*", help="course number, or the packs of vramcrc")
     ap.add_argument("--data", default=os.path.join(REPO, "../SonicR_Data"))
     ap.add_argument("--out", default=os.path.join(REPO, "build/ps1data"))
     ap.add_argument("--map", action="store_true")
@@ -224,6 +239,7 @@ def main():
     ap.add_argument("--far", type=int, default=60, help="preview: far distance in %% of the pose's")
     ap.add_argument("--png", help="preview: output picture (game pixels: scratch directory only)")
     a = ap.parse_args()
+    a.n = int(a.rest[0]) if a.rest and a.cmd in ("course", "preview") else None
     if a.cmd == "header":
         p = os.path.join(REPO, "source/ps1/gen/srpack.h")
         os.makedirs(os.path.dirname(p), exist_ok=True)
@@ -262,6 +278,10 @@ def main():
         preview.png(dst, preview.W, preview.H, fb)
         print(f"{dst}: course {a.n} pose {a.pose} (tick {r['tick']}, frame {r['frame']}, {r['why']}), far {a.far} %, "
               f"{n} triangles")
+        return
+    if a.cmd == "vramcrc":
+        for path in a.rest:
+            print(f"{os.path.basename(path)} {vram_crc(open(path, 'rb').read()):08x}")
         return
     if a.cmd == "vram":
         import check

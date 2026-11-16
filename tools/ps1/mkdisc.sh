@@ -6,6 +6,9 @@
 # The disc: SYSTEM.CNF (boots SONICR.EXE; there is no PSX.EXE), SONICR.EXE, VERSION.TXT (the repository's commit),
 # TEST.BIN (64 KiB of a fixed pseudo-random sequence; its CRC-32 is baked into build/ps1/<kind>/test_crc.h so the
 # EXE proves the disc read) and PAD.BIN (4 MiB, mastered last, so the boot test can seek far and come back).
+# P04-A load test: when the converter's output exists (build/ps1data, `srconv.py all`), Resort Island's TEX1N.PAK,
+# SKY1DC.PAK and CRS1.PAK go on the disc too, and build/ps1/<kind>/packs.txt lists them with the CRC-32 of the VRAM
+# rectangles each uploads (what the TEST build reads back); without them packs.txt is empty.
 # No licence data is written (the image is not region-locked material; emulators and a modified console boot it).
 # Reproducible: fixed dates, no host paths or times inside the image.
 # The EXE on the disc must be the one just built: the script reads the build stamp out of the EXE and compares it
@@ -56,10 +59,23 @@ if ! LC_ALL=C grep -a -q -F "$WANT" "$EXE"; then
     exit 1
 fi
 
+DATE=20261115000000
+PACKDIR=build/ps1data
+PACKS=(TEX1N.PAK SKY1DC.PAK CRS1.PAK)
+PACKXML=""
+: >"$OUT/packs.txt"
+if [ -f "$PACKDIR/TEX1N.PAK" ] && [ -f "$PACKDIR/SKY1DC.PAK" ] && [ -f "$PACKDIR/CRS1.PAK" ]; then
+    python3 -I tools/ps1/srconv/srconv.py vramcrc "${PACKS[@]/#/$PACKDIR/}" >"$OUT/packs.txt" || {
+        echo "mkdisc.sh: a pack in $PACKDIR does not parse; run srconv.py all" >&2; exit 1; }
+    for p in "${PACKS[@]}"; do
+        PACKXML="$PACKXML			<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
+"
+    done
+fi
+
 printf 'BOOT = cdrom:\\SONICR.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n' >"$ISO/SYSTEM.CNF"
 python3 tools/ps1/gen_version.py "$ISO/VERSION.TXT" "$ROOT" >/dev/null
 
-DATE=20261115000000
 cat >"$OUT/disc.xml" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <iso_project image_name="$ROOT/$OUT/game.bin" cue_sheet="$ROOT/$OUT/game.cue">
@@ -70,7 +86,7 @@ cat >"$OUT/disc.xml" <<XML
 			<file name="SONICR.EXE" type="data" source="$ROOT/$EXE" date="$DATE"/>
 			<file name="VERSION.TXT" type="data" source="$ROOT/$ISO/VERSION.TXT" date="$DATE"/>
 			<file name="TEST.BIN" type="data" source="$ROOT/$ISO/TEST.BIN" date="$DATE"/>
-			<file name="PAD.BIN" type="data" source="$ROOT/$ISO/PAD.BIN" date="$DATE"/>
+${PACKXML}			<file name="PAD.BIN" type="data" source="$ROOT/$ISO/PAD.BIN" date="$DATE"/>
 		</directory_tree>
 	</track>
 </iso_project>
@@ -79,4 +95,4 @@ XML
 MK=../mkpsxiso-2.30-Darwin/bin/mkpsxiso
 "$MK" -y "$OUT/disc.xml" >"$OUT/mkpsxiso.log" 2>&1 || {
     echo "mkdisc.sh: mkpsxiso failed:" >&2; cat "$OUT/mkpsxiso.log" >&2; exit 1; }
-echo "mkdisc.sh: $KIND '$WANT', TEST.BIN crc 0x$CRC, $(stat -f %z "$OUT/game.bin") bytes, sha256 $(shasum -a 256 "$OUT/game.bin" | cut -c1-16)"
+echo "mkdisc.sh: $KIND '$WANT', TEST.BIN crc 0x$CRC, packs $(wc -l <"$OUT/packs.txt" | tr -d ' '), $(stat -f %z "$OUT/game.bin") bytes, sha256 $(shasum -a 256 "$OUT/game.bin" | cut -c1-16)"

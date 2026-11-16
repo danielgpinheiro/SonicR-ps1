@@ -7,6 +7,8 @@ VRAM (1024x512 halfwords), fixed for every course and variant:
   slots              64x256 at x = 320 + 64c (c = 0..10), y = 0 / 256
     row 1, c 9-10    sky: one 8-bit page (four 256x64 panels)
     row 1, c 7-8     ground tiles: two 4-bit pages laid out as the game's (tile t at cell t % 64)
+    row 0, c 10      system: the program's font at (960,0) 64x48 and the boot scene's test texture (960,64);
+                     never a course page (main.cpp, demo.cpp place them there)
     the rest         course atlas pages from slot 0: 4-bit = one slot, 8-bit = two slots of one row
   (P04-B adds the shared sets — racers, items, HUD — in the slots the course leaves free.)
 
@@ -30,7 +32,8 @@ SKY_XY = (SLOT_X[9], 256)
 TILE_XY = [(SLOT_X[7], 256), (SLOT_X[8], 256)]
 CLUT_Y0, CLUT_ROWS = 480, 31
 SKY_CLUT = (0, 511)
-ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(11)] + [(SLOT_X[c], 256) for c in range(7)]
+SYSTEM_RECT = (SLOT_X[10], 0, 64, 256)
+ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(10)] + [(SLOT_X[c], 256) for c in range(7)]
 VARIANTS = ("normal", "snow")
 NAMES = {1: "Resort Island", 2: "Radical City", 3: "Regal Ruin", 4: "Reactive Factory", 5: "Radiant Emerald"}
 SKY_LETTER = {1: "I", 2: "C", 3: "R", 4: "F"}

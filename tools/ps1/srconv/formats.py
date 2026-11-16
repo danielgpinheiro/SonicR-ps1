@@ -210,6 +210,13 @@ def header_c():
         L.append("};")
         L.append(f"static_assert(sizeof(struct Sr{rec}) == {size(rec)}, \"Sr{rec}\");")
         L.append("")
+    L.append("/* Section ids of each kind in file order (a pack may leave one out, never reorder them). */")
+    for kind, secs in SECTIONS.items():
+        name = {KIND_COURSE: "Course", KIND_TEX: "Tex", KIND_SKY: "Sky"}[kind]
+        ids = ", ".join("SRPK_ID('%s', '%s', '%s', '%s')" % tuple(s[0]) for s in secs)
+        L.append(f"#define SRPK_NSEC_{name.upper()} {len(secs)}")
+        L.append(f"static const uint32_t srpkSections{name}[{len(secs)}] = {{{ids}}};")
+    L.append("")
     return "\n".join(L)
 
 

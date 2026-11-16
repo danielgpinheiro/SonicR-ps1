@@ -4,12 +4,13 @@
 #   tools/ps1/run.sh [--kind release|test|perf] [--bios PATH] [--frames N] [--no-build]
 #
 # Pass = the run ended by itself, the emulator never took focus, g_srBootDone = 1, every boot test passed
-# (g_srPass = 0x1f, g_srFail = 0), the frame counter advanced, the stack guard is intact and no frame after the
+# (g_srPass = 0x1f, or 0x3f when the disc carries the load test's packs: build/ps1/<kind>/packs.txt; g_srFail = 0),
+# every pack loaded with status 1 and (test build) the CRC of the VRAM it read back equal to the converter's, the frame counter advanced, the stack guard is intact and no frame after the
 # boot took more than two vertical blanks. The run directory is deleted on a pass and kept on a failure.
 # Exit: 0 pass, 1 a check failed, otherwise headless.sh's exit code.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-KIND=release; FRAMES=600; ARGS=()
+KIND=release; FRAMES=900; ARGS=()  # the P04-A load test ends near vsync 700
 while [ $# -gt 0 ]; do
     case "$1" in
     --kind) KIND=${2:?}; shift 2 ;;
@@ -26,14 +27,27 @@ tools/ps1/headless.sh --kind "$KIND" --frames "$FRAMES" --perf --out "$OUT" \
 ST=$?
 grep -aE '^(SONICR|---|headless)' "build/ps1/$KIND/run.txt"
 [ $ST -eq 0 ] || { echo "run.sh: FAIL (headless.sh exit $ST; see build/ps1/$KIND/run.txt and $OUT)"; exit $ST; }
-python3 - "build/ps1/$KIND/run.txt" "$OUT/perf.csv" <<'PY'
+python3 - "build/ps1/$KIND/run.txt" "$OUT/perf.csv" "build/ps1/$KIND/packs.txt" "$KIND" <<'PY'
 import csv, re, sys
 last = [l for l in open(sys.argv[1], errors='replace') if l.startswith('RAM ')][-1]
 w = dict(m.groups() for m in re.finditer(r'(\w+)=(\d+)', last))
 rows = list(csv.DictReader(open(sys.argv[2])))
 bad = []
 if w.get('g_srBootDone') != '1': bad.append('boot not done')
-if w.get('g_srPass') != '31' or w.get('g_srFail') != '0': bad.append('boot tests pass=%s fail=%s' % (w.get('g_srPass'), w.get('g_srFail')))
+try:
+    packs = dict(l.split() for l in open(sys.argv[3]) if l.strip())
+except OSError:
+    packs = {}
+want = '63' if packs else '31'
+loads = dict((m.group(1), m.groups()[1:]) for m in re.finditer(
+    r'^SONICR load: (\S+?);1 (\d+) bytes, status (\d+), .*vram crc ([0-9a-f]{8})', open(sys.argv[1], errors='replace').read(), re.M))
+for name, crc in packs.items():
+    got = loads.get(name)
+    if not got: bad.append('%s: no load line' % name)
+    elif got[1] != '1': bad.append('%s: status %s' % (name, got[1]))
+    elif sys.argv[4] == 'test' and got[2] != crc: bad.append('%s: VRAM crc %s, converter %s' % (name, got[2], crc))
+if packs: print('run.sh: load test: %s' % ', '.join('%s %s' % (n, 'VRAM crc = converter' if sys.argv[4] == 'test' and packs[n] != '00000000' else 'ok') for n in packs if n in loads))
+if w.get('g_srPass') != want or w.get('g_srFail') != '0': bad.append('boot tests pass=%s fail=%s' % (w.get('g_srPass'), w.get('g_srFail')))
 if int(w.get('g_srFrame', 0)) < 30: bad.append('frame counter %s' % w.get('g_srFrame'))
 if not rows: bad.append('no counter rows')
 else:

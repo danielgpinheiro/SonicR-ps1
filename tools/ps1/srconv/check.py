@@ -227,7 +227,8 @@ def vram(out, show):
         lay = json.load(open(os.path.join(out, f"layout_{cid}.json")))
         for vi, rects in enumerate(lay["rects"]):
             rs = [("framebuffer A", 0, 0, 320, 240), ("framebuffer B", 0, 240, 320, 240),
-                  ("sky", T.SKY_XY[0], T.SKY_XY[1], 128, 256), ("sky CLUT", T.SKY_CLUT[0], T.SKY_CLUT[1], 256, 1)]
+                  ("sky", T.SKY_XY[0], T.SKY_XY[1], 128, 256), ("sky CLUT", T.SKY_CLUT[0], T.SKY_CLUT[1], 256, 1),
+                  ("system", *T.SYSTEM_RECT)]
             rs += [("upload", *r) for r in rects]
             bad = []
             for i, a in enumerate(rs):

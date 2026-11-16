@@ -15,7 +15,8 @@
 namespace sr {
 
 /* Boot tests: one bit each in g_srPass / g_srFail, one cell each on screen. */
-enum Test : unsigned { kTestArena, kTestCdCrc, kTestCdSeek, kTestStack, kTestCube, kTestCount };
+/* kTestPack: set only when the disc carries the load test's packs (tools/ps1/mkdisc.sh, build/ps1/<kind>/packs.txt). */
+enum Test : unsigned { kTestArena, kTestCdCrc, kTestCdSeek, kTestStack, kTestCube, kTestPack, kTestCount };
 
 constexpr unsigned kOtBuckets = 1024;
 

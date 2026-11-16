@@ -60,7 +60,7 @@ echo "--- ds_boot $KIND: exit $ST, $FRAMES frames, focus samples $(wc -l <"$OUT/
 [ "$FOCUS_BAD" -gt 0 ] && { echo "ds_boot.sh: THE EMULATOR TOOK FOCUS" >&2; exit 5; }
 [ "$ST" -eq 124 ] && { echo "ds_boot.sh: watchdog" >&2; exit 3; }
 [ -f "$OUT/game/ram.bin" ] || { echo "ds_boot.sh: no RAM export (host exit $ST; see $OUT/run.log)" >&2; exit 2; }
-python3 - "$OUT/game/ram.bin" "$BUILD/sonicr.elf" <<'PY'
+python3 - "$OUT/game/ram.bin" "$BUILD/sonicr.elf" "$BUILD/packs.txt" <<'PY'
 import struct, subprocess, sys
 ram = open(sys.argv[1], 'rb').read()
 sym = {}
@@ -75,7 +75,15 @@ print('ds_boot: frames %d, boot done %d, pass %02x fail %02x, crc %08x, vertical
       % (frame, done, ok, fail, crc, perf[1], perf[2], perf[3], perf[4], perf[5], perf[6], perf[9], perf[10], perf[12]))
 bad = []
 if done != 1: bad.append('boot not done')
-if ok != 0x1f or fail: bad.append('boot tests')
+try:
+    packs = [l.split()[0] for l in open(sys.argv[3]) if l.strip()]
+except OSError:
+    packs = []
+if ok != (0x3f if packs else 0x1f) or fail: bad.append('boot tests')
+for row, name in enumerate(packs):  # g_srLoad[row][0] = status, [1] = bytes, [2] read vbl, [3] check vbl (pack.hh)
+    st, size, rd, ck = (u32('g_srLoad', 7 * row + k) for k in range(4))
+    print('ds_boot: load %s status %d, %d bytes, read %d vbl, check %d vbl' % (name, st, size, rd, ck))
+    if st != 1: bad.append('%s status %d' % (name, st))
 if frame < 30: bad.append('frame counter')
 if perf[1] != 2: bad.append('frame is not 2 vertical blanks')
 if perf[10]: bad.append('stack guard')

@@ -19,6 +19,7 @@
 #include <psyqo/hardware/gpu.hh>
 #include <psyqo/soft-math.hh>
 
+#include "pack.hh"
 #include "platform/arena.hh"
 #include "platform/ot.hh"
 #include "platform/perf.hh"
@@ -34,8 +35,10 @@ namespace {
 using namespace psyqo::trig_literals;
 
 /* The texture: 64x64 texels, 4 bits each (16 halfwords a row), at VRAM (640, 0); its 16 colours at (640, 64). */
-constexpr int kTexX = 640, kTexY = 0, kTexSize = 64;
-constexpr int kClutX = 640, kClutY = 64;
+/* The system slot (row 0, x 960; tools/ps1/srconv/tex.py SYSTEM_RECT): the font is at (960,0) 64x48, this texture
+ * under it, its CLUT beside it. Course packs never use the slot. */
+constexpr int kTexX = 960, kTexY = 64, kTexSize = 64;
+constexpr int kClutX = 976, kClutY = 64;
 constexpr uint32_t kTpage = (kTexX / 64) | ((kTexY / 256) << 4); /* 4-bit colour, blend mode unused */
 constexpr uint32_t kClut = (kClutY << 6) | (kClutX / 16);
 
@@ -48,7 +51,8 @@ constexpr psyqo::Vec3 kCubeVertex[8] = {
 };
 /* A colour per vertex (BGR in the low 24 bits; 0x80 = the texel unchanged): the shading is visibly per vertex. */
 constexpr uint32_t kVertexColor[8] = {0x808080, 0x2020ff, 0x20ff20, 0x20ffff, 0xff2020, 0xff20ff, 0xffff20, 0xffffff};
-constexpr uint32_t kUv[4] = {0x0000, 0x003f, 0x3f00, 0x3f3f}; /* v << 8 | u for the quad's corners A, B, C, D */
+/* v << 8 | u for the quad's corners A, B, C, D; v counts from the top of the texture page (kTexY = 64) */
+constexpr uint32_t kUv[4] = {0x4000, 0x403f, 0x7f00, 0x7f3f};
 
 }  // namespace
 
@@ -98,6 +102,7 @@ void DemoScene::frame() {
     if (g_srTestStop) stop("test: the allocation-failure path");
     if (!vramPoll(gpu())) return; /* a VRAM readback owns this frame */
 #endif
+    packService(gpu()); /* a texture / sky pack the boot loaded: into VRAM before anything is chained */
 #if SR_PERF
     /* The previous frame's chain went to the GPU at the flip: wait it out and count the lines (measurement build
      * only: the release build draws while the next frame is built). GPUSTAT bit 26 = ready for a command. */

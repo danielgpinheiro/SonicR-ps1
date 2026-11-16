@@ -12,6 +12,7 @@ TYPE = ps-exe
 SRCS = \
 main.cpp \
 demo.cpp \
+pack.cpp \
 platform/arena.cpp \
 platform/irq_guard.cpp \
 platform/pad.cpp \

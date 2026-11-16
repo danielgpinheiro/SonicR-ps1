@@ -3,7 +3,9 @@
  *
  * No game code yet. Boot: build stamp, arenas, then TEST.BIN read from the disc twice (the second time after a long
  * seek) and checked against the CRC tools/ps1/mkdisc.sh baked in. The demo scene (demo.cpp) then runs at the game's
- * 30 Hz. Everything the headless runner checks is in RAM words (g_sr*): printf from frame() is lost under psyqo, so
+ * 30 Hz. P04-A adds the load test: Resort Island's texture pack, its day / clear sky and its course pack read
+ * into the course arena, checked (pack.hh), the first two uploaded to VRAM by the frame loop; load times in vertical
+ * blanks and (TEST build) a CRC of the VRAM read back, in g_srLoad. Everything the headless runner checks is in RAM words (g_sr*): printf from frame() is lost under psyqo, so
  * only the boot coroutine writes to the TTY.
  */
 #include <stdint.h>
@@ -22,6 +24,8 @@
 #include <psyqo/xprintf.h>
 
 #include "demo.hh"
+#include "gen/srpack.h"
+#include "pack.hh"
 #include "platform/arena.hh"
 #include "platform/irq_guard.hh"
 #include "platform/pad.hh"
@@ -52,15 +56,6 @@ volatile uint32_t g_srPerfBuild = 1; /* `make dist` refuses an EXE with this sym
 namespace {
 
 constexpr uint32_t kTestBytes = 65536;
-
-uint32_t crc32(const uint8_t *data, uint32_t size) {
-    uint32_t crc = 0xffffffffu;
-    for (uint32_t i = 0; i < size; i++) {
-        crc ^= data[i];
-        for (int bit = 0; bit < 8; bit++) crc = (crc >> 1) ^ (0xedb88320u & (0u - (crc & 1u)));
-    }
-    return ~crc;
-}
 
 class SrApp final : public psyqo::Application {
     void prepare() override;
@@ -93,7 +88,7 @@ void SrApp::prepare() {
 }
 
 void SrApp::createScene() {
-    m_font.uploadSystemFont(gpu());
+    m_font.uploadSystemFont(gpu(), {{.x = 960, .y = 0}}); /* the system slot: course packs never use it */
     m_pad.initialize();
     g_scene.m_font = &m_font;
     g_scene.m_pad = &m_pad;
@@ -135,7 +130,7 @@ psyqo::Coroutine<> SrApp::boot() {
         printf("SONICR CD: TEST.BIN missing (tries %d)\n", tries);
     } else {
         ok1 = m_cdrom.readSectorsBlocking(entry.LBA, kTestBytes / 2048, buffer, gpu());
-        const uint32_t crc = ok1 ? crc32(buffer, kTestBytes) : 0;
+        const uint32_t crc = ok1 ? sr::crc32(buffer, kTestBytes) : 0;
         g_srCrc = crc;
         ok1 = ok1 && crc == SR_TEST_CRC && SR_TEST_CRC != 0u;
         printf("SONICR CD: TEST.BIN %u bytes at LBA %u, crc %08x %s (expected %08x)\n", (unsigned)entry.size,
@@ -147,7 +142,7 @@ psyqo::Coroutine<> SrApp::boot() {
             const bool padOk = m_cdrom.readSectorsBlocking(far, 1, sector, gpu());
             __builtin_memset(buffer, 0, kTestBytes);
             ok2 = padOk && m_cdrom.readSectorsBlocking(entry.LBA, kTestBytes / 2048, buffer, gpu()) &&
-                  crc32(buffer, kTestBytes) == SR_TEST_CRC;
+                  sr::crc32(buffer, kTestBytes) == SR_TEST_CRC;
             printf("SONICR CD: seek to LBA %u and back: %s\n", (unsigned)far, ok2 ? "OK" : "BAD");
         } else {
             printf("SONICR CD: PAD.BIN missing\n");
@@ -156,6 +151,52 @@ psyqo::Coroutine<> SrApp::boot() {
     sr::g_arena[sr::kArCourse].reset();
     test(sr::kTestCdCrc, ok1);
     test(sr::kTestCdSeek, ok2);
+
+    /* P04-A load test. The disc carries the packs only when the converter's output exists (tools/ps1/mkdisc.sh);
+     * without them kTestPack stays unset (neither pass nor fail) and run.sh expects that. */
+    {
+        struct Item {
+            const char *name;
+            uint16_t kind;
+        };
+        static const Item items[sr::kLoadRows] = {
+            {"TEX1N.PAK;1", SRPK_KIND_TEX}, {"SKY1DC.PAK;1", SRPK_KIND_SKY}, {"CRS1.PAK;1", SRPK_KIND_COURSE}};
+        sr::Arena &arena = sr::g_arena[sr::kArCourse];
+        unsigned present = 0, good = 0;
+        for (unsigned row = 0; row < sr::kLoadRows; row++) {
+            volatile uint32_t *w = g_srLoad[row];
+            arena.reset();
+            psyqo::ISO9660Parser::DirEntry e;
+            if (!(co_await m_iso.getDirentry(items[row].name, &e)) || e.type != psyqo::ISO9660Parser::DirEntry::FILE)
+                continue;
+            present++;
+            w[sr::kLdBytes] = e.size;
+            const uint32_t sectors = (e.size + 2047) / 2048;
+            uint8_t *buf = arena.alloc(sectors * 2048, 4);
+            sr::PackStatus st = sr::kPkRoom;
+            if (buf) {
+                const uint32_t t0 = gpu().getLiveFrameCount();
+                const bool read = m_cdrom.readSectorsBlocking(e.LBA, sectors, buf, gpu());
+                const uint32_t t1 = gpu().getLiveFrameCount();
+                w[sr::kLdReadVbl] = t1 - t0;
+                st = read ? sr::packCheck(buf, e.size, items[row].kind) : sr::kPkRead;
+                w[sr::kLdCheckVbl] = gpu().getLiveFrameCount() - t1;
+            }
+            w[sr::kLdArenaMost] = g_srArena[sr::kArCourse][sr::kAsMost];
+            if (st == sr::kPkOk && items[row].kind != SRPK_KIND_COURSE) {
+                co_await sr::packUpload(buf, row); /* the frame loop uploads (pack.hh: never a timer here) */
+            }
+            w[sr::kLdStatus] = st;
+            good += st == sr::kPkOk;
+            printf("SONICR load: %s %u bytes, status %u, read %u vbl, check %u vbl, upload %u vbl, vram crc %08x, "
+                   "arena most %u\n",
+                   items[row].name, (unsigned)e.size, (unsigned)st, (unsigned)w[sr::kLdReadVbl],
+                   (unsigned)w[sr::kLdCheckVbl], (unsigned)w[sr::kLdUploadVbl], (unsigned)w[sr::kLdVramCrc],
+                   (unsigned)w[sr::kLdArenaMost]);
+        }
+        arena.reset();
+        if (present) test(sr::kTestPack, good == present && present == sr::kLoadRows);
+    }
 
     sr::perfMemory();
     test(sr::kTestStack, g_srPerf[sr::kPfStackGuard] == 0 && g_srPerf[sr::kPfStackFree] > 1024);
