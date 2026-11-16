@@ -129,9 +129,10 @@ tools/ps1/perf.sh                          # measurement build: counters per fra
 tools/ps1/ds_boot.sh                       # retail BIOS in the windowless DuckStation host
 tools/ps1/world_poses.sh [--shots]         # P05 world bench: the 20 poses of course 1, counters per pose (pictures: scratch only)
 python3 -I tools/ps1/campath.py            # the oracle's camera over lap 1 -> build/ps1data/CAM1.BIN (goes on the disc)
-tools/ps1/world_sweep.sh --emu ds [--far 50] [--flat 40] [--lod 40]   # P05 lap sweep, timing of record (DuckStation host): CPU / GPU per frame, median / 95th / worst
+tools/ps1/world_sweep.sh --emu ds [--far 50] [--flat 40] [--lod 40] [--imp 40]   # P05 lap sweep, timing of record (DuckStation host): CPU / GPU per frame, median / 95th / worst
 tools/ps1/world_ab.sh                      # P05b: assembly face loops vs the C reference (WORLD_ASM=0): counters and pictures identical
 python3 -I tools/ps1/occl/occl.py --course 1 [--pvs 512]   # P05c host estimate: hidden faces, PVS share, far decoration faces (build/occl: delete after)
+python3 -I tools/ps1/srconv/impostor.py report 1 3   # P05d: far whole decorations an impostor page covers (host); `pairs 1 --png $SCRATCH` = mesh vs impostor pictures
 python3 -I tools/ps1/srconv/lod.py 1        # P05c: faces a vertex-clustering LOD keeps per grid size (the decorations are already coarse)
 tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb   # a GDB batch script, no window
 ```

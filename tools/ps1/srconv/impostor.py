@@ -5,21 +5,24 @@
 
 A candidate is a whole static decoration: not a piece of a large one (DCLU), not rotating (flags bit 0). Its views are
 drawn on the host from the CONVERTED packs with preview.py's rasteriser (the console's texel, CLUT, key and colour
-rules): four yaw views, the camera at +z, +x, -z, -x of the decoration (the runtime picks one by the larger of
-|dx|, |dz| from the decoration to the eye), at the decoration's median elevation seen from the lap's camera path.
+rules): NV (8) yaw views, the eye at k 45 degrees from +z toward +x around the decoration (the runtime picks the
+nearest direction from the decoration to the eye: `sector`, world.cpp's integer rule), at the decoration's median
+elevation seen from the lap's camera path.
 
-Sizes. A view is drawn with the decoration's cull centre in the middle of a square of S pixels, S = its sphere's
-diameter on screen at the switch depth, capped at CAP (32): the picture is drawn at the depth D = 2 r 256 / S, and
-the runtime scales it by D / cz. The switch depth of a decoration is max(Y % of the far distance, the depth where
-the sphere is at most SWITCH_PX (48) pixels across), so a large decoration switches later and is magnified at most
-48 / 32 times. Each view is cropped to its opaque texels.
+Sizes. A view is drawn with the decoration's cull centre in the middle of a square of S pixels spanning twice its
+farthest vertex ("reach"; the pack's radius is about 1.4 times larger on most), S = that span on screen at the switch
+depth, capped at CAP (32): the picture is drawn at the depth D = 2 reach 256 / S and the runtime scales it by D / cz.
+The switch depth of a decoration is max(Y % of the far distance, the depth where its largest side ("extent") is
+SWITCH_PX (48) pixels), so a large decoration switches later and is magnified at most 48 / 32 times. Each view is
+cropped to its opaque texels.
 
 Views are merged when they look alike (mean texel difference under MERGE over the union of opaque texels, a texel
-opaque in one view and not the other counting 31): one view when all four match the first, two when the opposite
-ones match, else four.
+opaque in one view and not the other counting 31): one view when all match the first, NV / 2 when the opposite ones
+match, else NV (with 4 views a view could be 45 degrees off and looked too narrow or wide against the mesh).
 
 The report ranks the candidates by the lap's payoff (faces skipped a frame, summed over the camera path) per texel
-and fills one 4-bit slot (256 x 256 texels; plan D22): what the set covers of the far whole-decoration faces.
+and fills one 4-bit slot (256 x 256 texels; plan D22): what the set covers of the far whole-decoration faces. `build`
+(srconv all, courses with build/ps1data/CAMn.BIN) makes that set and its pack sections and uploads.
 """
 import math
 import os

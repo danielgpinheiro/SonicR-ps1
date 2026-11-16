@@ -62,6 +62,7 @@ the eye (`kNearSz` = 128). Translations `R (origin − camera)` are computed on 
 | Lean loops (`easyStrip`, `easyDeco`, lean grid block) | an object wholly inside every limit (past the split depth, short of the fade band, small on screen): no per-face tests but the back face | `easyObject` (from `cullBits`), `easyGridZ` |
 | Hot loops (`sr_stripFaces`, `sr_decoFaces`, `sr_gridTiles`, `sr_gridLean` in `hot.S`; the C loops with `WORLD_ASM=0`) | every other face: the tests above, then a 2Ch / 3Ch / 34h packet with the fade inline | assembly (P05b WP1): context offsets in `hot_abi.h` (static_assert in `world.cpp`), load-delay and branch slots filled, the screen tests as sign-bit ANDs and one OR of offsets; faces nearer than the perspective limit get the back-face and screen tests and the clip path's edge rule (`EDGE`) there too (P05c); only faces at the near plane, faces too large for the GPU and real splits go to the C `sr_faceOut` |
 | General face (`faceOut` → `face`) | what the hot loops hand over: near the eye, wider than the GPU's limit, the band variant | out of line |
+| Impostor (`drawImpostor`, P05d) | a whole static decoration with a picture in the pack (`IMPO`), past max(its size limit, `g_srImpPct` % of far), 5 % hysteresis; off by default (`kImpPct` 100) | one 2Ch quad at the cull centre, view of the eye's yaw sector (8), faded at the centre's depth |
 | Clip path (`slowFace` → `cell`) | faces crossing the near plane or strongly foreshortened: corners through `RTPS` for camera-space positions, split at midpoints, clipped against the near plane (Sutherland–Hodgman) and projected on the CPU | counted (`near`, `split`, `big`, `cells`) |
 
 Vertices: three at a time through `RTPT` into `s_xy` / `s_z`, on the scratchpad for up to 100 vertices
@@ -132,6 +133,7 @@ their mean depth. Variant 1 (cull at the fog end only) and 3 (+ one semi-transpa
 | `g_srWorldFade` | fade variant 1–3 |
 | `g_srFlatPct` | reserve step 1: faces wholly past this % of the far distance drawn flat-textured (0 = off) |
 | `g_srLodPct` | far grid blocks from the LOD page past this % of the far distance (0 = `kLodPct` 40, 100 = off) |
+| `g_srImpPct` | impostors past this % of the far distance (0 = `kImpPct`, 100 = off, the default until G2) |
 | `g_srWaterStill` (TEST) | 1 = the water ripple restarts every frame (pictures comparable between builds; `world_poses.sh` sets it) |
 | `g_srExp` (PERF) | experiments: 1 no face loops; 3 / 4 / 5 strip faces stopped after the far / back-face / screen test; 6 no decoration faces; 7 no track faces |
 | `g_srWorldTint` (TEST) | 2 = every face through the clip path |

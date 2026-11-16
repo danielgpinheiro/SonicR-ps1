@@ -248,6 +248,84 @@ No measured combination reaches 320 at the 95th percentile at 60 %; at 50 % with
 
 Checks at the end: `world_ab.sh` identical, dropped objects 0, buffer peak 13,315 words.
 
+## P05d — impostors for far decorations at 60 % (third G2 answer, 2026-11-16)
+
+The user picked "Build impostors, 60 %". Plan: a host payoff and budget study (WP0), the converter (WP1), the runtime
+quad behind a switch (WP2), the clip path in assembly (WP3), then this report. New decisions, in the plan of record:
+D22 (one 4-bit VRAM slot per course for impostors) and D23 (their tables come from the RAM reserve).
+
+### What was built
+
+| Piece | What | Where |
+|---|---|---|
+| Payoff study | the lap's camera path (`CAMn.BIN`) against every whole static decoration (not a piece, not rotating): faces in view past their switch, a frame | `tools/ps1/srconv/impostor.py report [COURSE] [--y 40] [--px 48] [--nv 8]` |
+| Pictures | 8 yaw views per decoration, drawn on the host from the converted packs with `preview.py`'s rasteriser (the console's texel, CLUT, key and colour rules), at the decoration's median elevation seen from the lap; a square of 2 × its farthest vertex, at most 32 texels, cropped to the opaque texels; views merged when alike (all, or opposite pairs) | `impostor.py` `views` |
+| Switch | max(Y % of the far distance, the depth where the decoration's largest side is 48 pixels): large decorations switch later, magnified at most 1.5 times | `Impostor.zx`; runtime `g_srImpPct` |
+| Selection | ranked by faces saved on the lap per texel, packed into one 4-bit page (shelf packing), one 16-colour CLUT each from the free CLUT16 spots | `impostor.py` `build`, run by `srconv all` when `build/ps1data/CAMn.BIN` exists |
+| Pack | format 7: `IMPI`, `IMPO`, `IMPV`, `IMPX` in the course pack; the page and CLUTs in each texture variant | `asset-format.md` |
+| Runtime | before a decoration's transform: past its switch (5 % hysteresis), one 2Ch quad at its cull centre, the view of the eye's yaw sector (8, integer rule), a texel D / cz pixels, faded as the faces are, at the centre's depth | `World::drawImpostor` (`world.cpp`) |
+| Check | mesh against impostor at the first lap frame past the switch (host pictures, scratch only) | `impostor.py pairs 1 --png DIR` |
+
+### Measurements
+
+Payoff (WP0, host, lap 1 camera paths; faces of whole decorations past their switch, a frame):
+
+| Course | Whole static decorations | Far whole-decoration faces past 40 % | With 4 views (one slot) | With 8 views (one slot) |
+|---|---|---|---|---|
+| 1 Resort Island | 134 | 140 | 63 (70 decorations) | 50 (47) |
+| 3 Regal Ruin | 244 | 244 | 94 (54) | 60 (25) |
+
+Three things cap the payoff. The large whole decorations switch late, because a picture past 1.5× magnification shows. One
+slot holds about 60,000 texels. And with 4 views, a view seen up to 45° off its angle looked visibly narrower or wider than
+the mesh in the host pairs, so 8 views were taken: worse coverage, better look. Ranking without the camera path
+(faces per texel, or track samples) kept 17–70 % of the camera-ranked payoff, so the converter uses the oracle's path,
+and a course without `build/ps1data/CAMn.BIN` gets no impostors (only course 1 has one now).
+
+Course 1 as built: **49 impostors** (48 with 8 views, 1 with 4), 60,797 texels, all 256 rows of the page at (832, 0);
+course pack +3,144 B of sections (497,664 → 499,712 B on disc); texture packs +32 KiB (397,312 B, inside the 512 KiB
+load arena); CLUT16 300 used / 164 free.
+
+DuckStation lap (course 1, 60 % far, CPU lines median / 95th / worst; GPU tail):
+
+| Run | Lap | GPU | Faces a frame | Impostors a frame |
+|---|---|---|---|---|
+| off (now the default) | 308 / 414 / 562 | 174 / 213 / 223 | 603 | 0 |
+| impostors past 40 % | **300 / 404 / 558** | 170 / 208 / 220 | 576 | 2.6 |
+| impostors past 55 % | 302 / 405 / 558 | 171 / 209 / 219 | 581 | 2.1 |
+
+The gain is **about 8–10 lines**, under the P05c estimate (18–28). That estimate counted every whole-decoration face past
+40 %; on the lap only 2.6 decorations a frame are both past their own size limit and in the slot.
+
+Look (20 poses, test build, impostors at 40 % against off): the drawn pictures change in a few dozen pixels at most (0 /
+54 / 47 pixels at poses 8 / 16 / 17): most far whole decorations sit behind nearer ground. Where one shows (a signpost
+at poses 16–17), the outline matches and the arrow loses some contrast (16 colours shared by its 8 views). The poses
+and a zoom were shown to the user; no picture is kept.
+
+### The clip path in assembly (WP3): not done
+
+The PERF lap puts the clip path at about 30 calls a frame and 2,900 cycles a call (about 41 lines). The cost is spread
+over five stages: corners 620 cycles a call, outcodes 260, edge tests 640, near clip + projection + packet 740, entry
+and recursion the rest. An assembly version of the recursive subdivider is several hundred lines for an estimated 10–15
+lines at the 95th percentile. It is left as the one exact option below.
+
+### Where it stands
+
+| Option | Lap (median / 95th) | Look |
+|---|---|---|
+| far 60 % (now, impostors off) | 308 / 414 | — |
+| + impostors past 40 % | 300 / 404 | far small decorations as pictures (8 views) |
+| + flat past 70 % (measured in P05c, without impostors: −8 / −12) | about 292 / 392 (sum, not measured together) | the far fade band loses its shading |
+| clip path in assembly (estimate) | about −10 to −15 at the 95th | none |
+| far 50 % (P05c) | 268 / 366 | the far rock fades sooner |
+| far 50 % + flat past 50 % (P05c) | 260 / 353 | both |
+| 20 fps when a frame is over budget | – | changes the 30 fps lock (D2): the user's call |
+
+No combination at 60 % reaches 320 at the 95th percentile. Impostors are kept in the packs and the runtime, off by
+default (`kImpPct` 100), until the user decides at G2.
+
+Checks: `srconv check` PASS, `srconv vram` no overlap, `make test` PASS, `world_ab.sh` IDENTICAL (impostors off),
+dropped objects 0, primitive-buffer peak 12,719 words with impostors (13,315 without).
+
 ## Open notes (for P06–P09)
 
 - TMAP fixes the game applies at init (`s_islandMapFix`) are not applied by the bench; the game code applies them in P06.
