@@ -123,6 +123,40 @@ else
   ORACLE_CFLAGS =
 endif
 
+# Host twin (PS1 port, P06): `make PS1SIM=1` builds the game's logic as the
+# PlayStation build compiles it (SONICR_PS1) on the oracle's null platform,
+# clock and trace, without the desktop renderer, the SDL sound backends and the
+# network. A file is either shared by the twin and the console or not in the
+# twin: TWIN_DROP is the list (docs/ps1/memory-model.md). twin/*.c holds the
+# stand-ins for what the console replaces (drawing).
+PS1SIM ?= 0
+ifeq ($(PS1SIM),1)
+  TARGET_NAME = sonicr_twin
+  BUILDDIR = ../../build/twin
+  SANITIZE =
+  # Kept on purpose: render_scene.c (camera and terrain sampling, no drawing),
+  # weather.c (the particle simulation draws Random(); its Draw* functions
+  # reach the R_* stand-ins), sound/*_sdl.c on the oracle's silent mixer (the
+  # logical CD track and its timer drive screen logic; P10 replaces them).
+  TWIN_DROP ?= qrcodegen r_gl_backend r_soft_backend render_gl hud_full render_char_sprites \
+               render_character_credits render_character_d3d render_character_podium \
+               render_grid_d3d render_helpers render_hidden_obj render_track_d3d render_track_sdl
+  CSRC := $(filter-out $(addprefix $(SRCDIR)/,$(addsuffix .c,$(TWIN_DROP))), \
+            $(wildcard $(SRCDIR)/*.c $(SRCDIR)/sound/*.c $(SRCDIR)/input/*.c))
+  # twin/null_<file>.c stands in for a dropped <file>.c; null_net.c and null_oracle.c always (no network, no census)
+  TWIN_NULLS = $(wildcard $(addprefix twin/null_,$(addsuffix .c,$(notdir $(TWIN_DROP)))) \
+               twin/null_net.c twin/null_oracle.c)
+  ORACLE_SRC = $(filter-out oracle/png_out.c oracle/census.c,$(wildcard oracle/*.c)) $(TWIN_NULLS) \
+               $(filter-out twin/null_%,$(wildcard twin/*.c))
+  ORACLE_OBJS = $(patsubst %.c, $(BUILDDIR)/%.o, $(ORACLE_SRC))
+  ORACLE_CFLAGS = -DSONICR_ORACLE -DSONICR_PS1 -DSONICR_TWIN -Ioracle -Itwin -ffp-contract=off
+  SDL_CFLAGS = -Ioracle/shim
+  MATCHMAKER_CFLAGS =
+  MATCHMAKER_LIBS =
+  GL_LIBS =
+  SDL_LIBS =
+endif
+
 # Software wireframe backend: r_soft_backend.c replaces r_gl_backend.c and
 # render_gl.c (they gate themselves out under the define). No header deps in
 # this Makefile — run `make clean` when toggling.
@@ -179,6 +213,10 @@ $(BUILDDIR)/%.o: $(SRCDIR)/%.c
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 $(BUILDDIR)/oracle/%.o: oracle/%.c
+	@mkdir -p $(dir $@)
+	$(CC) $(CFLAGS) -c -o $@ $<
+
+$(BUILDDIR)/twin/%.o: twin/%.c
 	@mkdir -p $(dir $@)
 	$(CC) $(CFLAGS) -c -o $@ $<
 

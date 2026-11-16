@@ -1,0 +1,3 @@
+# Twin vs oracle trace tolerances (tools/ps1/twin_suite.sh, trace.py diff --tol-file).
+# One line per field: FIELD (glob allowed, e.g. p*_posX) MAX_ABS_DIFF  # reason, float site (docs/ps1/float-sites.md)
+# Plan D25: no tolerance on a race-result field (positions, lap times, finish order). Empty = exact everywhere.

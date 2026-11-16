@@ -3,7 +3,7 @@
 
   trace.py info  F                 header: fields, row size, rows, races
   trace.py print F [-f a,b,c] [--from T] [--to T] [--every N]
-  trace.py diff  A B [--tol field=N ...] [--ignore a,b] [--max N]
+  trace.py diff  A B [--tol field=N ...] [--tol-file F] [--ignore a,b] [--max N]
                                    first differing tick and field; exit 0 equal, 1 different
   trace.py summary F               per race: ticks, laps and progress of each racer
   trace.py path F [--racer N] [--every N] [--race N]
@@ -88,12 +88,25 @@ def cmd_diff(args):
     while "--tol" in args:
         k, v = opt(args, "--tol").split("=")
         tol[k] = int(v)
+    pats = []
+    tf = opt(args, "--tol-file")
+    if tf:
+        # "FIELD N  # reason": the twin's documented tolerances (docs/ps1/float-sites.md); FIELD may be a glob
+        for line in open(tf):
+            line = line.split("#", 1)[0].split()
+            if line:
+                pats.append((line[0], int(line[1])))
     ignore = set((opt(args, "--ignore") or "").split(",")) - {""}
     limit = int(opt(args, "--max", 10))
     a, b = Trace(args[0]), Trace(args[1])
     if a.names != b.names:
         print("different field lists")
         return 1
+    import fnmatch
+    for name in a.names:
+        for p, n in pats:
+            if fnmatch.fnmatchcase(name, p):
+                tol[name] = max(tol.get(name, 0), n)
     found = 0
     for i in range(min(a.rows, b.rows)):
         ra, rb = a.row(i), b.row(i)

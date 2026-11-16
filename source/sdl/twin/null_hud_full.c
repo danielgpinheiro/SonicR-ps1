@@ -1,0 +1,33 @@
+/* Host twin (P06): stand-ins for hud_full.c when the twin leaves it out (Makefile TWIN_DROP). Generated from its
+ * definitions; drawing does nothing. */
+#include <stdbool.h>
+#include <stdint.h>
+#include <stddef.h>
+
+#include "sonicr_types.h"
+#include "sonicr_globals.h"
+#include "sonicr_functions.h"
+#include "r_types.h"
+#include "r_state.h"
+#include "r_draw.h"
+
+void DrawCheckpointComparison(int xPos, int yPos, int checkpointType) { (void)xPos; (void)yPos; (void)checkpointType; }
+void DrawCollectEffectsD3D(CollectEffect *buf) { (void)buf; }
+void DrawFootShadows(void) {  }
+void DrawGroundParticlesD3D(int vpIdx) { (void)vpIdx; }
+void DrawItemBoxD3D(void) {  }
+void DrawLapCheckpoint(int xPos, int yPos, int playerIndex, int lapIndex, int checkpointType) { (void)xPos; (void)yPos; (void)playerIndex; (void)lapIndex; (void)checkpointType; }
+void DrawLapTime(int xPos, int yPos, int lapTimeValue) { (void)xPos; (void)yPos; (void)lapTimeValue; }
+void DrawMinimapWidget(char *vpPlayer) { (void)vpPlayer; }
+void DrawMovingPickupShadow(int worldX, int worldY, int worldZ, int scale) { (void)worldX; (void)worldY; (void)worldZ; (void)scale; }
+void DrawPickupShadows(void) {  }
+void DrawPlayerCheckpoint(int xPos, int yPos, int playerIndex, int checkpointType) { (void)xPos; (void)yPos; (void)playerIndex; (void)checkpointType; }
+void DrawReverseIndicator(Player *pl) { (void)pl; }
+void DrawTimer(int xPos, int yPos, int depth, int timeInFrames, int displayMode) { (void)xPos; (void)yPos; (void)depth; (void)timeInFrames; (void)displayMode; }
+void DrawTimerAndStatus(int vpIndex) { (void)vpIndex; }
+void SrFrameLogic(void);
+/* The frame: the state RenderHUD changes (src/frame_logic.c), no drawing. */
+void RenderHUD(void) { SrFrameLogic(); }
+int g_footShadowCtrl[80 * 4];
+int g_footShadowVerts[80 * 64];
+int g_pickupShadowVerts[10 * 12];
