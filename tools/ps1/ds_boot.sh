@@ -42,7 +42,7 @@ echo "before $(frontmost)" >"$OUT/focus.log"
 /usr/bin/timeout $((FRAMES / 20 > 120 ? FRAMES / 20 : 120)) "$HOST" -frames "$FRAMES" -dumpdir "$OUT" -dumpinterval $((FRAMES - 2)) -renderer Software \
     -console -log Info -setting Main/EmulationSpeed=0 -setting GPU/UseThread=false \
     -setting "BIOS/SearchDirectory=$BIOSDIR" -setting BIOS/PathNTSCU=SCPH101.BIN -setting "BIOS/PatchFastBoot=$FAST" \
-    -setting BIOS/TTYLogging=true "$ROOT/$BUILD/game.cue" >"$OUT/run.log" 2>&1 &
+    -setting BIOS/TTYLogging=true ${DS_SETTINGS:-} "$ROOT/$BUILD/game.cue" >"$OUT/run.log" 2>&1 &
 PID=$!
 trap 'kill "$PID" 2>/dev/null' INT TERM
 ticks=0

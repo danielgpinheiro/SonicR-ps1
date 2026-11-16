@@ -40,6 +40,7 @@
 #include "../pack.hh"
 
 #include <psyqo/fixed-point.hh>
+#include <psyqo/gte-kernels.hh>
 #include <psyqo/gte-registers.hh>
 
 #include "srbuild.h"
@@ -145,6 +146,15 @@ inline uint32_t uv(const SrTexRef &t, unsigned k) {
 inline int32_t cross(uint32_t a, uint32_t b, uint32_t c) {
     return (sy(a) - sy(b)) * (sx(c) - sx(b)) - (sx(a) - sx(b)) * (sy(c) - sy(b));
 }
+/* The same on the GTE (NCLIP: the same six products, 8 cycles, no multiply stalls). Only where nothing else holds
+ * the SXY FIFO (the hot and lean loops, after the transform; never inside the clip path, which runs RTPS). */
+inline int32_t crossGte(uint32_t a, uint32_t b, uint32_t c) {
+    psyqo::GTE::write<psyqo::GTE::Register::SXY0, psyqo::GTE::Unsafe>(a);
+    psyqo::GTE::write<psyqo::GTE::Register::SXY1, psyqo::GTE::Unsafe>(b);
+    psyqo::GTE::write<psyqo::GTE::Register::SXY2, psyqo::GTE::Safe>(c);
+    psyqo::GTE::Kernels::nclip();
+    return (int32_t)psyqo::GTE::readRaw<psyqo::GTE::Register::MAC0, psyqo::GTE::Safe>();
+}
 
 /* RTPT over n vertices (8-byte SrVertex: VXY = word 0, VZ = low half of word 1) -> s_xy, s_z. Reads up to two
  * vertices past the end (inside the pack or the arena; never stored past index kMaxVerts + 2 of its array). */
@@ -195,7 +205,9 @@ struct Ctx {
     /* distance fade (D8; the game's fog: opaque to 0.7 of the far distance, gone past 0.9), quarter units */
     unsigned fade;           /* 1 cull at the fog end, 2 + colour fade, 3 + semi-transparent band */
     int32_t fog0, fog1;      /* 0.7 and 0.9 of the far distance */
-    int32_t fogK;            /* 256 * 4096 / (fog1 - fog0) */
+    int32_t fogK;            /* 256 * 4096 / (fog1 - fog0): (z - fog0) * fogK >> 8 is IR0, 0..4096 */
+    int32_t fadeZ;           /* fog0 when colours fade (variants 2, 3), else past any depth: the hot loops' test */
+    int32_t outZ;            /* fog0 for the band variant (its faded faces take the general path), else past any depth */
     int32_t bandZ;           /* the band's depth: faces deeper than this have it drawn over them */
     uint32_t hr, hg, hb;     /* the horizon tone, 0..255 per channel */
     int bandTop, bandBottom; /* screen rows covered by faces deeper than bandZ */
@@ -208,11 +220,15 @@ struct Ctx {
  * it cannot become the horizon's colour (the PC fades alpha, which a PS1 textured polygon cannot do cheaply). */
 inline uint32_t fogColour(const Ctx &x, uint32_t c, int32_t z) {
     if (z <= x.fog0) return c;
-    int32_t t = ((z - x.fog0) * x.fogK) >> 12;
-    if (t > 256) t = 256;
-    const int32_t r = c & 0xff, g = (c >> 8) & 0xff, b = (c >> 16) & 0xff;
-    return (uint32_t)(r + ((((int32_t)x.hr - r) * t) >> 8)) | ((uint32_t)(g + ((((int32_t)x.hg - g) * t) >> 8)) << 8) |
-           ((uint32_t)(b + ((((int32_t)x.hb - b) * t) >> 8)) << 16);
+    int32_t t = ((z - x.fog0) * x.fogK) >> 8; /* 0..4096 */
+    if (t > 4096) t = 4096;
+    /* the GTE's depth cue (DPCS, 8 cycles): RGB + (FC - RGB) x IR0 / 4096, FC = the horizon tone x 16 (draw()) */
+    psyqo::GTE::write<Register::RGB, Unsafe>(c);
+    psyqo::GTE::write<Register::IR0, psyqo::GTE::Safe>((uint32_t)t);
+    psyqo::GTE::Kernels::dpcs();
+    uint32_t out;
+    psyqo::GTE::read<Register::RGB2>(&out);
+    return out & 0xffffff;
 }
 
 /* The game's object test (render_track_sdl.c: past the far distance, behind the eye, projected sphere off the
@@ -675,9 +691,6 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
     const int32_t zmax2 = z2 > z3 ? z2 : z3, zmin2 = z2 < z3 ? z2 : z3;
     if (zmax2 > zmax) zmax = zmax2;
     if (zmin2 < zmin) zmin = zmin2;
-#if SR_PERF
-    if (g_srExp == 2) return;
-#endif
     /* the game's rules: a vertex past the far distance, or every vertex past the fog end (fully transparent) */
     if (zmax > x.far4 || zmin > x.fog1) {
         x.far++;
@@ -703,9 +716,6 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
             return;
         }
     }
-#if SR_PERF
-    if (g_srExp == 3) return;
-#endif
     Bbox bb;
     {
         const int ax = sx(a), bx = sx(b), cx = sx(c), dx = sx(d), ay = sy(a), by = sy(b), cy = sy(c), dy = sy(d);
@@ -727,9 +737,6 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
         slowFace(x, quad, s0 | (s1 << 16), s2 | (s3 << 16), flat, flags, t);
         return;
     }
-#if SR_PERF
-    if (g_srExp == 4) return;
-#endif
     uint32_t *q = x.prims + x.used;
     const uint32_t clut = (uint32_t)t.clut << 16, tpage = (uint32_t)t.tpage << 16;
     const SrVertex *vt = x.verts;
@@ -788,24 +795,257 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
 
 /* The general face loops, out of line: with draw()'s state live around it the inlined face() spilled most of its
  * values to the stack (WP9: about 3 x the instructions). */
+inline void linkAt(psyqo::Fragments::ChainEntry *ot, uint32_t *q, uint32_t words, int32_t z) {
+    q[0] = (words << 24) | (ot[z].head & 0xffffff);
+    ot[z].head = (uint32_t)q & 0xffffff;
+}
+
+/* The general face, out of line (slots packed two per word): the hot loops below hand it what they do not handle
+ * (a vertex near the eye or nearer than the perspective limit, a face too large for the GPU, the band variant). */
+__attribute__((noinline)) void faceOut(Ctx &x, bool quad, uint32_t s01, uint32_t s23, uint32_t flat, uint8_t flags,
+                                       const SrTexRef &t) {
+    face(x, quad, s01 & 0xffff, s01 >> 16, s23 & 0xffff, s23 >> 16, flat, flags, t);
+}
+
+/* The fade on the GTE (DPCS), from the loop's own registers; FC is set once per frame (draw()). */
+inline uint32_t fadeGte(uint32_t c, int32_t z, int32_t fog0, int32_t fogK) {
+    if (z <= fog0) return c;
+    int32_t t = ((z - fog0) * fogK) >> 8;
+    if (t > 4096) t = 4096;
+    psyqo::GTE::write<Register::RGB, Unsafe>(c);
+    psyqo::GTE::write<Register::IR0, psyqo::GTE::Safe>((uint32_t)t);
+    psyqo::GTE::Kernels::dpcs();
+    return psyqo::GTE::readRaw<Register::RGB2, psyqo::GTE::Safe>() & 0xffffff;
+}
+
+/* Hot face loops (WP9): the frame's limits in registers, the vertex arrays on the scratchpad, nothing spilled for
+ * the common face. Same decisions as face(): far and fog-end skips, back faces, off-screen; what needs the clip
+ * path or a split goes to faceOut. */
+inline int32_t bucketOf(const Ctx &x, int32_t sum) {
+    int32_t z = (sum + x.bias) >> kOtShift;
+    if (z < 1) z = 1;
+    if (z > (int32_t)x.otLast) z = x.otLast;
+    return z;
+}
+
+/* off the screen (skip), or too large for the GPU (out) */
+enum : unsigned { kOnScreen, kOffScreen, kTooWide };
+inline unsigned screenTest(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
+    /* branchless: off the screen when every corner is past one edge (sign bits of an AND / OR); "wide" is
+     * conservative (a corner more than half the GPU's limit from corner a), those faces take the general path */
+    const int ax = sx(a), bx = sx(b), cx = sx(c), dx = sx(d), ay = sy(a), by = sy(b), cy = sy(c), dy = sy(d);
+    const int off = (ax & bx & cx & dx) | (ay & by & cy & dy) |
+                    ~((ax - kScreenW) | (bx - kScreenW) | (cx - kScreenW) | (dx - kScreenW)) |
+                    ~((ay - kScreenH) | (by - kScreenH) | (cy - kScreenH) | (dy - kScreenH));
+    if (off < 0) return kOffScreen;
+    constexpr unsigned hw = kEdgeMaxW / 2, hh = kEdgeMaxH / 2;
+    if (((unsigned)(bx - ax + hw) > 2 * hw) | ((unsigned)(cx - ax + hw) > 2 * hw) | ((unsigned)(dx - ax + hw) > 2 * hw) |
+        ((unsigned)(by - ay + hh) > 2 * hh) | ((unsigned)(cy - ay + hh) > 2 * hh) | ((unsigned)(dy - ay + hh) > 2 * hh))
+        return kTooWide;
+    return kOnScreen;
+}
+
 __attribute__((noinline)) void stripFaces(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
 #if SR_PERF
     if (g_srExp == 1) return;
+    const unsigned ex = g_srExp;
 #endif
-    for (unsigned f = 0, b = 0; f < n; f++, sf++, b += 2)
-        face(x, true, b, b + 1, b + 3, b + 2, (sf->flags & 0x80) ? gpuColour(sf->flat) : 0, sf->flags,
-             tref[sf->tref]);
+    uint32_t *q = x.prims + x.used;
+    const SrVertex *vt = x.verts;
+    const uint32_t *xy = s_xy;
+    const int32_t *zz = s_z;
+    for (unsigned b = 0, e = 2 * n; b < e; b += 2, sf++, xy += 2, zz += 2, vt += 2) {
+        /* slots 0..3 = vertices b, b+1, b+3, b+2 */
+        const int32_t z0 = zz[0], z1 = zz[1], z2 = zz[3], z3 = zz[2];
+        int32_t zmax = z0 > z1 ? z0 : z1, zmin = z0 < z1 ? z0 : z1;
+        const int32_t zmax2 = z2 > z3 ? z2 : z3, zmin2 = z2 < z3 ? z2 : z3;
+        if (zmax2 > zmax) zmax = zmax2;
+        if (zmin2 < zmin) zmin = zmin2;
+        if (zmax > x.far4 || zmin > x.fog1) {
+            x.far++;
+            continue;
+        }
+#if SR_PERF
+        if (ex == 3) continue;
+#endif
+        const unsigned fl = sf->flags;
+        if (zmin < x.affineZ || zmax > x.outZ) {
+            x.used = q - x.prims;
+            faceOut(x, true, b | ((b + 1) << 16), (b + 3) | ((b + 2) << 16), (fl & 0x80) ? gpuColour(sf->flat) : 0,
+                    fl, tref[sf->tref]);
+            q = x.prims + x.used;
+            continue;
+        }
+        const uint32_t a = xy[0], bb = xy[1], c = xy[3], d = xy[2];
+        if ((fl & 2) == 0 && crossGte(a, bb, c) < 0 && ((fl & 1) == 0 || crossGte(a, c, d) < 0)) {
+            x.back++;
+            continue;
+        }
+#if SR_PERF
+        if (ex == 4) continue;
+#endif
+        const unsigned st = screenTest(a, bb, c, d);
+        if (st == kOffScreen) continue;
+#if SR_PERF
+        if (ex == 5) continue;
+#endif
+        if (st == kTooWide) {
+            x.used = q - x.prims;
+            faceOut(x, true, b | ((b + 1) << 16), (b + 3) | ((b + 2) << 16), (fl & 0x80) ? gpuColour(sf->flat) : 0,
+                    fl, tref[sf->tref]);
+            q = x.prims + x.used;
+            continue;
+        }
+        const uint32_t *t = tw(tref[sf->tref]);
+        /* the scratchpad words again (one cycle each): keeping them live spills them to the stack in RAM */
+        const volatile uint32_t *const vxy = xy;
+        const volatile int32_t *const vz = zz;
+        const int32_t sum = vz[0] + vz[1] + vz[2] + vz[3];
+        const bool fade = zmax > x.fadeZ;
+        x.fogged += fade;
+        if (fl & 0x80) {
+            const uint32_t fc = gpuColour(sf->flat);
+            q[1] = 0x2c000000u | (fade ? fadeGte(fc, sum >> 2, x.fog0, x.fogK) : fc);
+            q[2] = vxy[0];
+            q[3] = t[0];
+            q[4] = vxy[1];
+            q[5] = t[1];
+            q[6] = vxy[2];
+            q[7] = t[2] >> 16;
+            q[8] = vxy[3];
+            q[9] = t[2] & 0xffff;
+            linkAt(x.ot, q, 9, bucketOf(x, sum));
+            q += 10;
+            x.flat++;
+        } else {
+            uint32_t c0 = gpuColour(vt[0].rgb), c1 = gpuColour(vt[1].rgb), c2 = gpuColour(vt[3].rgb),
+                     c3 = gpuColour(vt[2].rgb);
+            if (fade) {
+                c0 = fadeGte(c0, vz[0], x.fog0, x.fogK);
+                c1 = fadeGte(c1, vz[1], x.fog0, x.fogK);
+                c2 = fadeGte(c2, vz[3], x.fog0, x.fogK);
+                c3 = fadeGte(c3, vz[2], x.fog0, x.fogK);
+            }
+            q[1] = 0x3c000000u | c0;
+            q[2] = vxy[0];
+            q[3] = t[0];
+            q[4] = c1;
+            q[5] = vxy[1];
+            q[6] = t[1];
+            q[7] = c3;
+            q[8] = vxy[2];
+            q[9] = t[2] >> 16;
+            q[10] = c2;
+            q[11] = vxy[3];
+            q[12] = t[2] & 0xffff;
+            linkAt(x.ot, q, 12, bucketOf(x, sum));
+            q += 13;
+        }
+        x.faces++;
+    }
+    x.used = q - x.prims;
 }
 
 __attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned n, const SrTexRef *tref) {
 #if SR_PERF
     if (g_srExp == 1) return;
+    const unsigned ex = g_srExp;
 #endif
+    uint32_t *q = x.prims + x.used;
+    const SrVertex *const vt = x.verts;
+    const uint32_t *const xy = s_xy;
+    const int32_t *const zz = s_z;
     for (const SrDecoFace *e = df + n; df < e; df++) {
-        const unsigned h = df->hi;
-        face(x, df->flags & 0x80, df->i0 | ((h & 1u) << 8), df->i1 | ((h & 2u) << 7), df->i2 | ((h & 4u) << 6),
-             df->i3 | ((h & 8u) << 5), 0, df->flags & 0x7f, tref[df->tref]);
+        const unsigned hi = df->hi, fl = df->flags;
+        const bool quad = fl & 0x80;
+        const unsigned s0 = df->i0 | ((hi & 1u) << 8), s1 = df->i1 | ((hi & 2u) << 7), s2 = df->i2 | ((hi & 4u) << 6);
+        const unsigned s3 = quad ? df->i3 | ((hi & 8u) << 5) : s2;
+        const int32_t z0 = zz[s0], z1 = zz[s1], z2 = zz[s2], z3 = zz[s3];
+        int32_t zmax = z0 > z1 ? z0 : z1, zmin = z0 < z1 ? z0 : z1;
+        const int32_t zmax2 = z2 > z3 ? z2 : z3, zmin2 = z2 < z3 ? z2 : z3;
+        if (zmax2 > zmax) zmax = zmax2;
+        if (zmin2 < zmin) zmin = zmin2;
+        if (zmax > x.far4 || zmin > x.fog1) {
+            x.far++;
+            continue;
+        }
+#if SR_PERF
+        if (ex == 3) continue;
+#endif
+        if (zmin < x.affineZ || zmax > x.outZ) {
+            x.used = q - x.prims;
+            faceOut(x, quad, s0 | (s1 << 16), s2 | (s3 << 16), 0, fl & 0x7f, tref[df->tref]);
+            q = x.prims + x.used;
+            continue;
+        }
+        const uint32_t a = xy[s0], bb = xy[s1], c = xy[s2], d = xy[s3];
+        if ((fl & 2) == 0 && crossGte(a, bb, c) < 0 && (!quad || (fl & 1) == 0 || crossGte(a, c, d) < 0)) {
+            x.back++;
+            continue;
+        }
+#if SR_PERF
+        if (ex == 4) continue;
+#endif
+        const unsigned st = screenTest(a, bb, c, d);
+        if (st == kOffScreen) continue;
+#if SR_PERF
+        if (ex == 5) continue;
+#endif
+        if (st == kTooWide) {
+            x.used = q - x.prims;
+            faceOut(x, quad, s0 | (s1 << 16), s2 | (s3 << 16), 0, fl & 0x7f, tref[df->tref]);
+            q = x.prims + x.used;
+            continue;
+        }
+        const uint32_t *t = tw(tref[df->tref]);
+        const volatile uint32_t *const vxy = xy;
+        const volatile int32_t *const vz = zz;
+        const bool fade = zmax > x.fadeZ;
+        x.fogged += fade;
+        uint32_t c0 = gpuColour(vt[s0].rgb), c1 = gpuColour(vt[s1].rgb), c2 = gpuColour(vt[s2].rgb);
+        if (quad) {
+            uint32_t c3 = gpuColour(vt[s3].rgb);
+            if (fade) {
+                c0 = fadeGte(c0, vz[s0], x.fog0, x.fogK);
+                c1 = fadeGte(c1, vz[s1], x.fog0, x.fogK);
+                c2 = fadeGte(c2, vz[s2], x.fog0, x.fogK);
+                c3 = fadeGte(c3, vz[s3], x.fog0, x.fogK);
+            }
+            q[1] = 0x3c000000u | c0;
+            q[2] = vxy[s0];
+            q[3] = t[0];
+            q[4] = c1;
+            q[5] = vxy[s1];
+            q[6] = t[1];
+            q[7] = c3;
+            q[8] = vxy[s3];
+            q[9] = t[2] >> 16;
+            q[10] = c2;
+            q[11] = vxy[s2];
+            q[12] = t[2] & 0xffff;
+            linkAt(x.ot, q, 12, bucketOf(x, vz[s0] + vz[s1] + vz[s2] + vz[s3]));
+            q += 13;
+        } else {
+            if (fade) {
+                c0 = fadeGte(c0, vz[s0], x.fog0, x.fogK);
+                c1 = fadeGte(c1, vz[s1], x.fog0, x.fogK);
+                c2 = fadeGte(c2, vz[s2], x.fog0, x.fogK);
+            }
+            q[1] = 0x34000000u | c0;
+            q[2] = vxy[s0];
+            q[3] = t[0];
+            q[4] = c1;
+            q[5] = vxy[s1];
+            q[6] = t[1];
+            q[7] = c2;
+            q[8] = vxy[s2];
+            q[9] = t[2] & 0xffff;
+            linkAt(x.ot, q, 9, bucketOf(x, vz[s0] + vz[s1] + 2 * vz[s2]));
+            q += 10;
+        }
+        x.faces++;
     }
+    x.used = q - x.prims;
 }
 
 /* ---- lean path (WP9) ---------------------------------------------------------------------------------- */
@@ -833,11 +1073,6 @@ inline bool easyGridBlock(const Camera &c, const Ctx &x, int32_t ox, int32_t oz,
     return tile < zn;
 }
 
-inline void linkAt(psyqo::Fragments::ChainEntry *ot, uint32_t *q, uint32_t words, int32_t z) {
-    q[0] = (words << 24) | (ot[z].head & 0xffffff);
-    ot[z].head = (uint32_t)q & 0xffffff;
-}
-
 /* A track part's strip faces (slots 2f, 2f+1, 2f+3, 2f+2), all quads. The bucket needs no clamp here: the depth
  * sum is at most 4 x fog0 + kRoadBias, under 1,500 buckets at the largest far distance. */
 __attribute__((noinline)) void easyStrip(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
@@ -851,7 +1086,7 @@ __attribute__((noinline)) void easyStrip(Ctx &x, const SrStripFace *sf, unsigned
     for (const SrStripFace *e = sf + n; sf < e; sf++, xy += 2, z += 2) {
         const uint32_t a = xy[0], b = xy[1], c = xy[3], d = xy[2];
         const unsigned fl = sf->flags;
-        if ((fl & 2) == 0 && cross(a, b, c) < 0 && ((fl & 1) == 0 || cross(a, c, d) < 0)) {
+        if ((fl & 2) == 0 && crossGte(a, b, c) < 0 && ((fl & 1) == 0 || crossGte(a, c, d) < 0)) {
             back++;
             continue;
         }
@@ -912,7 +1147,7 @@ __attribute__((noinline)) void easyDeco(Ctx &x, const SrDecoFace *df, unsigned n
         if (fl & 0x80) {
             const unsigned s3 = df->i3 | ((h & 8u) << 5);
             const uint32_t d = s_xy[s3];
-            if ((fl & 2) == 0 && cross(a, b, c) < 0 && ((fl & 1) == 0 || cross(a, c, d) < 0)) {
+            if ((fl & 2) == 0 && crossGte(a, b, c) < 0 && ((fl & 1) == 0 || crossGte(a, c, d) < 0)) {
                 back++;
                 continue;
             }
@@ -931,7 +1166,7 @@ __attribute__((noinline)) void easyDeco(Ctx &x, const SrDecoFace *df, unsigned n
             linkAt(ot, q, 12, (s_z[s0] + s_z[s1] + s_z[s2] + s_z[s3] + bias) >> kOtShift);
             q += 13;
         } else {
-            if ((fl & 2) == 0 && cross(a, b, c) < 0) {
+            if ((fl & 2) == 0 && crossGte(a, b, c) < 0) {
                 back++;
                 continue;
             }
@@ -1404,10 +1639,15 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.fog0 = x.far4 / 10 * 7;
     x.fog1 = x.far4 / 10 * 9;
     x.fogK = (256 << 12) / (x.fog1 - x.fog0 > 0 ? x.fog1 - x.fog0 : 1);
+    x.fadeZ = x.fade >= 2 ? x.fog0 : 0x7fffffff;
+    x.outZ = x.fade >= 3 ? x.fog0 : 0x7fffffff;
     x.bandZ = (x.fog0 + x.fog1) / 2;
     x.hr = m_horizon & 0xff;
     x.hg = (m_horizon >> 8) & 0xff;
     x.hb = (m_horizon >> 16) & 0xff;
+    psyqo::GTE::write<Register::RFC, Unsafe>(x.hr << 4);
+    psyqo::GTE::write<Register::GFC, Unsafe>(x.hg << 4);
+    psyqo::GTE::write<Register::BFC, Unsafe>(x.hb << 4);
     x.bandTop = 0x7fff;
     x.bandBottom = -0x7fff;
     unsigned objects = 0, drawn = 0, dropped = 0, rotated = 0;

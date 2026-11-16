@@ -40,6 +40,8 @@ variant 2, PERF build (the GPU's work waited out before the frame is built, so C
 | WP8 state | 674 / 839 / 924 | 173 / 211 / 227 |
 | objects culled at the fog end (exact: the game skips faces wholly past 0.9); face loops out of line; vertex SXY / SZ on the scratchpad | 616 / 788 / 847 | 174 / 212 / 227 |
 | frame context on the scratchpad; lean loop for grid blocks inside every limit | 554 / 698 / 739 | 178 / 218 / 230 |
+| fade on the GTE (DPCS); hot strip / decoration loops (no inlined general face, limits read from the scratchpad context) | 534 / 665 / 724 | 178 / 217 / 230 |
+| hot loops re-read the scratchpad instead of keeping values live (the stack spills went 111 → 29 words); branchless off-screen test | 512 / 633 / 682 | 178 / 217 / 230 |
 
 Sections at that point (median lines): faces 263, ground grid and backdrop 138, object tests and transforms 87,
 clip path 57. PCSX-Redux gives about the same totals but charges no less for the scratchpad, so only DuckStation
@@ -47,7 +49,15 @@ shows that step. Experiments with `g_srExp` (PCSX-Redux) located the face time: 
 back face) about half, the size and split tests a fifth, the packet the rest; each step costs 3–4 times its
 instruction count, the price of main-RAM loads with no data cache.
 
+Experiments in the hot strip loop (DuckStation, `world_sweep.sh --exp N`, faces section median): every face
+stopped after the far test 95, after the back-face test 167, after the screen test 197, complete 232. The same
+lap with DuckStation's instruction-cache model on (`DS_SETTINGS="-setting CPU/RecompilerICache=true"`) costs
+547 instead of 515 lines: cache misses are about 6 %, not the main cost.
+
 Tried and kept out:
+
+- **The back-face test on the GTE (NCLIP) in the hot loops.** No change (515 against 512): the multiplies were
+  not the cost. It is kept, being no slower and shorter.
 
 - **A per-vertex colour pass.** It cost more than the per-corner conversion it replaced: decorations transform many more vertices than they draw faces.
 - **A lean loop for objects wholly inside every limit.** Only 11 % of the faces qualify, because track parts are long strips; it is kept for those faces.
