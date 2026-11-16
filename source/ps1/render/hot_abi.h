@@ -4,6 +4,8 @@
  */
 #pragma once
 
+#define HOT_NEARSZ 128 /* world.cpp kNearSz */
+
 #define CX_FAR4 0
 #define CX_OT 4
 #define CX_OTLAST 8

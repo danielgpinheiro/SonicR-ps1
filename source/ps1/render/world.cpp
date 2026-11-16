@@ -275,6 +275,7 @@ struct Ctx {
 #endif
 };
 #define SR_CX(f, o) static_assert(__builtin_offsetof(Ctx, f) == o, "hot_abi.h: " #f)
+static_assert(kNearSz == HOT_NEARSZ && kEdgeSpan == 64, "hot.S: the near limit and the edge span");
 SR_CX(far4, CX_FAR4);
 SR_CX(ot, CX_OT);
 SR_CX(otLast, CX_OTLAST);

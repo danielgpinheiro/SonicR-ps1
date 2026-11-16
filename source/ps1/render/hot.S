@@ -3,8 +3,8 @@
  *
  * The same decisions, in the same order, as the C loops in world.cpp (stripFaces, decoFaces, gridTiles; built
  * with WORLD_ASM=0 they are the reference, and the per-pose counters of both builds must be identical):
- * far / fog-end skip, near or band -> faceOut (the general face, C), back face on the GTE (NCLIP), off the screen,
- * too wide for the GPU -> faceOut, else one GP0 packet linked into the ordering table, faded on the GTE (DPCS) in
+ * far / fog-end skip, near the eye or band -> faceOut (the general face, C), back face on the GTE (NCLIP), off
+ * the screen, too wide for the GPU or an edge the perspective rule splits -> faceOut, else one GP0 packet linked into the ordering table, faded on the GTE (DPCS) in
  * the fade band.
  *
  * Why assembly: the timing of record (DuckStation's recompiler) charges one cycle an instruction and seven a
@@ -104,6 +104,52 @@
     and $t5, $t5, $t1
     bnez $t5, \wide
     nop
+.endm
+
+/* The perspective half of the clip path's edge rule (world.cpp screenSplit), for a face that passed SCREEN (so no
+ * edge is wider than the GPU allows) and whose nearest corner is nearer than affineZ (t9): edge a-b splits when its
+ * nearer end is nearer than affineZ, |dx| + |dy| > kEdgeSpan (64) and 2 |za - zb| > that end's depth -> \out.
+ * SXY in \pa / \pb, SZ in \za / \zb. Clobbers t4-t7, at. */
+.macro EDGE pa, pb, za, zb, out
+    slt $at, \za, \zb
+    beqz $at, 91f
+    move $t7, \zb
+    move $t7, \za             /* t7 = the nearer end's depth */
+91: slt $at, $t7, $t9
+    beqz $at, 92f
+    subu $t6, \za, \zb
+    sra $t5, $t6, 31
+    xor $t6, $t6, $t5
+    subu $t6, $t6, $t5
+    sll $t6, $t6, 1            /* 2 |za - zb| */
+    slt $at, $t7, $t6
+    beqz $at, 92f
+    sll $t4, \pa, 16
+    sll $t5, \pb, 16
+    subu $t4, $t4, $t5
+    sra $t4, $t4, 16           /* dx (|dx| <= 511 after SCREEN) */
+    sra $t5, $t4, 31
+    xor $t4, $t4, $t5
+    subu $t4, $t4, $t5
+    sra $t5, \pa, 16
+    sra $t6, \pb, 16
+    subu $t5, $t5, $t6
+    sra $t6, $t5, 31
+    xor $t5, $t5, $t6
+    subu $t5, $t5, $t6
+    addu $t4, $t4, $t5
+    slti $at, $t4, 65
+    beqz $at, \out
+    nop
+92:
+.endm
+
+/* The four edges of slots 0..3 (a0..a3, SZ t0..t3; a triangle's slot 3 = slot 2: a zero edge never splits) */
+.macro EDGES out
+    EDGE $a0, $a1, $t0, $t1, \out
+    EDGE $a1, $a2, $t1, $t2, \out
+    EDGE $a2, $a3, $t2, $t3, \out
+    EDGE $a3, $a0, $t3, $t0, \out
 .endm
 
 /* t0 = &ot[bucket]: bucket = (sum + bias) >> 6 clamped to 1..otLast. Clobbers t2, at. */
@@ -260,9 +306,8 @@ sr_stripFaces:
     bnez $at, .Ls_far
     slt $t7, $t6, $v0          /* every vertex past the fog end */
     bnez $t7, .Ls_far
-    lw $t5, CX_AFFINEZ($s0)
     lw $t6, CX_OUTZ($s0)
-    slt $at, $v0, $t5          /* nearer than the perspective split: general path */
+    slti $at, $v0, HOT_NEARSZ  /* a vertex nearer than the near limit: general path (the clip path) */
     bnez $at, .Ls_out
     slt $t7, $t6, $v1          /* in the band (variant 3): general path */
     bnez $t7, .Ls_out
@@ -297,6 +342,16 @@ sr_stripFaces:
     nop
 .Ls_front:
     SCREEN .Ls_next, .Ls_out
+    lw $t9, CX_AFFINEZ($s0)
+    nop
+    slt $at, $v0, $t9          /* nearer than the perspective limit: the edge rule (P05c) */
+    beqz $at, 95f
+    lw $t0, 0($s6)
+    lw $t1, 4($s6)
+    lw $t2, 12($s6)
+    lw $t3, 8($s6)
+    EDGES .Ls_out
+95:
     lhu $t0, 0($s1)            /* texture reference */
     lw $t4, 0($s6)
     lw $t5, 4($s6)
@@ -490,9 +545,8 @@ sr_stripFaces:
     bnez $at, \far
     slt $t7, $t6, $v0
     bnez $t7, \far
-    lw $t5, CX_AFFINEZ($s0)
     lw $t6, CX_OUTZ($s0)
-    slt $at, $v0, $t5
+    slti $at, $v0, HOT_NEARSZ
     bnez $at, \out
     slt $t7, $t6, $v1
     bnez $t7, \out
@@ -624,6 +678,24 @@ sr_decoFaces:
     nop
 .Ld_front:
     SCREEN .Ld_next, .Ld_out
+    lw $t9, CX_AFFINEZ($s0)
+    lw $t0, CX_TMP($s0)
+    slt $at, $v0, $t9          /* nearer than the perspective limit: the edge rule (P05c) */
+    beqz $at, 95f
+    lw $t1, CX_TMP + 4($s0)
+    lw $t2, CX_TMP + 8($s0)
+    lw $t3, CX_TMP + 12($s0)
+    addu $t0, $t0, $s6
+    lw $t0, 0($t0)
+    addu $t1, $t1, $s6
+    lw $t1, 0($t1)
+    addu $t2, $t2, $s6
+    lw $t2, 0($t2)
+    addu $t3, $t3, $s6
+    lw $t3, 0($t3)
+    nop
+    EDGES .Ld_out
+95:
     andi $t0, $t8, 0xffff      /* texture reference */
     sll $t1, $t0, 1
     addu $t1, $t1, $t0
