@@ -865,8 +865,12 @@ void BuildFootShadowQuad(int playerIndex, int mode)
 
     /* First atan2: pitch angle from (-dimY, dimZ) */
     /* atan2(dimZ, -dimY) * 4096 / (2π) → 12-bit angle index */
+#ifdef SONICR_PS1
+    int angle1Raw = sr_atan2Steps(dimZ, dimY, SR_ANG_C15); /* exact: docs/ps1/float-sites.md */
+#else
     sr_double angle1Rad = sr_atan2((sr_double)dimZ, (sr_double)dimY);
     int angle1Raw = (int)(angle1Rad * 4096.0 * 0.159154943273756);
+#endif
     int angle1Idx = ((angle1Raw << 4) >> 4) & 0xFFF;
     int complement1 = 0xFFF - angle1Idx;
 
@@ -877,8 +881,12 @@ void BuildFootShadowQuad(int playerIndex, int mode)
     int crossVal = sdiv4096(cosComp1 * dimY - sinComp1 * dimZ);
 
     /* Second atan2: yaw from (dimX, crossVal) */
+#ifdef SONICR_PS1
+    int angle2Raw = sr_atan2Steps(dimX, crossVal, SR_ANG_C15);
+#else
     sr_double angle2Rad = sr_atan2((sr_double)dimX, (sr_double)crossVal);
     int angle2Raw = (int)(angle2Rad * 4096.0 * 0.159154943273756);
+#endif
     int angle2Idx = ((angle2Raw << 4) >> 4) & 0xFFF;
     int complement2 = 0xFFF - angle2Idx;
 

@@ -60,7 +60,7 @@ int UpdatePlayerSound3D(Player *player, CamStateEntry *cam, /* 0x4828cc */
     int deltaX = (cam->posX >> 4) + (player->posX >> 12);  /* 0x4828e6 */
     int deltaZ = (cam->posZ >> 4) + (player->posZ >> 12); /* 0x4828f8 */
     int distSq = deltaX * deltaX + deltaZ * deltaZ;       /* 0x482909 */
-    int dist = (int)sr_sqrtf((float)distSq);                  /* 0x482917: fild+fsqrt */
+    int dist = SR_ISQRT_F(distSq);                         /* 0x482917: fild+fsqrt */
     dist = ((dist << 8) >> 12);                            /* 0x482927: shl 8, sar 0xc */
     if (dist >= 0x100) {
         return retVal;                      /* 0x48292d */
@@ -200,8 +200,12 @@ int UpdatePlayerSound3D(Player *player, CamStateEntry *cam, /* 0x4828cc */
     }
 
     /* Pan angle: atan2(deltaX, deltaZ) → 12-bit, minus camera yaw */
+#ifdef SONICR_PS1
+    int iAngle = sr_atan2Steps(deltaX, deltaZ, SR_ANG_C);  /* exact: docs/ps1/float-sites.md */
+#else
     sr_double angle = sr_atan2((sr_double)deltaX, (sr_double)deltaZ);  /* 0x482b1f */
     int iAngle = (int)(angle * 4096.0 * 0.15915494327375637);  /* 0x482b2a */
+#endif
     iAngle = ((iAngle << 4) >> 4);                         /* 0x482b47: sign-extend 28-bit */
     int camYaw = cam->smoothPitch;                          /* 0x482b44: cam[0xC] >> 16 */
     int pan = (iAngle - camYaw) & 0xFFF;                   /* 0x482b50 */

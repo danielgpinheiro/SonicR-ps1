@@ -163,12 +163,18 @@ void oracle_sound_log(const char *fmt, ...)
 
 #ifdef SONICR_TWIN
 void twin_report_peaks(void); /* twin/peaks_twin.c */
+void twin_report_imath(void); /* twin/imath_twin.c */
 #endif
 
 void oracle_exit(int status, const char *why)
 {
 #ifdef SONICR_TWIN
-    twin_report_peaks();
+    static int reported;
+    if (!reported) { /* a mismatch exits from inside a report-free path; report once */
+        reported = 1;
+        twin_report_peaks();
+        twin_report_imath();
+    }
 #endif
     oracle_log("oracle: stop at frame %ld, clock %u ms: %s (exit %d)\n", s_frame, s_nowMs, why, status);
     static int closing;

@@ -10,7 +10,8 @@
  * below 1e-16: the double expression can disagree with the true value only within about 1e-13 of a boundary, which
  * no integer ratio reaches (mathcheck: none, also on the ratios closest to every boundary). Two do not:
  *   C  0.15915494327375637 is 1 / (2 pi) rounded to float: delta = +1.1427e-9. The result is S + 1 when the angle
- *      lies less than S * delta steps below boundary S + 1.
+ *      lies less than S * delta steps below boundary S + 1. C15 is the same float printed to 15 digits
+ *      (0.159154943273756): delta = +1.14266432e-9, the same test with its own constant.
  *   L  651.8986469 is 2048 / pi cut to 7 decimals: delta = -6.7545e-12. The result is S - 1 when the angle lies less
  *      than S * |delta| steps above boundary S, and on the exact angles 512, 1024, 1536, 2048 it is one less.
  * Both are tested by shifting the boundary's tangent by eps (1 + T^2), eps = K * delta' * pi / 2048 radians (first
@@ -19,6 +20,14 @@
 #include "sr_imath.h"
 
 #include "gen/sr_atantab.h"
+
+/* The host twin compiles this file with SR_IMATH_HOOK: the public routines get a _raw suffix, and the twin's
+ * wrappers (source/sdl/twin/imath_twin.c) compare every call with the oracle's double expression. */
+#ifdef SR_IMATH_HOOK
+#define SR_IMATH_API(name) name##_raw
+#else
+#define SR_IMATH_API(name) name
+#endif
 
 /* p * 2^63 >= T * q, exactly (p, q <= 2^31, T <= 2^63). */
 static int ratioAtLeast(uint32_t p, uint32_t q, uint64_t t)
@@ -62,6 +71,7 @@ static int32_t octantHalves(uint32_t p, uint32_t q)
  * (exact decimal values of the doubles at 50 digits; docs/ps1/float-sites.md). */
 #define SR_DELTA_C 16166990ull /* spelling C: delta = +1.14266659e-9, Q63 */
 #define SR_DELTA_C_EXTRA 0
+#define SR_DELTA_C15 16166958ull /* spelling C15: delta = +1.14266432e-9, Q63 */
 #define SR_DELTA_L 12232513ull /* spelling L: delta = -6.75454431e-12, Q70 */
 #define SR_DELTA_L_EXTRA 7
 
@@ -137,7 +147,7 @@ static int32_t halves(uint32_t ay, uint32_t ax, int xneg)
     return xneg ? 4095 - psi : psi; /* floor(4096 - (psi + frac)) */
 }
 
-int32_t sr_atan2Steps(int32_t y, int32_t x, int spelling)
+int32_t SR_IMATH_API(sr_atan2Steps)(int32_t y, int32_t x, int spelling)
 {
     const uint32_t ay = y < 0 ? 0u - (uint32_t)y : (uint32_t)y;
     const uint32_t ax = x < 0 ? 0u - (uint32_t)x : (uint32_t)x;
@@ -160,6 +170,9 @@ int32_t sr_atan2Steps(int32_t y, int32_t x, int spelling)
             steps = h >> 1;
             if (spelling == SR_ANG_C &&
                 angleAtLeast(ay, ax, xneg, steps + 1, SR_DELTA_C, SR_DELTA_C_EXTRA, -1))
+                steps++;
+            else if (spelling == SR_ANG_C15 &&
+                     angleAtLeast(ay, ax, xneg, steps + 1, SR_DELTA_C15, SR_DELTA_C_EXTRA, -1))
                 steps++;
             else if (spelling == SR_ANG_L && steps > 0 &&
                      !angleAtLeast(ay, ax, xneg, steps, SR_DELTA_L, SR_DELTA_L_EXTRA, +1))
@@ -186,7 +199,7 @@ uint32_t sr_isqrt64(uint64_t n)
     return (uint32_t)root;
 }
 
-int32_t sr_sqrtD(int64_t n)
+int32_t SR_IMATH_API(sr_sqrtD)(int64_t n)
 {
     if (n < 0) return 0;
     /* n < 2^63 is exact as a double only below 2^53; the game's arguments are 32-bit sums */
@@ -205,7 +218,7 @@ static uint64_t toFloat24(uint64_t n)
     return m << sh; /* m may be 2^24: still exact */
 }
 
-int32_t sr_sqrtF(int64_t n)
+int32_t SR_IMATH_API(sr_sqrtF)(int64_t n)
 {
     if (n < 0) return 0;
     const uint64_t m = toFloat24((uint64_t)n);

@@ -1274,8 +1274,12 @@ void BuildGroundShadowQuad(int worldX, int worldY, int worldZ, int *out, int hal
         normalZ = *(short *)(faceData + 0xC);
     }
 
+#ifdef SONICR_PS1
+    int pitchAngle = sr_atan2Steps(normalZ, normalY, SR_ANG_DIV) & 0xFFF; /* exact: docs/ps1/float-sites.md */
+#else
     sr_double pitchRad = sr_atan2((sr_double)normalZ, (sr_double)normalY);
     int pitchAngle = (int)(pitchRad * 2048.0 / M_PI) & 0xFFF;
+#endif
     int invPitch = (0xFFF - pitchAngle) & 0xFFF;
 
     int cosPitch = g_cosTable[invPitch] >> 2;
@@ -1285,8 +1289,12 @@ void BuildGroundShadowQuad(int worldX, int worldY, int worldZ, int *out, int hal
     int s = cross >> 31;
     crossNorm = (int)(((cross + s * -0x1000) - (unsigned)((s << 11) < 0)) >> 12);
 
+#ifdef SONICR_PS1
+    int rollAngle = sr_atan2Steps(normalX, crossNorm, SR_ANG_DIV) & 0xFFF;
+#else
     sr_double rollRad = sr_atan2((sr_double)normalX, (sr_double)crossNorm);
     int rollAngle = (int)(rollRad * 2048.0 / M_PI) & 0xFFF;
+#endif
     int invRoll = (0xFFF - rollAngle) & 0xFFF;
 
     int cosYaw = g_cosTable[pitchAngle] >> 2;

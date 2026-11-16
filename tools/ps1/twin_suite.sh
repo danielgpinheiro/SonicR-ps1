@@ -93,7 +93,9 @@ for row in "${LOGS[@]}"; do
     if ! cmp -s "$REF/$n.sound" "build/oracle/runs/twin-twin-$n/sound.log"; then
         echo "$n: FAIL sound log: $(diff "$REF/$n.sound" "build/oracle/runs/twin-twin-$n/sound.log" | sed -n 2p)"; FAIL=1; continue
     fi
-    echo "$n: PASS (${out#equal: }, sound log $(wc -l <"$REF/$n.sound" | tr -d ' ') lines)"
+    # every integer-maths call was compared with the oracle's expression in the run (twin/imath_twin.c)
+    im=$(grep -h '^imath: atan2' "build/oracle/runs/twin-twin-$n/stdout.txt" | sed 's/^imath: //; s/, 0 differ//')
+    echo "$n: PASS (${out#equal: }, sound log $(wc -l <"$REF/$n.sound" | tr -d ' ') lines; ${im:-imath: no report})"
 done
 [ $KEEP -eq 1 ] || for row in "${LOGS[@]}"; do IFS='|' read -r n _ _ <<<"$row"; rm -rf "build/oracle/runs/twin-twin-$n"; done
 echo "twin_suite.sh: $([ $FAIL -eq 0 ] && echo PASS || echo FAIL)"

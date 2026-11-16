@@ -23,8 +23,8 @@ static uint64_t rnd(void)
     return s_rng;
 }
 
-#define NSP 6 /* C, K, DIV, L, ROUND, and INV (the sixth: computed as K) */
-static const char *const s_spName[NSP] = {"C", "K", "DIV", "L", "ROUND", "INV"};
+#define NSP 8 /* C, K, DIV, L, ROUND, INV (computed as K), C15, PI (2048 / M_PI, computed as DIV) */
+static const char *const s_spName[NSP] = {"C", "K", "DIV", "L", "ROUND", "INV", "C15", "PI"};
 static long s_bad, s_cases, s_badSp[NSP], s_edgeSp[NSP];
 
 /* The spelling's value before the conversion, and how far it lies from the conversion's boundary (an integer when
@@ -35,6 +35,7 @@ static double rawAngle(int32_t y, int32_t x, int sp)
     switch (sp) {
     case 0: return a * 4096.0 * 0.15915494327375637;
     case 3: return a * 651.8986469;
+    case 6: return a * 4096.0 * 0.159154943273756;
     default: return a * (4096.0 / (2.0 * M_PI));
     }
 }
@@ -55,11 +56,13 @@ static int refAngle(int32_t y, int32_t x, int sp)
     case 2: return (int)(a * 4096.0 / (2.0 * 3.14159265358979323846));
     case 3: return (int)(a * 651.8986469);
     case 4: return (int)lrint(a * (4096.0 / (2.0 * M_PI)));
-    default: return (int)(a * 4096.0 * (1.0 / (2.0 * 3.14159265358979323846)));
+    case 5: return (int)(a * 4096.0 * (1.0 / (2.0 * 3.14159265358979323846)));
+    case 6: return (int)(a * 4096.0 * 0.159154943273756);
+    default: return (int)(a * 2048.0 / M_PI);
     }
 }
 
-static const int s_spCode[NSP] = {SR_ANG_C, SR_ANG_K, SR_ANG_DIV, SR_ANG_L, SR_ANG_ROUND, SR_ANG_INV};
+static const int s_spCode[NSP] = {SR_ANG_C, SR_ANG_K, SR_ANG_DIV, SR_ANG_L, SR_ANG_ROUND, SR_ANG_INV, SR_ANG_C15, SR_ANG_DIV};
 
 static void angle(int32_t y, int32_t x)
 {
