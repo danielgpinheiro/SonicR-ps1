@@ -4,33 +4,45 @@
 # soft float) into build/sizecheck/*.o. A size measurement, not a program: nothing is linked, the
 # standard headers are declaration stubs (tools/ps1/sizecheck/include), and per-object sizes include
 # functions a link would drop.
-# usage: tools/ps1/check_link.sh [--keep]          report on stdout; objects deleted unless --keep
+# usage: tools/ps1/check_link.sh [--twin] [--keep]   report on stdout; objects deleted unless --keep
+#   --twin (P06): the host twin's file set (make -C source/sdl PS1SIM=1 twin-files) with -DSONICR_PS1, the shared
+#   code the console links; objects in build/sizecheck_twin (tools/ps1/twin/meminv.py reads them with --keep).
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../.." || exit 2
 [ -d source/sdl/src ] || { echo "check_link.sh: not in the port repository" >&2; exit 2; }
-keep=0; [ "${1:-}" = "--keep" ] && keep=1
-rm -rf build/sizecheck
-mkdir -p build/sizecheck
+keep=0; twin=0
+for a in "$@"; do
+  case "$a" in --keep) keep=1;; --twin) twin=1;; *) echo "check_link.sh: unknown option $a" >&2; exit 4;; esac
+done
+out=build/sizecheck; [ $twin = 1 ] && out=build/sizecheck_twin
+rm -rf $out
+mkdir -p $out
 src=source/sdl/src
 CC=mipsel-none-elf-gcc
 CFLAGS="-c -Os -march=r3000 -mabi=32 -msoft-float -mno-abicalls -fno-pic -G0 -ffunction-sections -fdata-sections
  -ffreestanding -w -Itools/ps1/sizecheck/include -I$src -I$src/sound -I$src/input -I$src/platform
  -DSONICR_PS1_SIZECHECK"
+if [ $twin = 1 ]; then
+  CFLAGS="$CFLAGS -DSONICR_PS1 -Isource/ps1"
+  files=$(make -s -C source/sdl PS1SIM=1 twin-files | tr ' ' '\n' | sed 's|^|source/sdl/|')
+else
+  files=$(ls $src/*.c $src/sound/*.c $src/input/*.c)
+fi
 # Desktop-only files: QR code, OpenGL and outline backends, SDL sound (network and platform are in
 # directories that are not visited).
-: > build/sizecheck/failed.txt
-: > build/sizecheck/skipped.txt
-for f in $src/*.c $src/sound/*.c $src/input/*.c; do
+: > $out/failed.txt
+: > $out/skipped.txt
+for f in $files; do
   b="$(basename "$f" .c)"
-  case "$b" in
+  [ $twin = 1 ] || case "$b" in
     qrcodegen|r_gl_backend|render_gl|r_soft_backend|sfx_sdl|music_sdl|music_rwops)
-      echo "$b.c" >> build/sizecheck/skipped.txt; continue;;
+      echo "$b.c" >> $out/skipped.txt; continue;;
   esac
-  if ! $CC $CFLAGS "$f" -o "build/sizecheck/$b.o" 2> "build/sizecheck/$b.err"; then
-    echo "$b.c: $(grep -m1 'error' "build/sizecheck/$b.err" | cut -c1-160)" >> build/sizecheck/failed.txt
+  if ! $CC $CFLAGS "$f" -o "$out/$b.o" 2> "$out/$b.err"; then
+    echo "$b.c: $(grep -m1 'error' "$out/$b.err" | cut -c1-160)" >> $out/failed.txt
   fi
 done
-python3 tools/ps1/sizecheck/report.py build/sizecheck
+python3 tools/ps1/sizecheck/report.py $out
 st=$?
-[ $keep = 1 ] || rm -rf build/sizecheck
+[ $keep = 1 ] || rm -rf $out
 exit $st

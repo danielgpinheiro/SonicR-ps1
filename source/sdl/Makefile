@@ -198,7 +198,11 @@ RELEASE_LDFLAGS = $(GL_LIBS) -lm $(SDL_LIBS) $(MATCHMAKER_LIBS) $(EXTRA_LDFLAGS)
 RELEASE_OBJS = $(patsubst $(SRCDIR)/%.c, $(RELEASE_BUILDDIR)/%.o, $(CSRC))
 RELEASE_TARGET = $(RELEASE_BUILDDIR)/sonicr
 
-.PHONY: all clean release release-clean
+.PHONY: all clean release release-clean twin-files
+
+# The shared game files the twin compiles (PS1SIM=1): tools/ps1/check_link.sh --twin measures them for MIPS.
+twin-files:
+	@echo $(CSRC)
 
 all: $(TARGET)
 
