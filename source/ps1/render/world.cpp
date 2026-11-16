@@ -35,6 +35,8 @@
  */
 #include "world.hh"
 
+#include "../pack.hh"
+
 #include <psyqo/fixed-point.hh>
 #include <psyqo/gte-registers.hh>
 
@@ -45,7 +47,7 @@ volatile uint32_t g_srWorld[sr::kWdCount];
 #include "../platform/perf.hh"
 /* PERF build: lines spent per section of draw(), last frame: object tests, transforms, faces (fast path), clip
  * path, the whole of draw() (sections telescoped from one free-running counter, so they sum to the total). */
-volatile uint32_t g_srWorldLines[6];
+volatile uint32_t g_srWorldLines[6]; /* ... and [5] the ground grid (its clip path included) and the backdrop */
 volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (build + transform), tiles */ /* ... and [5] the ground grid, its clip path included (outside [0..3]) */
 #define SR_LAP(k)                          \
     do {                                   \
@@ -803,6 +805,219 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
     return blocks;
 }
 
+/* ---- backdrop: sky and water (ComputeParallaxAndPlayfieldState, RenderParallaxStripsD3D, FUN_0045ca28) ------ */
+
+namespace {
+
+constexpr int32_t kPanW = 1664;   /* g_parallaxWidth: 6.5 strips of 256 */
+constexpr int kBand = 256;        /* g_projScaleXCurrent at 320 x 240: a strip's width; half for strip 6 */
+constexpr int kSkyH = 128;        /* g_projScaleY / 2: the strips' height */
+constexpr int kRowH = 16;         /* g_projScaleY / 16: a water row */
+constexpr int kSub = 32;          /* g_projScaleXCurrent / 8: a water substrip */
+
+/* The game's per-course panorama offset (ComputeParallaxAndPlayfieldState's switch), course 1..5 */
+const uint8_t kPanMult[6] = {0, 0x60, 0x46, 0x6F, 0x66, 0x4D};
+
+/* Water gradient s_waterColors (0x4FC5A8), as GP0 colours: the game's D3D modulate (x / 255) is the GPU's x / 128,
+ * so each channel is halved */
+constexpr uint32_t waterColour(uint32_t argb) {
+    return (((argb >> 16) & 0xff) >> 1) | ((((argb >> 8) & 0xff) >> 1) << 8) | (((argb & 0xff) >> 1) << 16);
+}
+const uint32_t kWater[9] = {
+    waterColour(0x3F5F7F), waterColour(0x4F6F8F), waterColour(0x5F7F9F), waterColour(0x6F8FAF),
+    waterColour(0x7F9FBF), waterColour(0x8FAFCF), waterColour(0x9FBFDF), waterColour(0xAFCFEF),
+    waterColour(0xBFDFFF)};
+
+/* Heading of the view in 4096ths of a turn from (cos h, sin h) in 4.12: the angle whose table sine matches */
+int32_t heading(int32_t c, int32_t s) {
+    const int32_t ac = c < 0 ? -c : c, as = s < 0 ? -s : s;
+    auto asinIdx = [](int32_t v) { /* largest a in 0..1024 with kSin[a] >> 2 <= v */
+        int lo = 0, hi = 1024;
+        while (lo < hi) {
+            const int mid = (lo + hi + 1) >> 1;
+            if ((kSin[mid] >> 2) <= v) lo = mid;
+            else hi = mid - 1;
+        }
+        return lo;
+    };
+    const int32_t a = as <= ac ? asinIdx(as) : 1024 - asinIdx(ac);
+    if (c >= 0) return s >= 0 ? a : (4096 - a) & 4095;
+    return s >= 0 ? 2048 - a : 2048 + a;
+}
+
+inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)(y & 0xffff) << 16); }
+
+}  // namespace
+
+void World::setSky(const uint8_t *pack) {
+    uint32_t size = 0;
+    const auto *info = reinterpret_cast<const SrSkyInfo *>(packSection(pack, SRPK_ID('I', 'N', 'F', 'O'), &size));
+    const uint8_t *pix = packSection(pack, SRPK_ID('P', 'I', 'X', 'L'), &size);
+    m_sky = info && pix && size >= 65536 + 512;
+    if (!m_sky) return;
+    m_skyTpage = (uint32_t)((info->x / 64) | ((info->y / 256) << 4) | (1 << 7)) << 16;
+    m_skyClut = (uint32_t)((info->clut_x / 16) | (info->clut_y << 6)) << 16;
+    uint16_t c;
+    __builtin_memcpy(&c, pix + 65536 + 2 * pix[0], 2);
+    const uint32_t r = (c & 31) << 3, g = ((c >> 5) & 31) << 3, b = ((c >> 10) & 31) << 3;
+    m_skyColour = r | (g << 8) | (b << 16);
+    /* the water fill: texel (0, 0) x 0xBFDFFF (the gradient's last entry), modulated as the game does */
+    m_fillColour = (r * 0xBF / 255) | ((g * 0xDF / 255) << 8) | ((b * 0xFF / 255) << 16);
+}
+
+/* Sky and water reflection, the game's 2D backdrop, into the farthest bucket after the grid (so drawn before it):
+ * the sky colour above the strips, the panorama strips (raw-textured quads, 2x the texels), the water's eight
+ * rows of mirrored panorama in 32-pixel substrips with the game's ripple and blue gradient (Gouraud-textured), and
+ * the flat fill below them. Horizon and scroll from the view matrix: BuildViewMatrix puts (cos h, 0, sin h) in the
+ * x row and (cos e, sin e) in the y and z rows' middle, so horizon = 120 + 256 tan e and the panorama heading is
+ * h. Returns the primitives. */
+unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
+    Ctx &x = w.c;
+    const int16_t *m = cam.m;
+    if (m[4] <= 0) return 0;
+    int32_t horizon = 120 + (256 * m[7]) / m[4];
+    if (m_info->course == 5) horizon += 128 / 2; /* g_parallaxExtraX / 2 on Radiant Emerald */
+    const int32_t h = heading(m[0], m[2]);
+    int32_t scroll = (kPanW - 1) - ((h * kPanW) >> 12) + (kPanW * kPanMult[m_info->course % 6]) / 256;
+    while (scroll >= kPanW) scroll -= kPanW;
+    while (scroll < 0) scroll += kPanW;
+    g_srWorld[kWdHorizon] = (uint32_t)(horizon + 0x8000);
+    g_srWorld[kWdScroll] = (uint32_t)scroll;
+    if (x.used + 1400 > x.words) {
+        g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + 1;
+        return 0;
+    }
+    x.bias = 1 << 28;
+    unsigned prims = 0;
+    const int startX = -(scroll & 255), band0 = scroll >> 8;
+
+    /* water: drawn after the sky, so linked before it (a bucket draws its last link first) */
+    const bool water = m_info->course != 5 && horizon <= kScreenH - 1;
+    if (water) {
+        /* ripple tables (FUN_0045ca28): five scroll counters, eight octaves of four samples; noise index
+         * 1 + 4 row + (sub & 3), row 0 reads zeros. Amplitude screenScale (320 / 640) x (0.2 + 0.1 octave), in
+         * 1/256 pixel: 128 (2 + octave) / 10 */
+        uint16_t *sc = m_waterScroll;
+        sc[0] = (sc[0] + 0x13) & 0xfff;
+        sc[1] = (sc[1] - 0x22) & 0xfff;
+        sc[2] = (sc[2] + 0x19) & 0xfff;
+        sc[3] = (sc[3] - 0x2A) & 0xfff;
+        sc[4] = (sc[4] + 0x1B) & 0xfff;
+        int32_t sA = sc[0], sB = sc[1], sC = sc[2], sD = sc[3], sE = sc[4];
+        int16_t nx[37] = {}, ny[37] = {};
+        for (int f = 0; f < 8; f++) {
+            const int32_t amp = 128 * (2 + f) / 10;
+            for (int sp = 0; sp < 4; sp++) {
+                sA = (sA + 0x190) & 0xfff;
+                sB = (sB - 0x385) & 0xfff;
+                sC = (sC + 0x58D) & 0xfff;
+                const int32_t v1 = kSin[((sA << 2) + (sB << 1) + sC * 3) & 0xfff] / 2048;
+                sD = (sD - 0x4B) & 0xfff;
+                sE = (sE + 0x1EA) & 0xfff;
+                const int32_t v2 = kSin[((sE << 2) + sD) & 0xfff] / 2048;
+                const int idx = (f + 1) * 4 + sp + 1;
+                ny[idx] = (int16_t)((v1 * amp) >> 8); /* x displacement (the game's noiseY) */
+                nx[idx] = (int16_t)((v2 * amp) >> 8); /* y displacement (noiseX) */
+            }
+        }
+        /* bottom fill: from the lowest reach of row 7's bottom corners to the screen's bottom */
+        int fillTop = horizon + 8 * kRowH;
+        int mn = nx[29];
+        for (int k = 30; k <= 32; k++) mn = nx[k] < mn ? nx[k] : mn;
+        fillTop += mn;
+        if (fillTop < kScreenH) {
+            const int top = fillTop < 0 ? 0 : fillTop;
+            uint32_t *q = x.prims + x.used;
+            q[1] = 0x60000000u | m_fillColour;
+            q[2] = xy(0, top);
+            q[3] = xy(kScreenW, kScreenH - top);
+            link(x, q, 3, 0);
+            x.used += 4;
+            prims++;
+        }
+        for (int row = 0; row < 8; row++) {
+            const int yT = horizon + row * kRowH, yB = yT + kRowH;
+            if (yB + 4 < 0 || yT - 4 >= kScreenH) continue;
+            const uint32_t cT = kWater[row], cB = kWater[row + 1];
+            const int rB = row + 1 < 8 ? row + 1 : 7;
+            int bx = startX, bandIdx = band0;
+            while (bx - kSub / 2 <= kScreenW) {
+                const int p = bandIdx >> 1;                       /* panel */
+                const int u0 = (bandIdx & 1) && bandIdx != 6 ? 128 : 0;
+                /* mirrored rows: the horizon row samples the panel's bottom (v 63), row 7 its top (v 1) */
+                const int vT = p * 64 + 64 - 8 * row - (row == 0), vB = p * 64 + 56 - 8 * row + (row == 7);
+                const int subs = bandIdx == 6 ? 4 : 8;
+                for (int sub = 0; sub < subs; sub++) {
+                    const int iL = 1 + row * 4 + (sub & 3), iR = 1 + row * 4 + ((sub + 1) & 3);
+                    const int jL = 1 + rB * 4 + (sub & 3), jR = 1 + rB * 4 + ((sub + 1) & 3);
+                    const int xL = bx + sub * kSub, xR = xL + kSub;
+                    const int xTL = xL + ny[iL], xTR = xR + ny[iR], xBL = xL + ny[jL], xBR = xR + ny[jR];
+                    if (xTL > kScreenW && xBR > kScreenW) continue;
+                    if (xTR < 0 && xBL < 0) continue;
+                    const int uL = u0 + sub * 16, uR = uL + 15;
+                    uint32_t *q = x.prims + x.used;
+                    q[1] = 0x3c000000u | cT;
+                    q[2] = xy(xTL, yT + nx[iL]);
+                    q[3] = (uint32_t)(uL | (vT << 8)) | m_skyClut;
+                    q[4] = cT;
+                    q[5] = xy(xTR, yT + nx[iR]);
+                    q[6] = (uint32_t)(uR | (vT << 8)) | m_skyTpage;
+                    q[7] = cB;
+                    q[8] = xy(xBL, yB + nx[jL]);
+                    q[9] = (uint32_t)(uL | (vB << 8));
+                    q[10] = cB;
+                    q[11] = xy(xBR, yB + nx[jR]);
+                    q[12] = (uint32_t)(uR | (vB << 8));
+                    link(x, q, 12, 0);
+                    x.used += 13;
+                    prims++;
+                }
+                bx += bandIdx == 6 ? kBand / 2 : kBand;
+                bandIdx = bandIdx == 6 ? 0 : bandIdx + 1;
+            }
+        }
+    }
+
+    /* sky strips: from horizon - 128 to the horizon, panorama v 1..63 of the strip's panel */
+    const int top = horizon - kSkyH;
+    if (top <= kScreenH - 1 && horizon >= 0) {
+        int bx = startX, bandIdx = band0;
+        while (bx <= kScreenW) {
+            const int wdt = bandIdx == 6 ? kBand / 2 : kBand;
+            const int p = bandIdx >> 1;
+            const int u0 = (bandIdx & 1) && bandIdx != 6 ? 128 : 0, u1 = u0 + (bandIdx == 6 ? 63 : 127);
+            const int v0 = p * 64 + 1, v1 = p * 64 + 63;
+            uint32_t *q = x.prims + x.used;
+            q[1] = 0x2d808080u; /* raw texture: the game modulates with white */
+            q[2] = xy(bx, top);
+            q[3] = (uint32_t)(u0 | (v0 << 8)) | m_skyClut;
+            q[4] = xy(bx + wdt, top);
+            q[5] = (uint32_t)(u1 | (v0 << 8)) | m_skyTpage;
+            q[6] = xy(bx, horizon);
+            q[7] = (uint32_t)(u0 | (v1 << 8));
+            q[8] = xy(bx + wdt, horizon);
+            q[9] = (uint32_t)(u1 | (v1 << 8));
+            link(x, q, 9, 0);
+            x.used += 10;
+            prims++;
+            bx += wdt;
+            bandIdx = bandIdx == 6 ? 0 : bandIdx + 1;
+        }
+    }
+    /* the sky above the strips: texel (0, 0) stretched (the game's pass 1, to the horizon under the strips) */
+    if (top > 0) {
+        const int bottom = horizon < kScreenH ? horizon : kScreenH;
+        uint32_t *q = x.prims + x.used;
+        q[1] = 0x60000000u | m_skyColour;
+        q[2] = xy(0, 0);
+        q[3] = xy(kScreenW, bottom);
+        link(x, q, 3, 0);
+        x.used += 4;
+        prims++;
+    }
+    return prims;
+}
+
 unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsigned buckets, uint32_t *prims,
                      unsigned words) {
     /* GTE: rotation (rows x, -y, z of the view matrix, times 4), projection */
@@ -836,6 +1051,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
 #endif
     const unsigned slowBefore = x.near + x.big + x.split, cellsBefore = x.cells;
     const unsigned gridBlocks = m_grid ? drawGrid(cam, w) : 0;
+    const unsigned backPrims = m_sky ? drawBackdrop(cam, w) : 0;
     const unsigned gridSlow = x.near + x.big + x.split - slowBefore, gridCells = x.cells - cellsBefore;
 #if SR_PERF
     g_srWorldLines[5] = (uint16_t)(lines() - g0);
@@ -933,6 +1149,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     g_srWorld[kWdGridBlocks] = gridBlocks;
     g_srWorld[kWdGridTiles] = x.gridTiles;
     g_srWorld[kWdGridSlow] = gridSlow;
+    g_srWorld[kWdBackPrims] = backPrims;
     g_srWorld[kWdGridCells] = gridCells;
     g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + dropped;
     g_srWorld[kWdWords] = x.used;

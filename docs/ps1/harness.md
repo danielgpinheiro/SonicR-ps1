@@ -64,7 +64,7 @@ RAM words the runner reads through `sonicr.map`:
 | `g_srStopMessage` | non-zero after `sr::stop()` (red screen with the message; also on the TTY) |
 | `g_srTestStop` | test build: poke 1 to take the stop path |
 | `g_srPose` | P05 bench: the pose of `course1.csv` drawn (default 0) |
-| `g_srWorld[21]` | the world renderer's counts of the last frame, `source/ps1/render/world.hh` `WorldWord`: objects, drawn, faces, flat, back, far, near, big, dropped, buffer words (and most), pose, split, clip-path primitives, clip drops, clip cells, rotating decorations, ground-grid blocks, tiles, tiles on the clip path and their clip cells |
+| `g_srWorld[24]` | the world renderer's counts of the last frame, `source/ps1/render/world.hh` `WorldWord`: objects, drawn, faces, flat, back, far, near, big, dropped, buffer words (and most), pose, split, clip-path primitives, clip drops, clip cells, rotating decorations, ground-grid blocks, tiles, tiles on the clip path and their clip cells, backdrop horizon (+ 0x8000), panorama scroll, backdrop primitives |
 | `g_srWorldTint` | test build: 1 draws the clip path's primitives red (which faces took it), 2 sends every face through the clip path (a crack that goes away is a fast / clip path mismatch) |
 
 ## Reading the numbers

@@ -53,6 +53,7 @@ class DemoScene final : public psyqo::Scene {
   public:
     psyqo::Font<8> *m_font = nullptr;
     PS1Pad *m_pad = nullptr;
+    void setSky(const uint8_t *skyPack) { m_world.setSky(skyPack); } /* P05: from the load test */
     const uint8_t *m_course = nullptr; /* the course pack the boot left resident (checked), or null */
 
   private:

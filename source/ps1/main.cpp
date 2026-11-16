@@ -186,6 +186,7 @@ psyqo::Coroutine<> SrApp::boot() {
             w[sr::kLdArenaMost] = g_srArena[sr::kArCourse][sr::kAsMost];
             if (st == sr::kPkOk && items[row].kind != SRPK_KIND_COURSE) {
                 co_await sr::packUpload(buf, row); /* the frame loop uploads (pack.hh: never a timer here) */
+                if (items[row].kind == SRPK_KIND_SKY) g_scene.setSky(buf); /* P05: page, CLUT, texel (0,0) */
             }
             if (st == sr::kPkOk && items[row].kind == SRPK_KIND_COURSE) course = buf;
             w[sr::kLdStatus] = st;

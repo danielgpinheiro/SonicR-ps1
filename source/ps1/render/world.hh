@@ -35,6 +35,9 @@ enum WorldWord : unsigned {
     kWdGridTiles,  /* ground-grid tiles submitted (all of them in the farthest bucket, behind the track) */
     kWdGridSlow,   /* ground-grid tiles that took the clip path */
     kWdGridCells,  /* ... the clip-path pieces they visited */
+    kWdHorizon,    /* backdrop: horizon line (screen y, + 0x8000) */
+    kWdScroll,     /* backdrop: panorama scroll (0..1663, 1/256 of a strip) */
+    kWdBackPrims,  /* backdrop primitives: sky rectangle and strips, water quads, water fill */
     kWdCount
 };
 
@@ -52,6 +55,9 @@ class World {
   public:
     bool bind(const uint8_t *pack); /* a course pack that passed packCheck */
     bool bound() const { return m_info != nullptr; }
+    /* The sky panorama in VRAM (a sky pack that passed packCheck and was uploaded): its page, CLUT and the colour
+     * of texel (0, 0), which the game stretches over the sky above the strips and tints for the water fill. */
+    void setSky(const uint8_t *skyPack);
 
     /* Draw into the ordering table (its m_table + 1, `buckets` entries) from the primitive buffer `prims` of
      * `words` words. Returns the faces drawn. */
@@ -60,6 +66,7 @@ class World {
 
   private:
     unsigned drawGrid(const Camera &cam, WorldCtx &w);
+    unsigned drawBackdrop(const Camera &cam, WorldCtx &w);
 
     const SrCourseInfo *m_info = nullptr;
     const SrPart *m_parts = nullptr;
@@ -74,6 +81,10 @@ class World {
     const SrTexRef *m_gtrf = nullptr;
     const uint8_t *m_tmap = nullptr;
     uint32_t m_gridBlocks[32] = {};     /* bit b of word r: 4 x 4-tile block (r, b) holds a tile that is drawn */
+    bool m_sky = false;
+    uint32_t m_skyTpage = 0, m_skyClut = 0; /* GP0 texpage attribute and CLUT word, in the high halves */
+    uint32_t m_skyColour = 0, m_fillColour = 0; /* GP0 colours: texel (0, 0); texel (0, 0) x the water fill tint */
+    uint16_t m_waterScroll[5] = {};     /* the game's g_waterScrollA..E (render_track_d3d.c) */
 };
 
 }  // namespace sr
