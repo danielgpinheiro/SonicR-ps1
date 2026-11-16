@@ -6,8 +6,9 @@
 #define SR_MEMPLAN_H
 
 /* Course arena (platform/arena.hh kArCourse): the course pack is read whole into it and used in place
- * (asset-format.md). 544 KiB = CRS3.PAK (557,056 bytes), the largest course pack of format 7; the racers' share
- * is set in P06 WP3 (memory-model.md). */
+ * (asset-format.md). 544 KiB = CRS3.PAK (557,056 bytes), the largest course pack (format 8). The race's whole
+ * main-RAM budget, the stores' capacities (SR_* in source/sdl/src/sonicr_types.h) and their measured peaks:
+ * docs/ps1/memory-model.md. */
 #define SR_ARENA_COURSE_BYTES (544u * 1024u)
 #define SR_ARENA_RESIDENT_BYTES (64u * 1024u)
 #define SR_ARENA_SCREEN_BYTES (96u * 1024u)
