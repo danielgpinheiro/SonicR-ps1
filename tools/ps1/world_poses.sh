@@ -36,7 +36,7 @@ mkdir -p "$(dirname "$OUT")"
 CAPARG=()
 [ $SHOTS -eq 1 ] && CAPARG=(--capture "$CAPS")
 tools/ps1/headless.sh --kind "$KIND" --frames "$END" "${CAPARG[@]}" "${POKES[@]}" --timeout 600 \
-    --watch "g_srPose,g_srWorld:24${WATCH:+,$WATCH}" --out "$OUT" ${ARGS[@]+"${ARGS[@]}"} >"$OUT.txt" 2>&1
+    --watch "g_srPose,g_srWorld:27${WATCH:+,$WATCH}" --out "$OUT" ${ARGS[@]+"${ARGS[@]}"} >"$OUT.txt" 2>&1
 ST=$?
 grep -aE '^---' "$OUT.txt"
 [ $ST -eq 0 ] || { echo "world_poses.sh: FAIL (headless.sh exit $ST; see $OUT.txt)"; exit $ST; }
@@ -44,7 +44,7 @@ python3 - "$OUT.txt" "$OUT/poses.csv" "$T0" "$N" <<'PY'
 import re, sys
 names = ["objects", "drawn", "faces", "flat", "back", "far", "near", "big", "dropped", "words", "words_most", "pose",
          "split", "slow_prims", "clip_drop", "cells", "rotated", "grid_blocks", "grid_tiles",
-         "grid_slow", "grid_cells", "horizon", "scroll", "back_prims"]
+         "grid_slow", "grid_cells", "horizon", "scroll", "back_prims", "fogged", "band_rows", "fade"]
 t0, n = int(sys.argv[3]), int(sys.argv[4])
 rows = {}
 for l in open(sys.argv[1], errors="replace"):

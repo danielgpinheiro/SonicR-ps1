@@ -22,6 +22,8 @@
  * (v0, v2, v3), bit 2 no cull), off the screen, too large for the GPU or strongly foreshortened near the eye (clip
  * path), else a GP0 3Ch / 2Ch (flat) / 34h packet.
  *
+ * Distance fade (WP8): see kFadeDefault; the clip path fades its corners as the fast path does.
+ *
  * Clip path (WP3): the corners again through RTPS for their camera-space position (MAC1-3), pieces split at
  * midpoints in camera space and tested against the view frustum before any division; a piece crossing the near
  * plane (32 world units, the GTE's limit) is clipped (Sutherland-Hodgman) and projected on the CPU.
@@ -64,6 +66,11 @@ volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (bu
 #if SR_TEST
 volatile uint32_t g_srWorldTint; /* poked by the harness */
 #endif
+#if SR_TEST || SR_PERF
+/* Distance fade variant (WP8), poked by the harness: 0 the default (kFadeDefault), 1 cull at the fog end only,
+ * 2 + vertex colours towards the horizon tone, 3 + one semi-transparent band. */
+volatile uint32_t g_srWorldFade;
+#endif
 
 namespace sr {
 
@@ -97,6 +104,10 @@ constexpr int kEdgeSpan = 64;          /* pixels, |dx| + |dy| */
 constexpr int kEdgeMaxW = 511, kEdgeMaxH = 255;
 constexpr int32_t kNearSplit = 256;    /* quarter units, |dx| + |dy| + |dz|: 64 world units */
 constexpr unsigned kMaxDepth = 7;
+/* Distance fade (D8, WP8): 2 = vertex colours towards the horizon tone over 0.7..0.9 of the far distance, faces
+ * wholly past 0.9 culled (the game's rule). Measured on the 20 poses: 43 % of the drawn faces fade, +7 % CPU; the
+ * band (3) costs 2 % more and draws a rectangle edge across the sky; 1 (cull only) shows the pop. P09 tunes the tone. */
+constexpr unsigned kFadeDefault = 2;
 
 enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
 
@@ -165,7 +176,27 @@ struct Ctx {
     const SrVertex *verts; /* the current object's vertices (colours; the clip path reloads its corners) */
     const int32_t *rot; /* the GTE's rotation now: the view (rows x 4, 4.12), or view x L for a rotating decoration */
     int32_t tr[3];      /* the GTE's translation now (quarter units) */
+    /* distance fade (D8; the game's fog: opaque to 0.7 of the far distance, gone past 0.9), quarter units */
+    unsigned fade;           /* 1 cull at the fog end, 2 + colour fade, 3 + semi-transparent band */
+    int32_t fog0, fog1;      /* 0.7 and 0.9 of the far distance */
+    int32_t fogK;            /* 256 * 4096 / (fog1 - fog0) */
+    int32_t bandZ;           /* the band's depth: faces deeper than this have it drawn over them */
+    uint32_t hr, hg, hb;     /* the horizon tone, 0..255 per channel */
+    int bandTop, bandBottom; /* screen rows covered by faces deeper than bandZ */
+    unsigned fogged;         /* faces drawn with faded colours */
 };
+
+/* A GPU colour faded towards the horizon tone at depth z (quarter units): linear over (fog0, fog1]. The GPU's
+ * texture modulation multiplies (texel x colour / 128), so the far track takes the horizon's tint and brightness;
+ * it cannot become the horizon's colour (the PC fades alpha, which a PS1 textured polygon cannot do cheaply). */
+inline uint32_t fogColour(const Ctx &x, uint32_t c, int32_t z) {
+    if (z <= x.fog0) return c;
+    int32_t t = ((z - x.fog0) * x.fogK) >> 12;
+    if (t > 256) t = 256;
+    const int32_t r = c & 0xff, g = (c >> 8) & 0xff, b = (c >> 16) & 0xff;
+    return (uint32_t)(r + ((((int32_t)x.hr - r) * t) >> 8)) | ((uint32_t)(g + ((((int32_t)x.hg - g) * t) >> 8)) << 8) |
+           ((uint32_t)(b + ((((int32_t)x.hb - b) * t) >> 8)) << 16);
+}
 
 /* The game's object test (render_track_sdl.c: past the far distance, behind the eye, projected sphere off the
  * screen), its projections cross-multiplied instead of divided (the same decision up to the game's rounding). */
@@ -350,10 +381,11 @@ void emitPoly(Ctx &x, const Face &f, CV *const *p, const uint32_t *xy, unsigned 
     }
 #if SR_TEST
     /* test build: g_srWorldTint = 1 draws the clip path's primitives flat red (which faces took it) */
-    auto colour = [&](unsigned k) { return g_srWorldTint == 1 ? 0x0000c0u : f.flat ? f.flat : cvColour(*p[k]); };
+    auto colour0 = [&](unsigned k) { return g_srWorldTint == 1 ? 0x0000c0u : f.flat ? f.flat : cvColour(*p[k]); };
 #else
-    auto colour = [&](unsigned k) { return f.flat ? f.flat : cvColour(*p[k]); };
+    auto colour0 = [&](unsigned k) { return f.flat ? f.flat : cvColour(*p[k]); };
 #endif
+    auto colour = [&](unsigned k) { return x.fade >= 2 ? fogColour(x, colour0(k), p[k]->z) : colour0(k); };
     auto tri = [&](unsigned a, unsigned b, unsigned c) {
         uint32_t *q = x.prims + x.used;
         q[1] = 0x34000000u | colour(a);
@@ -552,6 +584,66 @@ __attribute__((noinline)) void slowFace(Ctx &x, bool quad, const unsigned *s, ui
 
 /* ---- fast path ------------------------------------------------------------------------------------------- */
 
+/* A fast-path face in the fade band (some vertex past fog0): colours faded per vertex (a flat face by its mean
+ * depth), and its rows added to the band's when it sorts behind the band. Out of line: few faces take it. */
+__attribute__((noinline)) void fadedFace(Ctx &x, bool quad, uint32_t *q, uint32_t a, uint32_t b, uint32_t c,
+                                         uint32_t d, int32_t z0, int32_t z1, int32_t z2, int32_t z3, unsigned s0,
+                                         unsigned s1, unsigned s2, unsigned s3, uint32_t flat, uint32_t clut,
+                                         uint32_t tpage, const SrTexRef &t) {
+    const SrVertex *vt = x.verts;
+    const int32_t sum = quad ? z0 + z1 + z2 + z3 : z0 + z1 + 2 * z2;
+    if (x.fade >= 3 && sum > 4 * x.bandZ) {
+        const int ys[4] = {sy(a), sy(b), sy(c), sy(d)};
+        for (int y : ys) {
+            if (y < x.bandTop) x.bandTop = y;
+            if (y > x.bandBottom) x.bandBottom = y;
+        }
+    }
+    x.fogged++;
+    if (quad && flat) {
+        q[1] = 0x2c000000u | fogColour(x, flat, sum >> 2);
+        q[2] = a;
+        q[3] = uv(t, 0) | clut;
+        q[4] = b;
+        q[5] = uv(t, 1) | tpage;
+        q[6] = d;
+        q[7] = uv(t, 3);
+        q[8] = c;
+        q[9] = uv(t, 2);
+        link(x, q, 9, sum);
+        x.used += 10;
+        x.flat++;
+    } else if (quad) {
+        q[1] = 0x3c000000u | fogColour(x, gpuColour(vt[s0].rgb), z0);
+        q[2] = a;
+        q[3] = uv(t, 0) | clut;
+        q[4] = fogColour(x, gpuColour(vt[s1].rgb), z1);
+        q[5] = b;
+        q[6] = uv(t, 1) | tpage;
+        q[7] = fogColour(x, gpuColour(vt[s3].rgb), z3);
+        q[8] = d;
+        q[9] = uv(t, 3);
+        q[10] = fogColour(x, gpuColour(vt[s2].rgb), z2);
+        q[11] = c;
+        q[12] = uv(t, 2);
+        link(x, q, 12, sum);
+        x.used += 13;
+    } else {
+        q[1] = 0x34000000u | fogColour(x, gpuColour(vt[s0].rgb), z0);
+        q[2] = a;
+        q[3] = uv(t, 0) | clut;
+        q[4] = fogColour(x, gpuColour(vt[s1].rgb), z1);
+        q[5] = b;
+        q[6] = uv(t, 1) | tpage;
+        q[7] = fogColour(x, gpuColour(vt[s2].rgb), z2);
+        q[8] = c;
+        q[9] = uv(t, 2);
+        link(x, q, 9, sum);
+        x.used += 10;
+    }
+    x.faces++;
+}
+
 /* One face: slots s0..s3 (indices into the object's vertices; a triangle passes s3 = s2 and quad = false). The
  * caller has checked that the primitive buffer has room for the object. */
 __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, unsigned s1, unsigned s2, unsigned s3,
@@ -561,7 +653,8 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
     const int32_t zmax2 = z2 > z3 ? z2 : z3, zmin2 = z2 < z3 ? z2 : z3;
     if (zmax2 > zmax) zmax = zmax2;
     if (zmin2 < zmin) zmin = zmin2;
-    if (zmax > x.far4) {
+    /* the game's rules: a vertex past the far distance, or every vertex past the fog end (fully transparent) */
+    if (zmax > x.far4 || zmin > x.fog1) {
         x.far++;
         return;
     }
@@ -604,6 +697,10 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
     uint32_t *q = x.prims + x.used;
     const uint32_t clut = (uint32_t)t.clut << 16, tpage = (uint32_t)t.tpage << 16;
     const SrVertex *vt = x.verts;
+    if (zmax > x.fog0 && x.fade >= 2) {
+        fadedFace(x, quad, q, a, b, c, d, z0, z1, z2, z3, s0, s1, s2, s3, flat, clut, tpage, t);
+        return;
+    }
     if (quad && flat) {
         /* GP0 2Ch: flat-shaded textured quad, GPU order slots 0, 1, 3, 2 */
         q[1] = 0x2c000000u | flat;
@@ -863,6 +960,16 @@ void World::setSky(const uint8_t *pack) {
     m_skyColour = r | (g << 8) | (b << 16);
     /* the water fill: texel (0, 0) x 0xBFDFFF (the gradient's last entry), modulated as the game does */
     m_fillColour = (r * 0xBF / 255) | ((g * 0xDF / 255) << 8) | ((b * 0xFF / 255) << 16);
+    /* the horizon tone: the panorama's mean colour (every 4th texel of each row), what a faded far face shows
+     * through on the PC (its bottom row alone is the dark coast and sea: the far track went dark, WP8) */
+    uint32_t sr = 0, sg = 0, sb = 0;
+    for (unsigned i = 0; i < 65536; i += 4) {
+        __builtin_memcpy(&c, pix + 65536 + 2 * pix[i], 2);
+        sr += c & 31;
+        sg += (c >> 5) & 31;
+        sb += (c >> 10) & 31;
+    }
+    m_horizon = ((sr * 8) >> 14) | (((sg * 8) >> 14) << 8) | (((sb * 8) >> 14) << 16);
 }
 
 /* Sky and water reflection, the game's 2D backdrop, into the farthest bucket after the grid (so drawn before it):
@@ -1036,6 +1143,19 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.prims = prims;
     x.words = words;
     x.rot = view;
+    x.fade = kFadeDefault;
+#if SR_TEST || SR_PERF
+    if (g_srWorldFade >= 1 && g_srWorldFade <= 3) x.fade = g_srWorldFade;
+#endif
+    x.fog0 = x.far4 / 10 * 7;
+    x.fog1 = x.far4 / 10 * 9;
+    x.fogK = (256 << 12) / (x.fog1 - x.fog0 > 0 ? x.fog1 - x.fog0 : 1);
+    x.bandZ = (x.fog0 + x.fog1) / 2;
+    x.hr = m_horizon & 0xff;
+    x.hg = (m_horizon >> 8) & 0xff;
+    x.hb = (m_horizon >> 16) & 0xff;
+    x.bandTop = 0x7fff;
+    x.bandBottom = -0x7fff;
     unsigned objects = 0, drawn = 0, dropped = 0, rotated = 0;
 #if SR_PERF
     uint32_t lap[4] = {};
@@ -1125,6 +1245,25 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         SR_LAP(2);
     }
 
+    /* the semi-transparent band (fade 3): one rectangle in the horizon tone, (B + F) / 2, over the rows of the faces
+     * deeper than bandZ, linked at that depth so everything nearer draws over it. Its blend mode is the last
+     * texpage's (every texture reference here has ABR 0). */
+    unsigned bandRows = 0;
+    if (x.fade >= 3 && x.bandTop <= x.bandBottom && x.used + 4 <= words) {
+        const int top = x.bandTop < 0 ? 0 : x.bandTop;
+        const int bottom = x.bandBottom > kScreenH - 1 ? kScreenH - 1 : x.bandBottom;
+        if (top <= bottom) {
+            uint32_t *q = x.prims + x.used;
+            q[1] = 0x62000000u | m_horizon;
+            q[2] = xy(0, top);
+            q[3] = xy(kScreenW, bottom - top + 1);
+            x.bias = 0;
+            link(x, q, 3, 4 * x.bandZ);
+            x.used += 4;
+            bandRows = (unsigned)(bottom - top + 1);
+        }
+    }
+
 #if SR_PERF
     SR_LAP(0);
     g_srWorldLines[0] = lap[0];
@@ -1151,6 +1290,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     g_srWorld[kWdGridSlow] = gridSlow;
     g_srWorld[kWdBackPrims] = backPrims;
     g_srWorld[kWdGridCells] = gridCells;
+    g_srWorld[kWdFogged] = x.fogged;
+    g_srWorld[kWdBandRows] = bandRows;
+    g_srWorld[kWdFade] = x.fade;
     g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + dropped;
     g_srWorld[kWdWords] = x.used;
     if (x.used > g_srWorld[kWdWordsMost]) g_srWorld[kWdWordsMost] = x.used;

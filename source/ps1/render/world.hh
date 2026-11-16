@@ -38,6 +38,9 @@ enum WorldWord : unsigned {
     kWdHorizon,    /* backdrop: horizon line (screen y, + 0x8000) */
     kWdScroll,     /* backdrop: panorama scroll (0..1663, 1/256 of a strip) */
     kWdBackPrims,  /* backdrop primitives: sky rectangle and strips, water quads, water fill */
+    kWdFogged,     /* distance fade: faces drawn with faded colours */
+    kWdBandRows,   /* ... screen rows under the semi-transparent band */
+    kWdFade,       /* ... the variant drawn (1 cull at the fog end, 2 + colours, 3 + band) */
     kWdCount
 };
 
@@ -84,6 +87,7 @@ class World {
     bool m_sky = false;
     uint32_t m_skyTpage = 0, m_skyClut = 0; /* GP0 texpage attribute and CLUT word, in the high halves */
     uint32_t m_skyColour = 0, m_fillColour = 0; /* GP0 colours: texel (0, 0); texel (0, 0) x the water fill tint */
+    uint32_t m_horizon = 0x808080;      /* the distance fade's horizon tone (GP0 colour) */
     uint16_t m_waterScroll[5] = {};     /* the game's g_waterScrollA..E (render_track_d3d.c) */
 };
 
