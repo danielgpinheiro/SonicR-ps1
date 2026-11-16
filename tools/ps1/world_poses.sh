@@ -25,6 +25,8 @@ OUT=${OUT:-build/ps1/$KIND/hl/poses}
 N=$(($(grep -cv '^#' tests/ps1/poses/course1.csv) - 1))
 T0=721
 POKES=()
+# the test build's water ripple restarts every frame: pictures independent of the frame count (build comparisons)
+[ "$KIND" = test ] && POKES+=(--poke "g_srWaterStill=1@1")
 CAPS=
 for ((i = 0; i < N; i++)); do
     POKES+=(--poke "g_srPose=$i@$((T0 + 60 * i))")

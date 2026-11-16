@@ -55,6 +55,14 @@ void sr_stripFaces(void *x, const SrStripFace *sf, unsigned n, const SrTexRef *t
 void sr_decoFaces(void *x, const SrDecoFace *df, unsigned n, const SrTexRef *tref);
 void sr_gridTiles(void *x, const uint8_t *tm, const uint8_t *gvis, const SrTexRef *gtrf, uint32_t colour);
 void sr_gridLean(void *x, const uint8_t *tm, const uint8_t *gvis, const SrTexRef *gtrf, uint32_t colour);
+struct SrGridCorners {
+    int32_t x0, z0, sx, sz;
+    uint32_t rgbHi;
+    SrVertex *gv;
+    uint32_t *xy;
+    int32_t *z;
+};
+void sr_gridCorners(const SrGridCorners *g);
 void sr_faceOut(void *x, unsigned quad, uint32_t s01, uint32_t s23, uint32_t flat, unsigned flags, const SrTexRef *t);
 }
 
@@ -103,7 +111,9 @@ volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (bu
 #endif
 
 #if SR_TEST
-volatile uint32_t g_srWorldTint; /* poked by the harness */
+volatile uint32_t g_srWorldTint;  /* poked by the harness */
+volatile uint32_t g_srWaterStill; /* 1: the water's ripple counters restart every frame (pictures that do not depend on
+                                     how many frames a pose took: build-to-build comparisons, world_poses.sh) */
 #endif
 #if SR_PERF
 volatile uint32_t g_srExp; /* WP9 experiment: 1 no face loops, 2 return at once, 3 after the back-face test, 4 before the packet */
@@ -1571,6 +1581,13 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
                 continue;
             }
             blocks++;
+#if WORLD_ASM
+            /* built in registers and transformed at once (hot.S): the same records and SXY / SZ as below */
+            s_xy = s_xySp;
+            s_z = s_zSp;
+            const SrGridCorners gc = {x0, z0, g.sx, g.sz, (uint32_t)g.rgb << 16, gv, s_xySp, s_zSp};
+            sr_gridCorners(&gc);
+#else
             SrVertex *v = gv;
             int32_t zz = z0;
             for (unsigned j = 0; j < 5; j++, zz += g.sz) {
@@ -1583,6 +1600,7 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
                 }
             }
             transform(gv, 25);
+#endif
             SR_GLAP(1);
             const uint8_t *tm = m_tmap + (br * 4) * 256 + bc * 4;
             if (colour && easyGridBlock(cam, x, (x0 + 2 * g.sx) >> 4, (z0 + 2 * g.sz) >> 4, tight, tileDiag)) {
@@ -1741,6 +1759,9 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
          * 1 + 4 row + (sub & 3), row 0 reads zeros. Amplitude screenScale (320 / 640) x (0.2 + 0.1 octave), in
          * 1/256 pixel: 128 (2 + octave) / 10 */
         uint16_t *sc = m_waterScroll;
+#if SR_TEST
+        if (g_srWaterStill) sc[0] = sc[1] = sc[2] = sc[3] = sc[4] = 0;
+#endif
         sc[0] = (sc[0] + 0x13) & 0xfff;
         sc[1] = (sc[1] - 0x22) & 0xfff;
         sc[2] = (sc[2] + 0x19) & 0xfff;

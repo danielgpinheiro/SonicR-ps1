@@ -1086,3 +1086,64 @@ sr_gridTiles:
     b .Lg_next
     nop
     .size sr_gridTiles, . - sr_gridTiles
+
+/* ---------------------------------------------------------------------------------------------------------- */
+/* void sr_gridCorners(const GridCorners *g): the 25 corners of a ground block (j * 5 + i at x0 + i sx, z0 + j sz,
+ * 1/16 world units, >> 4 as drawGrid built them), built in registers and sent through RTPT three at a time; the
+ * corner records (for the clip path) and SXY / SZ written as transform() writes them (27 slots, the last two
+ * spare). g: x0, z0, sx, sz, rgb << 16, SrVertex *gv, uint32_t *xy, int32_t *z. */
+.macro GCORNER r0, r1
+    sra $a1, $t8, 4
+    andi $a1, $a1, 0xffff
+    sra $a2, $t9, 4
+    andi $a2, $a2, 0xffff
+    or $a2, $a2, $t4
+    sw $a1, 0($t5)
+    sw $a2, 4($t5)
+    mtc2 $a1, \r0
+    mtc2 $a2, \r1
+    addiu $t5, $t5, 8
+    addiu $v0, $v0, 1          /* next column, or the next row's first */
+    addu $t8, $t8, $t2
+    xori $at, $v0, 5
+    bnez $at, 71f
+    nop
+    move $v0, $zero
+    move $t8, $t0
+    addu $t9, $t9, $t3
+71:
+.endm
+
+    .global sr_gridCorners
+    .type sr_gridCorners, @function
+    .align 2
+sr_gridCorners:
+    lw $t0, 0($a0)
+    lw $t1, 4($a0)
+    lw $t2, 8($a0)
+    lw $t3, 12($a0)
+    lw $t4, 16($a0)
+    lw $t5, 20($a0)
+    lw $t6, 24($a0)
+    lw $t7, 28($a0)
+    move $t8, $t0
+    move $t9, $t1
+    move $v0, $zero
+    li $v1, 9
+1:  GCORNER $0, $1
+    GCORNER $2, $3
+    GCORNER $4, $5
+    cop2 0x0280030             /* RTPT */
+    swc2 $12, 0($t6)
+    swc2 $13, 4($t6)
+    swc2 $14, 8($t6)
+    swc2 $17, 0($t7)
+    swc2 $18, 4($t7)
+    swc2 $19, 8($t7)
+    addiu $t6, $t6, 12
+    addiu $v1, $v1, -1
+    bnez $v1, 1b
+    addiu $t7, $t7, 12
+    jr $ra
+    nop
+    .size sr_gridCorners, . - sr_gridCorners
