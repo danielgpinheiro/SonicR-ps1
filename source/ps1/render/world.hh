@@ -71,6 +71,7 @@ class World {
   private:
     unsigned drawGrid(const Camera &cam, WorldCtx &w);
     unsigned drawBackdrop(const Camera &cam, WorldCtx &w);
+    void drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const SrDeco &d);
 
     const SrCourseInfo *m_info = nullptr;
     const SrPart *m_parts = nullptr;
@@ -79,6 +80,7 @@ class World {
     const SrDeco *m_decos = nullptr;
     const SrVertex *m_dv = nullptr;
     const SrDecoFace *m_df = nullptr;
+    const SrDecoCluster *m_dcl = nullptr; /* pieces of the large static decorations (DCLU) */
     const SrTexRef *m_tref = nullptr;
     const SrGridInfo *m_grid = nullptr; /* null on Radiant Emerald */
     const uint8_t *m_gvis = nullptr;

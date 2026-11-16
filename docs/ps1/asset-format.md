@@ -1,4 +1,4 @@
-# Asset format — the packs `srconv` writes (format version 4)
+# Asset format — the packs `srconv` writes (format version 5)
 
 Date: 2026-11-15 (P04-A). Single definition: `tools/ps1/srconv/formats.py`; the console's header
 `source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
@@ -114,7 +114,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `nblocks` | `uint16_t` |
 | `reserved` | `uint16_t` |
 
-**Part** (28 bytes) — track part; origin in game axes (z negated); index order = the file's (the logic indexes parts)
+**Part** (28 bytes) — track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts)
 
 | Field | Type |
 |---|---|
@@ -148,7 +148,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `reserved` | `uint8_t` |
 | `flat` | `uint16_t` |
 
-**Deco** (44 bytes) — decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position)
+**Deco** (48 bytes) — decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order)
 
 | Field | Type |
 |---|---|
@@ -168,6 +168,21 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `ntris` | `uint16_t` |
 | `nquads` | `uint16_t` |
 | `flags` | `uint16_t` |
+| `cfirst` | `uint16_t` |
+| `ccount` | `uint16_t` |
+
+**DecoCluster** (16 bytes) — a piece of a large static decoration: sphere centre (local, as the vertices) and radius bounding its vertices; vertices vfirst.. and faces ffirst.., both relative to the decoration's; its faces use only its vertices (a vertex two pieces share is stored twice)
+
+| Field | Type |
+|---|---|
+| `cx` | `int16_t` |
+| `cy` | `int16_t` |
+| `cz` | `int16_t` |
+| `radius` | `uint16_t` |
+| `vfirst` | `uint16_t` |
+| `vcount` | `uint16_t` |
+| `ffirst` | `uint16_t` |
+| `nfaces` | `uint16_t` |
 
 **DecoFace** (8 bytes) — vertex indices (relative to the decoration, 9 bits: low byte here, bit 8 in `hi` bit k for index k) in the game's slot order +0x20..+0x26; triangles repeat index 2 in slot 3; flags = the file's low 7 bits, bit 7 = quad
 
@@ -195,6 +210,17 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `v2` | `uint8_t` |
 | `u3` | `uint8_t` |
 | `v3` | `uint8_t` |
+
+**GridInfo** (20 bytes) — ground grid (RenderPlayfieldGridD3D): corner (x0, z0) and the step of one tile along x and z, 1/16 world units (game axes, the game's floats rounded); tile (row r, column c) spans x0 + c sx .. + sx, z0 + r sz .. + sz at y = 0, its tile number TMAP[r * 256 + c], c and r < 128; rgb = the game's grid colour (0xE0 grey, 15-bit)
+
+| Field | Type |
+|---|---|
+| `x0` | `int32_t` |
+| `z0` | `int32_t` |
+| `sx` | `int32_t` |
+| `sz` | `int32_t` |
+| `rgb` | `uint16_t` |
+| `reserved` | `uint16_t` |
 
 **Sub** (12 bytes) — hidden-object sub-entry exactly as the game stores it: X, Z, -Y
 
@@ -248,12 +274,16 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `DECO` | Deco | decorations |
 | `DVTX` | Vertex | decoration vertices |
 | `DFAC` | DecoFace | decoration triangles and quads |
+| `DCLU` | DecoCluster | pieces of the large static decorations (each culled on its own) |
 | `TREF` | TexRef | texture references (VRAM positions final) |
 | `SUBS` | Sub | hidden-object sub-entries |
 | `POSN` | bytes | the seven position sections: 7 x u32 count, then the int32 triples as the game stores them (sections 1-6: X, Y, -Z; section 3 >> 12; section 7: s0, -s1, s2) |
 | `TERR` | bytes | the .TER file, byte for byte |
 | `TMAP` | bytes | the .MAP tile map, byte for byte (65,536) |
 | `AIDT` | bytes | the AISTUFF file as LoadAI leaves it in memory (sections 1 and 2 byte-swapped) |
+| `GRID` | GridInfo | the ground grid (not on Radiant Emerald) |
+| `GVIS` | bytes | 120 bytes: tile t is drawn when byte t != 0 (the game's g_gridColorTable row) |
+| `GTRF` | TexRef | 120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT |
 
 **Sections of a texture pack (kind 2)**
 
@@ -270,4 +300,3 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 |---|---|---|
 | `INFO` | SkyInfo | position |
 | `PIXL` | bytes | 832x64 indices as four 256x64 panels (128 halfwords a row), then the 256-entry CLUT |
-

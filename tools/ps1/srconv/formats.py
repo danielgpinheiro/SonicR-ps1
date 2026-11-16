@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 4  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9)
+VERSION = 5  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -41,11 +41,16 @@ RECORDS = {
                   "track face f of a part uses vertices 2f, 2f+1, 2f+3, 2f+2 (slots 0..3); "
                   "flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per "
                   "channel, `flat` = their mean as 15-bit colour (0 when not flat)"),
-    "Deco": ("<iiiiiihhhHHHHHHH", ["px", "py", "pz", "kx", "ky", "kz", "rx", "ry", "rz", "radius",
-                                   "vfirst", "vcount", "ffirst", "ntris", "nquads", "flags"],
+    "Deco": ("<iiiiiihhhHHHHHHHHH", ["px", "py", "pz", "kx", "ky", "kz", "rx", "ry", "rz", "radius",
+                                     "vfirst", "vcount", "ffirst", "ntris", "nquads", "flags", "cfirst", "ccount"],
              "decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the "
              "game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) "
-             "local + pivot, culled at the pivot; else pivot + local, culled at the position)"),
+             "local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from "
+             "DCLU[cfirst] (0: none; then faces and vertices are in the file's order)"),
+    "DecoCluster": ("<hhhHHHHH", ["cx", "cy", "cz", "radius", "vfirst", "vcount", "ffirst", "nfaces"],
+                    "a piece of a large static decoration: sphere centre (local, as the vertices) and radius "
+                    "bounding its vertices; vertices vfirst.. and faces ffirst.., both relative to the "
+                    "decoration's; its faces use only its vertices (a vertex two pieces share is stored twice)"),
     "DecoFace": ("<BBBBHBB", ["i0", "i1", "i2", "i3", "tref", "flags", "hi"],
                  "vertex indices (relative to the decoration, 9 bits: low byte here, bit 8 in `hi` bit k for "
                  "index k) in the game's slot order +0x20..+0x26; triangles repeat index 2 in slot 3; "
@@ -79,6 +84,7 @@ SECTIONS = {
         ("DECO", "Deco", "decorations"),
         ("DVTX", "Vertex", "decoration vertices"),
         ("DFAC", "DecoFace", "decoration triangles and quads"),
+        ("DCLU", "DecoCluster", "pieces of the large static decorations (each culled on its own)"),
         ("TREF", "TexRef", "texture references (VRAM positions final)"),
         ("SUBS", "Sub", "hidden-object sub-entries"),
         ("POSN", None, "the seven position sections: 7 x u32 count, then the int32 triples as the game stores "

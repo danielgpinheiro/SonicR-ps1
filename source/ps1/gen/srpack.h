@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 4
+#define SRPK_VERSION 5
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -83,7 +83,7 @@ struct SrStripFace {
 };
 static_assert(sizeof(struct SrStripFace) == 6, "SrStripFace");
 
-/* decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position) */
+/* decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order) */
 struct SrDeco {
     int32_t px;
     int32_t py;
@@ -101,8 +101,23 @@ struct SrDeco {
     uint16_t ntris;
     uint16_t nquads;
     uint16_t flags;
+    uint16_t cfirst;
+    uint16_t ccount;
 };
-static_assert(sizeof(struct SrDeco) == 44, "SrDeco");
+static_assert(sizeof(struct SrDeco) == 48, "SrDeco");
+
+/* a piece of a large static decoration: sphere centre (local, as the vertices) and radius bounding its vertices; vertices vfirst.. and faces ffirst.., both relative to the decoration's; its faces use only its vertices (a vertex two pieces share is stored twice) */
+struct SrDecoCluster {
+    int16_t cx;
+    int16_t cy;
+    int16_t cz;
+    uint16_t radius;
+    uint16_t vfirst;
+    uint16_t vcount;
+    uint16_t ffirst;
+    uint16_t nfaces;
+};
+static_assert(sizeof(struct SrDecoCluster) == 16, "SrDecoCluster");
 
 /* vertex indices (relative to the decoration, 9 bits: low byte here, bit 8 in `hi` bit k for index k) in the game's slot order +0x20..+0x26; triangles repeat index 2 in slot 3; flags = the file's low 7 bits, bit 7 = quad */
 struct SrDecoFace {
@@ -184,8 +199,8 @@ struct SrSkyInfo {
 static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 
 /* Section ids of each kind in file order (a pack may leave one out, never reorder them). */
-#define SRPK_NSEC_COURSE 16
-static const uint32_t srpkSectionsCourse[16] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F')};
+#define SRPK_NSEC_COURSE 17
+static const uint32_t srpkSectionsCourse[17] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F')};
 #define SRPK_NSEC_TEX 4
 static const uint32_t srpkSectionsTex[4] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M')};
 #define SRPK_NSEC_SKY 2

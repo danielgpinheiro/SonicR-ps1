@@ -847,7 +847,7 @@ inline unsigned screenTest(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
 
 __attribute__((noinline)) void stripFaces(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
 #if SR_PERF
-    if (g_srExp == 1) return;
+    if (g_srExp == 1 || g_srExp == 7) return;
     const unsigned ex = g_srExp;
 #endif
     uint32_t *q = x.prims + x.used;
@@ -948,7 +948,7 @@ __attribute__((noinline)) void stripFaces(Ctx &x, const SrStripFace *sf, unsigne
 
 __attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned n, const SrTexRef *tref) {
 #if SR_PERF
-    if (g_srExp == 1) return;
+    if (g_srExp == 1 || g_srExp == 6) return;
     const unsigned ex = g_srExp;
 #endif
     uint32_t *q = x.prims + x.used;
@@ -1292,6 +1292,7 @@ bool World::bind(const uint8_t *pack) {
     m_decos = reinterpret_cast<const SrDeco *>(sec(SRPK_ID('D', 'E', 'C', 'O')));
     m_dv = reinterpret_cast<const SrVertex *>(sec(SRPK_ID('D', 'V', 'T', 'X')));
     m_df = reinterpret_cast<const SrDecoFace *>(sec(SRPK_ID('D', 'F', 'A', 'C')));
+    m_dcl = reinterpret_cast<const SrDecoCluster *>(sec(SRPK_ID('D', 'C', 'L', 'U')));
     m_tref = reinterpret_cast<const SrTexRef *>(sec(SRPK_ID('T', 'R', 'E', 'F')));
     m_grid = reinterpret_cast<const SrGridInfo *>(sec(SRPK_ID('G', 'R', 'I', 'D')));
     m_gvis = sec(SRPK_ID('G', 'V', 'I', 'S'));
@@ -1671,6 +1672,28 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
     return prims;
 }
 
+/* The pieces of a large static decoration (DCLU): pivot + local, no rotation. A piece whose sphere is past the fog
+ * end or off the screen draws nothing (exact: every vertex is inside it), so its vertices are not transformed. The
+ * faces keep indices relative to the decoration: the vertex arrays are offset by the piece's first vertex. */
+void World::drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const SrDeco &d) {
+    Ctx &x = w.c;
+    const SrVertex *const dv = m_dv + d.vfirst;
+    const SrDecoFace *const df = m_df + d.ffirst;
+    x.verts = dv;
+    const SrDecoCluster *cl = m_dcl + d.cfirst;
+    for (const SrDecoCluster *e = cl + d.ccount; cl < e; cl++) {
+        const int32_t cx = d.kx + cl->cx, cy = d.ky + cl->cy, cz = d.kz + cl->cz;
+        if (!objectVisible(cull, cx, cy, cz, cl->radius)) continue;
+        transform(dv + cl->vfirst, cl->vcount);
+        s_xy -= cl->vfirst;
+        s_z -= cl->vfirst;
+        if (easyObject(cam, x, cx, cy, cz, cl->radius))
+            easyDeco(x, df + cl->ffirst, cl->nfaces, m_tref);
+        else
+            decoFaces(x, df + cl->ffirst, cl->nfaces, m_tref);
+    }
+}
+
 unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsigned buckets, uint32_t *prims,
                      unsigned words) {
     /* GTE: rotation (rows x, -y, z of the view matrix, times 4), projection */
@@ -1773,12 +1796,18 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
                        : objectVisible(cull, d.px, d.py, d.pz, d.radius)))
             continue;
         const unsigned nf = d.ntris + d.nquads;
-        if (x.used + nf * 13u > words || d.vcount > kMaxVerts) {
+        if (x.used + nf * 13u > words || (d.vcount > kMaxVerts && !d.ccount)) {
             dropped++;
             continue;
         }
         drawn++;
         translate(cam, d.kx, d.ky, d.kz, x.tr); /* vertices are relative to the pivot */
+        if (d.ccount && m_dcl) { /* a large static decoration: each piece culled, transformed and drawn on its own */
+            SR_LAP(0);
+            drawPieces(cull, cam, w, d);
+            SR_LAP(2);
+            continue;
+        }
         int32_t r[9];
         if (rotating) {
             composeEuler(r, view, d.rx, d.ry, d.rz);

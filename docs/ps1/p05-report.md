@@ -43,6 +43,7 @@ variant 2, PERF build (the GPU's work waited out before the frame is built, so C
 | fade on the GTE (DPCS); hot strip / decoration loops (no inlined general face, limits read from the scratchpad context) | 534 / 665 / 724 | 178 / 217 / 230 |
 | hot loops re-read the scratchpad instead of keeping values live (the stack spills went 111 → 29 words); branchless off-screen test | 512 / 633 / 682 | 178 / 217 / 230 |
 | hot loop for ground tiles (grid tiles 72 → 54 lines) | 499 / 612 / 656 | 178 / 218 / 231 |
+| decoration pieces (pack format 5, plan D20): static decorations over 32 faces cut into pieces of at most 24, each culled and transformed on its own | **411 / 558 / 594** | 180 / 219 / 231 |
 
 Sections at that point (median lines): faces 263, ground grid and backdrop 138, object tests and transforms 87,
 clip path 57. PCSX-Redux gives about the same totals but charges no less for the scratchpad, so only DuckStation
@@ -54,6 +55,19 @@ Experiments in the hot strip loop (DuckStation, `world_sweep.sh --exp N`, faces 
 stopped after the far test 95, after the back-face test 167, after the screen test 197, complete 232. The same
 lap with DuckStation's instruction-cache model on (`DS_SETTINGS="-setting CPU/RecompilerICache=true"`) costs
 547 instead of 515 lines: cache misses are about 6 %, not the main cost.
+
+Decoration pieces: decorations hold two faces in three (7,723 against 3,871 track faces on Resort Island) and
+cost twice the track's face time (experiments 6 and 7: no decoration faces → faces 80 lines, no track faces → 161).
+A large rock or cliff was transformed and tested whole even when most of it lay past the fog end or off the
+screen. The converter now cuts every static decoration of more than 32 faces into pieces (median splits of the
+face centres, at most 24 faces) with an exact bounding sphere; the console tests each piece's sphere against the
+fog end and the screen before transforming its vertices. Per pose: faces skipped past the fog 611 → 394, back faces
+tested 398 → 340, the same pictures. Piece size, lap median: 16 faces 410, 24 faces 411, 48 faces (over 64) 431.
+A vertex two pieces share is stored in both: course packs grow 8–18 KiB (Regal Ruin 538,624 → 557,056 B), more
+than the 2 KiB the plan left, so the course budget is raised to 544 KiB from the RAM reserve (243 → 225 KiB,
+11.0 %; plan D20, to be confirmed at G2). Sharing vertices between pieces instead (a piece transforms the window
+of vertices that covers its own) costs 50–100 % extra transforms; the decorations have no duplicate vertices to
+merge.
 
 Tried and kept out:
 

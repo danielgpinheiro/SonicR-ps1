@@ -17,6 +17,7 @@ X sunrise/sunset; W = C clear, R rain, S snow), layout_n.json, hashes.txt. Nothi
 import argparse
 import hashlib
 import json
+import math
 import os
 import subprocess
 import sys
@@ -44,6 +45,53 @@ def s16(v, what):
     if not -32768 <= v <= 32767:
         raise ValueError(f"{what} out of 16 bits: {v}")
     return v
+
+
+CLUSTER_MIN = 32   # static decorations with more faces are cut into pieces (P05 WP9)
+CLUSTER_MAX = 24   # faces in a piece at most
+
+
+def clusters(verts, faces):
+    """Cut a static decoration into spatial pieces of at most CLUSTER_MAX faces (median splits of the face centres
+    along the longest axis), so the console culls and transforms each piece on its own. -> (vertices, faces,
+    cluster records): faces grouped by piece, each piece's vertices contiguous (a shared vertex is copied), face
+    indices still relative to the decoration."""
+    def centre(f):
+        vs = [verts[i] for i in f["vi"][:4 if f["quad"] else 3]]
+        return [sum(v[k] for v in vs) / len(vs) for k in range(3)]
+
+    def split(group):
+        if len(group) <= CLUSTER_MAX:
+            return [group]
+        cs = [centre(faces[i]) for i in group]
+        ext = [max(c[k] for c in cs) - min(c[k] for c in cs) for k in range(3)]
+        k = ext.index(max(ext))
+        order = [g for _, g in sorted(zip((c[k] for c in cs), group), key=lambda t: (t[0], t[1]))]
+        h = len(order) // 2
+        return split(order[:h]) + split(order[h:])
+    out_v, out_f, recs = [], [], []
+    for group in split(list(range(len(faces)))):
+        group.sort()  # the file's order inside a piece
+        used = sorted({i for g in group for i in faces[g]["vi"]})
+        remap = {i: len(out_v) + n for n, i in enumerate(used)}
+        vfirst, ffirst = len(out_v), len(out_f)
+        out_v += [verts[i] for i in used]
+        for g in group:
+            f = dict(faces[g])
+            f["vi"] = [remap[i] for i in f["vi"]]
+            out_f.append(f)
+        pts = [verts[i][:3] for i in used]
+        lo = [min(p[k] for p in pts) for k in range(3)]
+        hi = [max(p[k] for p in pts) for k in range(3)]
+        c = [(lo[k] + hi[k]) // 2 for k in range(3)]
+        r2 = max(sum((p[k] - c[k]) ** 2 for k in range(3)) for p in pts)
+        r = math.isqrt(r2)
+        if r * r < r2:
+            r += 1
+        # centre and vertices in pack axes (z negated)
+        recs.append({"cx": s16(c[0], "piece x"), "cy": s16(c[1], "piece y"), "cz": s16(-c[2], "piece z"),
+                     "radius": r + 1, "vfirst": vfirst, "vcount": len(used), "ffirst": ffirst, "nfaces": len(group)})
+    return out_v, out_f, recs
 
 
 def course_pack(c, lay):
@@ -77,7 +125,7 @@ def course_pack(c, lay):
             mean = [(sum(col[k] for col in cols) + 2) // 4 for k in range(3)]
             pf.append({"tref": tref(f), "flags": (f["flags"] & 7) | (0x80 if isflat else 0),
                        "flat": rgb15(*mean) if isflat else 0})
-    decs, dv, df = [], [], []
+    decs, dv, df, dcl = [], [], [], []
     mode2 = set(C.MODE2.get(c["id"], ()))
     for di, d in enumerate(c["decs"]):
         px, py, pz = d["origin"]
@@ -87,15 +135,19 @@ def course_pack(c, lay):
         rx, ry, rz = d["rot"]
         if c["id"] == 3 and gi in C.RUIN_PITCH:
             ry = (((ry & 0xFFFF) - 0x200) & 0x0FFF)
+        verts, faces, clus = d["verts"], d["faces"], []
+        if gi not in mode2 and len(faces) > CLUSTER_MIN:
+            verts, faces, clus = clusters(d["verts"], d["faces"])
         decs.append({"px": px, "py": py, "pz": -pz, "radius": d["flags"] & 0xFFFF, "kx": kx, "ky": ky, "kz": -kz,
                      "rx": rx, "ry": ry, "rz": rz, "vfirst": len(dv),
-                     "vcount": len(d["verts"]), "ffirst": len(df), "ntris": ntri, "nquads": len(d["faces"]) - ntri,
-                     "flags": 1 if gi in mode2 else 0})
-        for x, y, z, r, g, b in d["verts"]:
+                     "vcount": len(verts), "ffirst": len(df), "ntris": ntri, "nquads": len(faces) - ntri,
+                     "flags": 1 if gi in mode2 else 0, "cfirst": len(dcl) if clus else 0, "ccount": len(clus)})
+        dcl += clus
+        for x, y, z, r, g, b in verts:
             dv.append({"x": x, "y": y, "z": s16(-z, "decoration z"), "rgb": rgb15(r, g, b)})
-        for f in d["faces"]:
+        for f in faces:
             vi = f["vi"]
-            if not all(0 <= i < len(d["verts"]) for i in vi):
+            if not all(0 <= i < len(verts) for i in vi):
                 raise ValueError(f"decoration index out of range: {vi}")
             if max(vi) > 511:
                 raise ValueError(f"decoration index over 9 bits: {vi}")
@@ -115,6 +167,7 @@ def course_pack(c, lay):
     secs = [("INFO", info), ("PART", F.pack_many("Part", parts)), ("PVTX", F.pack_many("Vertex", pv)),
             ("PFAC", F.pack_many("StripFace", pf)), ("DECO", F.pack_many("Deco", decs)),
             ("DVTX", F.pack_many("Vertex", dv)), ("DFAC", F.pack_many("DecoFace", df)),
+            ("DCLU", F.pack_many("DecoCluster", dcl)),
             ("TREF", F.pack_many("TexRef", trefs)), ("SUBS", subs), ("POSN", posn), ("TERR", c["ter"])]
     if c["map"] is not None:
         secs.append(("TMAP", c["map"]))

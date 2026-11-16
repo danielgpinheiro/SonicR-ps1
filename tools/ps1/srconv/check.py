@@ -7,7 +7,8 @@ check  - container: magic, version, size, CRC, section table (formats.parse)
          = byte >> 3, flat rule, decoration indices and UV slots)
        - textures: every face's corner texels read back through the uploaded VRAM (TexRef -> page, CLUT)
          against the source page texel; key texels stay transparent, others never do
-       - limits: course pack against the RAM plan (Factory 561 KiB - 35 KiB strips = 526 KiB for every course)
+       - limits: course pack against the RAM plan (Factory 561 KiB - 35 KiB strips = 526 KiB, + 18 KiB for the
+         decoration pieces of P05, plan D20 = 544 KiB for every course)
 vram   - every rectangle of every course and variant (texture uploads, sky, framebuffers) inside 1024x512
          and without overlap; --map prints a 32x32-pixel map per course
 """
@@ -19,7 +20,7 @@ import course as C
 import formats as F
 import tex as T
 
-COURSE_LIMIT = (561 - 35) * 1024
+COURSE_LIMIT = (561 - 35 + 18) * 1024  # plan §6; D20 (P05) added the 18 KiB
 MAX_MEAN = 1.0          # 4-bit line of texcensus.py; corner texels are compared one by one
 
 
@@ -58,6 +59,11 @@ def sample(v, tpage, clut, u, w):
 
 def to15(word):
     return (word & 31, (word >> 5) & 31, (word >> 10) & 31)
+
+
+def to_rgb15(rgb):
+    """a source colour as the converter packs it (srconv.rgb15)"""
+    return sum((max(0, min(255, c)) >> 3) << (5 * k) for k, c in enumerate(rgb))
 
 
 def run(data, out):
@@ -105,6 +111,8 @@ def run(data, out):
         decs = F.unpack_many("Deco", s["DECO"])
         dv = F.unpack_many("Vertex", s["DVTX"])
         df = F.unpack_many("DecoFace", s["DFAC"])
+        dcl = F.unpack_many("DecoCluster", s["DCLU"])
+        fmap = {}
         tr = F.unpack_many("TexRef", s["TREF"])
         if (len(parts), len(decs)) != (len(c["parts"]), len(c["decs"])):
             bad.append("part / decoration counts")
@@ -126,15 +134,54 @@ def run(data, out):
             if cid == 3 and gi in C.RUIN_PITCH:
                 rot = (rot[0], ((rot[1] & 0xFFFF) - 0x200) & 0x0FFF, rot[2])
             if (q["px"], q["py"], -q["pz"], q["kx"], q["ky"], -q["kz"]) != d["origin"] + d["pivot"] or \
-                    (q["rx"], q["ry"], q["rz"]) != rot or q["vcount"] != len(d["verts"]) or \
-                    q["ntris"] + q["nquads"] != len(d["faces"]) or q["flags"] != (1 if gi in mode2 else 0):
+                    (q["rx"], q["ry"], q["rz"]) != rot or (q["vcount"] != len(d["verts"]) and not q["ccount"]) or \
+                    q["ntris"] + q["nquads"] != len(d["faces"]) or q["flags"] != (1 if gi in mode2 else 0) or \
+                    (q["ccount"] and q["flags"] & 1):
                 bad.append(f"decoration header {q}")
                 break
-            for k, f in enumerate(d["faces"]):
+            # faces as data (position, colour of each slot; quad; flags): a clustered decoration holds them
+            # grouped by piece, so the comparison is order-free there, in order otherwise
+            vq = dv[q["vfirst"]:q["vfirst"] + q["vcount"]]
+            got = []
+            for k in range(len(d["faces"])):
                 g = df[q["ffirst"] + k]
-                if [g[f"i{k}"] | ((g["hi"] >> k) & 1) << 8 for k in range(4)] != f["vi"] or bool(g["flags"] & 0x80) != f["quad"]:
-                    bad.append(f"decoration face {k}")
+                idx = [g[f"i{j}"] | ((g["hi"] >> j) & 1) << 8 for j in range(4)]
+                if max(idx) >= len(vq):
+                    got = None
                     break
+                got.append((tuple((vq[i]["x"], vq[i]["y"], -vq[i]["z"], vq[i]["rgb"]) for i in idx),
+                            bool(g["flags"] & 0x80), g["flags"] & 0x7F))
+            src = None if got is None else [
+                (tuple((*d["verts"][i][:3], to_rgb15(d["verts"][i][3:])) for i in f["vi"]), f["quad"],
+                 f["flags"] & 0x7F) for f in d["faces"]]
+            if got is None or (sorted(got) != sorted(src) if q["ccount"] else got != src):
+                bad.append(f"decoration faces {gi}")
+                break
+            # the file's face j is the pack's face fmap[di][j] (for the texture check below)
+            slots = {}
+            for k, key in enumerate(got):
+                slots.setdefault(key, []).append(k)
+            fmap[di] = [slots[key].pop(0) for key in src]
+            # pieces: they tile the faces and vertices, use only their own vertices, and bound them
+            nf = nv = 0
+            for cl in dcl[q["cfirst"]:q["cfirst"] + q["ccount"]]:
+                if cl["ffirst"] != nf or cl["vfirst"] != nv:
+                    bad.append(f"decoration {gi} piece layout")
+                    break
+                for k in range(cl["ffirst"], cl["ffirst"] + cl["nfaces"]):
+                    g = df[q["ffirst"] + k]
+                    idx = [g[f"i{j}"] | ((g["hi"] >> j) & 1) << 8 for j in range(4)]
+                    if not all(cl["vfirst"] <= i < cl["vfirst"] + cl["vcount"] for i in idx):
+                        bad.append(f"decoration {gi} piece uses another piece's vertex")
+                        break
+                for v in vq[cl["vfirst"]:cl["vfirst"] + cl["vcount"]]:
+                    if (v["x"] - cl["cx"]) ** 2 + (v["y"] - cl["cy"]) ** 2 + (v["z"] - cl["cz"]) ** 2 > cl["radius"] ** 2:
+                        bad.append(f"decoration {gi} piece sphere")
+                        break
+                nf += cl["nfaces"]
+                nv += cl["vcount"]
+            if q["ccount"] and (nf, nv) != (len(d["faces"]), q["vcount"]):
+                bad.append(f"decoration {gi} pieces do not cover it")
         # textures: corner texels through VRAM
         variants = T.variants(cid)
         worst = 0.0
@@ -150,8 +197,8 @@ def run(data, out):
                 return pages[k].px[y * 256 + x]
             faces = [(f, pf[parts[i]["ffirst"] + j]["tref"]) for i, p in enumerate(c["parts"])
                      for j, f in enumerate(p["faces"])]
-            faces += [(f, df[decs[i]["ffirst"] + j]["tref"]) for i, d in enumerate(c["decs"])
-                      for j, f in enumerate(d["faces"])]
+            faces += [(f, df[decs[i]["ffirst"] + fmap.get(i, range(len(d["faces"])))[j]]["tref"])
+                      for i, d in enumerate(c["decs"]) for j, f in enumerate(d["faces"])]
             for f, ti in faces:
                 t = tr[ti]
                 for k, (sx, sy) in enumerate(C.corners(f)):

@@ -85,6 +85,9 @@ if sec:
              "grid tiles": [(c >> 20) & 0x3ff for a, b, c in sec],
              "backdrop": [(b >> 16) - (c & 0x3ff) - ((c >> 10) & 0x3ff) - ((c >> 20) & 0x3ff) for a, b, c in sec]}
     print("world_sweep.sh: sections median / 95th / worst: " + "; ".join(f"{k} {stat(v)}" for k, v in parts.items()))
+wd = syms.get("g_srWorld")
+if wd:
+    print(f"world_sweep.sh: primitive buffer words, most of any frame {word(wd + 4 * 10)}; dropped objects {word(wd + 4 * 8)}")
 print(f"world_sweep.sh: {n} frames; build lines median / 95th / worst {stat(cpu)}; GPU tail {stat(gpu)}; "
       f"frames over 526 lines (CPU + tail) {over} -> {out}")
 sys.exit(0 if n > 0 else 1)
