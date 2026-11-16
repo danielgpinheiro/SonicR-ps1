@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 6  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b)
+VERSION = 7  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -66,6 +66,18 @@ RECORDS = {
     "GridLod": ("<HHHH", ["tpage", "clut", "x", "y"],
                 "ground LOD page (P05b): texpage attribute (8-bit) and CLUT word; its VRAM position. Tile (column "
                 "c, row r) is texels (2c .. 2c + 1, 2r .. 2r + 1); index 0 is transparent (tile not drawn)"),
+    "ImpInfo": ("<HHHH", ["tpage", "count", "x", "y"],
+                "impostor page (P05d, plan D22): texpage attribute (4-bit), impostors, its VRAM position"),
+    "Impostor": ("<HHHHHBB", ["deco", "zx", "depth", "clut", "vfirst", "nviews", "reserved"],
+                 "a far whole static decoration drawn as one quad: decoration index; zx = the depth (world units) "
+                 "from which it is at most 48 pixels across, the switch is max(zx, the runtime's share of the far "
+                 "distance); depth = the picture's depth D (a texel is D / cz pixels at depth cz); its CLUT word (16 "
+                 "colours, index 0 transparent); views vfirst.. (1, 4 or 8): the eye's yaw sector k of 8 around the "
+                 "decoration (0 +z, 2 +x, 4 -z, 6 -x, the nearest direction, boundaries at |dx| / |dz| = 106 / 256) "
+                 "uses view k % nviews"),
+    "ImpView": ("<BBBBbb", ["u", "v", "w", "h", "ox", "oy"],
+                "one view: texels u .. u + w - 1, v .. v + h - 1 of the impostor page; (ox, oy) = its top-left corner "
+                "in texels from the decoration's cull centre on screen (x right, y down)"),
     "Sub": ("<iii", ["x", "z", "ny"], "hidden-object sub-entry exactly as the game stores it: X, Z, -Y"),
     # --- texture pack ---
     "TexInfo": ("<BBHHH", ["course", "variant", "nrects", "ntiles", "reserved"],
@@ -100,6 +112,10 @@ SECTIONS = {
         ("GTRF", "TexRef", "120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT"),
         ("GLOD", "GridLod", "the ground LOD page: far blocks of 4 x 4 tiles drawn as one quad (the texture pack "
                             "uploads it)"),
+        ("IMPI", "ImpInfo", "the impostor page (only when the course has impostors; the texture pack uploads it)"),
+        ("IMPO", "Impostor", "impostors, by decoration index"),
+        ("IMPV", "ImpView", "impostor views"),
+        ("IMPX", None, "one byte per decoration: its impostor, 0xFF none (padded to 4)"),
     ],
     KIND_TEX: [
         ("INFO", "TexInfo", "counts"),

@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 6
+#define SRPK_VERSION 7
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -166,6 +166,38 @@ struct SrGridLod {
 };
 static_assert(sizeof(struct SrGridLod) == 8, "SrGridLod");
 
+/* impostor page (P05d, plan D22): texpage attribute (4-bit), impostors, its VRAM position */
+struct SrImpInfo {
+    uint16_t tpage;
+    uint16_t count;
+    uint16_t x;
+    uint16_t y;
+};
+static_assert(sizeof(struct SrImpInfo) == 8, "SrImpInfo");
+
+/* a far whole static decoration drawn as one quad: decoration index; zx = the depth (world units) from which it is at most 48 pixels across, the switch is max(zx, the runtime's share of the far distance); depth = the picture's depth D (a texel is D / cz pixels at depth cz); its CLUT word (16 colours, index 0 transparent); views vfirst.. (1, 4 or 8): the eye's yaw sector k of 8 around the decoration (0 +z, 2 +x, 4 -z, 6 -x, the nearest direction, boundaries at |dx| / |dz| = 106 / 256) uses view k % nviews */
+struct SrImpostor {
+    uint16_t deco;
+    uint16_t zx;
+    uint16_t depth;
+    uint16_t clut;
+    uint16_t vfirst;
+    uint8_t nviews;
+    uint8_t reserved;
+};
+static_assert(sizeof(struct SrImpostor) == 12, "SrImpostor");
+
+/* one view: texels u .. u + w - 1, v .. v + h - 1 of the impostor page; (ox, oy) = its top-left corner in texels from the decoration's cull centre on screen (x right, y down) */
+struct SrImpView {
+    uint8_t u;
+    uint8_t v;
+    uint8_t w;
+    uint8_t h;
+    int8_t ox;
+    int8_t oy;
+};
+static_assert(sizeof(struct SrImpView) == 6, "SrImpView");
+
 /* hidden-object sub-entry exactly as the game stores it: X, Z, -Y */
 struct SrSub {
     int32_t x;
@@ -208,8 +240,8 @@ struct SrSkyInfo {
 static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 
 /* Section ids of each kind in file order (a pack may leave one out, never reorder them). */
-#define SRPK_NSEC_COURSE 18
-static const uint32_t srpkSectionsCourse[18] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D')};
+#define SRPK_NSEC_COURSE 22
+static const uint32_t srpkSectionsCourse[22] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X')};
 #define SRPK_NSEC_TEX 4
 static const uint32_t srpkSectionsTex[4] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M')};
 #define SRPK_NSEC_SKY 2

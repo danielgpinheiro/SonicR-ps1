@@ -69,6 +69,7 @@ reference, every upload rectangle inside VRAM and outside the framebuffers and t
 | Ground tiles | row 1, slots 7–8 (768,256) | two 4-bit pages, tile t at cell t % 64 (the game's layout), a CLUT per tile |
 | Sky | row 1, slots 9–10 (896,256) | one 8-bit page: the 832×64 half-resolution image as four 256×64 panels |
 | Ground LOD | the next two slots of one row after the atlas (P05b) | one 8-bit page, 2×2 texels a ground tile (the mean of each 16×16 quadrant without the key; transparent when under half opaque or the tile is not drawn), its 256-colour CLUT on the next strip row; far ground blocks are drawn from it as one quad (`docs/ps1/renderer.md`) |
+| Impostors | the next slot after the ground LOD page (P05d, plan D22) | one 4-bit page (only rows in use are uploaded), 8 yaw views per far whole decoration drawn by `tools/ps1/srconv/impostor.py` from the packs, a 16-colour CLUT each from the free CLUT16 spots; only courses with a camera path (`build/ps1data/CAMn.BIN`, `tools/ps1/campath.py`) get them |
 | System | row 0, slot 10 (960,0) 64×256 | the program's font (960,0) and the boot scene's texture (960,64); never a course page |
 
 `srconv.py vram --map` prints the map of every course and variant and checks overlaps (P05b: 6–13 slots used, the
@@ -233,6 +234,38 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `x` | `uint16_t` |
 | `y` | `uint16_t` |
 
+**ImpInfo** (8 bytes) — impostor page (P05d, plan D22): texpage attribute (4-bit), impostors, its VRAM position
+
+| Field | Type |
+|---|---|
+| `tpage` | `uint16_t` |
+| `count` | `uint16_t` |
+| `x` | `uint16_t` |
+| `y` | `uint16_t` |
+
+**Impostor** (12 bytes) — a far whole static decoration drawn as one quad: decoration index; zx = the depth (world units) from which it is at most 48 pixels across, the switch is max(zx, the runtime's share of the far distance); depth = the picture's depth D (a texel is D / cz pixels at depth cz); its CLUT word (16 colours, index 0 transparent); views vfirst.. (1, 4 or 8): the eye's yaw sector k of 8 around the decoration (0 +z, 2 +x, 4 -z, 6 -x, the nearest direction, boundaries at |dx| / |dz| = 106 / 256) uses view k % nviews
+
+| Field | Type |
+|---|---|
+| `deco` | `uint16_t` |
+| `zx` | `uint16_t` |
+| `depth` | `uint16_t` |
+| `clut` | `uint16_t` |
+| `vfirst` | `uint16_t` |
+| `nviews` | `uint8_t` |
+| `reserved` | `uint8_t` |
+
+**ImpView** (6 bytes) — one view: texels u .. u + w - 1, v .. v + h - 1 of the impostor page; (ox, oy) = its top-left corner in texels from the decoration's cull centre on screen (x right, y down)
+
+| Field | Type |
+|---|---|
+| `u` | `uint8_t` |
+| `v` | `uint8_t` |
+| `w` | `uint8_t` |
+| `h` | `uint8_t` |
+| `ox` | `int8_t` |
+| `oy` | `int8_t` |
+
 **Sub** (12 bytes) — hidden-object sub-entry exactly as the game stores it: X, Z, -Y
 
 | Field | Type |
@@ -296,6 +329,10 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `GVIS` | bytes | 120 bytes: tile t is drawn when byte t != 0 (the game's g_gridColorTable row) |
 | `GTRF` | TexRef | 120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT |
 | `GLOD` | GridLod | the ground LOD page: far blocks of 4 x 4 tiles drawn as one quad (the texture pack uploads it) |
+| `IMPI` | ImpInfo | the impostor page (only when the course has impostors; the texture pack uploads it) |
+| `IMPO` | Impostor | impostors, by decoration index |
+| `IMPV` | ImpView | impostor views |
+| `IMPX` | bytes | one byte per decoration: its impostor, 0xFF none (padded to 4) |
 
 **Sections of a texture pack (kind 2)**
 

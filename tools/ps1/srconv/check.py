@@ -307,10 +307,13 @@ def vram(out, show):
             p8 = len(lay["pages"]) - p4
             tiles = 2 if lay["tiles_clut"] else 0
             lod = 1 if lay.get("lod") else 0
-            used = p4 + 2 * p8 + tiles + 2 + 2 * lod
-            free = 512 - len(lay["tiles_clut"]) - sum(1 for b in lay["blocks"] if b["depth"] == 4) - 16 * (p8 + lod)
+            imp = 1 if lay.get("imp") else 0  # the impostor page (P05d, plan D22)
+            nimp = lay.get("imp_count", 0)
+            used = p4 + 2 * p8 + tiles + 2 + 2 * lod + imp
+            free = 512 - len(lay["tiles_clut"]) - sum(1 for b in lay["blocks"] if b["depth"] == 4) - 16 * (p8 + lod) \
+                - nimp
             print(f"| {cid} | {T.VARIANTS[vi]} | {p4} | {p8} | {used} | "
-                  f"{len(lay['tiles_clut']) + sum(1 for b in lay['blocks'] if b['depth'] == 4)} / {free} | "
+                  f"{len(lay['tiles_clut']) + sum(1 for b in lay['blocks'] if b['depth'] == 4) + nimp} / {free} | "
                   f"{'OK' if not bad else '; '.join(bad)} |")
             if show and vi == 0:
                 grid = [["." for _ in range(32)] for _ in range(16)]

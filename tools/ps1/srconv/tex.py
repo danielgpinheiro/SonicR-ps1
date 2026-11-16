@@ -186,6 +186,8 @@ def layout(data, c):
             raise ValueError(f"{c['name']}: VRAM slots exhausted at the ground LOD page")
         lod = {"xy": ATLAS_SLOTS[si]}
         si += 2
+    # the impostor page (P05d, plan D22): the next free 4-bit slot; filled only when the course has impostors
+    imp = {"xy": ATLAS_SLOTS[si]} if si < len(ATLAS_SLOTS) else None
     # CLUTs: one 256-entry row per 8-bit page (and the LOD page), then 16-entry CLUTs (one per 4-bit block, one
     # per ground tile)
     row = 0
@@ -214,7 +216,8 @@ def layout(data, c):
     if k > len(small):
         raise ValueError(f"{c['name']}: CLUT strip full ({k} of {len(small)})")
     return {"blocks": blks, "depth": depth, "where": where, "pages": pages, "clut": clut, "stats": stats,
-            "tiles_clut": tiles_clut, "clut16_used": k, "clut16_free": len(small) - k, "lod": lod}
+            "tiles_clut": tiles_clut, "clut16_used": k, "clut16_free": len(small) - k, "lod": lod, "imp": imp,
+            "clut16_spots": small[k:]}
 
 
 def fit(grid, w, h):

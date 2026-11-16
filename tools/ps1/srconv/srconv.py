@@ -28,6 +28,8 @@ sys.path.insert(0, HERE)
 import course as C  # noqa: E402
 import formats as F  # noqa: E402
 import tex as T  # noqa: E402
+import check  # noqa: E402
+import impostor as I  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "../../.."))
 FLAT_SPREAD = 16      # P02 / G1: a face is drawn flat when its four colours differ by <= 16 of 255
@@ -94,8 +96,8 @@ def clusters(verts, faces):
     return out_v, out_f, recs
 
 
-def course_pack(c, lay):
-    """-> (pack bytes, statistics)."""
+def course_pack(c, lay, extra=()):
+    """-> (pack bytes, statistics). extra: sections appended last (the impostors, P05d)."""
     trefs, tindex = [], {}
 
     def tref(f):
@@ -185,14 +187,16 @@ def course_pack(c, lay):
             (lx, ly), (cx, cy) = lay["lod"]["xy"], lay["lod"]["clut"]
             secs.append(("GLOD", F.pack_rec("GridLod", tpage=T.tpage_word(lx, ly, 8), clut=T.clut_word(cx, cy),
                                             x=lx, y=ly)))
+    secs += list(extra)
     blob = F.build(F.KIND_COURSE, secs)
     stats = {"size": len(blob), "sections": {s: len(b) for s, b in secs}, "flat_faces": flat,
              "track_faces": len(pf), "strip_saving": len(pf) * (12 - F.size("StripFace")), "texrefs": len(trefs)}
     return blob, stats
 
 
-def tex_pack(c, lay, vi, data):
-    ups, keymask, errs = T.tex_uploads(data, c, lay, vi)
+def tex_pack(c, lay, vi, data, made=None):
+    """made: tex.tex_uploads' result to reuse (the impostors add to it)."""
+    ups, keymask, errs = made or T.tex_uploads(data, c, lay, vi)
     head = 32 + 12 * (4 if keymask else 3)
     info = F.pack_rec("TexInfo", course=c["id"], variant=vi, nrects=len(ups), ntiles=120 if keymask else 0)
     # offsets are absolute: lay out INFO, RECT, then PIXL right after (sections aligned to 4; all sizes are)
@@ -238,9 +242,25 @@ def convert(cid, data, out, log):
         f"; CLUT16 used {lay['clut16_used']}, free {lay['clut16_free']}; flat {st['flat_faces']}/{st['track_faces']} "
         f"track faces; texrefs {st['texrefs']}")
     log("   sections " + ", ".join(f"{k} {v:,}" for k, v in st["sections"].items()))
+    made = {vi: T.tex_uploads(data, c, lay, vi) for vi in T.variants(cid)}
+    # impostors (P05d): drawn from the packs just made, ranked on the lap's camera path when there is one
+    cam = os.path.join(out, f"CAM{cid}.BIN")
+    imp = None
+    if os.path.exists(cam):
+        import copy
+        vrams = [check.vram_from([tex_pack(c, lay, vi, data, copy.deepcopy(made[vi]))[0]]) for vi in T.variants(cid)]
+        imp = I.build(blob, vrams, lay, I.cams(cam), log)
+    else:
+        log(f"   impostors: none (no camera path {os.path.basename(cam)}: tools/ps1/campath.py --course {cid})")
+    if imp:
+        blob, st = course_pack(c, lay, imp["secs"])
+        write(out, f"CRS{cid}.PAK", blob)
+        log(f"   CRS{cid}.PAK with impostors {len(blob):,} B")
+        for k, vi in enumerate(T.variants(cid)):
+            I.apply(made[vi][0], imp["ups"][k])
     rects = []
     for vi in T.variants(cid):
-        tb, ups, errs = tex_pack(c, lay, vi, data)
+        tb, ups, errs = tex_pack(c, lay, vi, data, made[vi])
         name = f"TEX{cid}{'NS'[vi]}.PAK"
         write(out, name, tb)
         rects.append([list(u[:4]) for u in ups])
@@ -261,7 +281,8 @@ def convert(cid, data, out, log):
                                          for p in lay["pages"]],
                 "blocks": [{"src": b, "depth": d, "at": w, "clut": cl} for b, d, w, cl in
                            zip(lay["blocks"], lay["depth"], lay["where"], lay["clut"])],
-                "tiles_clut": lay["tiles_clut"], "rects": rects, "stats": st, "lod": lay["lod"]}
+                "tiles_clut": lay["tiles_clut"], "rects": rects, "stats": st, "lod": lay["lod"],
+                "imp": lay["imp"] if imp else None, "imp_count": imp["count"] if imp else 0}
     with open(os.path.join(out, f"layout_{cid}.json"), "w") as fh:
         json.dump(lay_json, fh, indent=0, sort_keys=True)
     log(f"   {time.time() - t0:.0f} s")
