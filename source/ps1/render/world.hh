@@ -26,6 +26,10 @@ enum WorldWord : unsigned {
     kWdWords,      /* primitive buffer words used */
     kWdWordsMost,  /* ... the most of any frame */
     kWdPose,       /* the pose drawn */
+    kWdSplit,      /* faces split for perspective (clip path) */
+    kWdSlowPrims,  /* primitives the clip path emitted */
+    kWdClipDrop,   /* clip-path pieces dropped: still too large at the deepest split, or no room */
+    kWdCells,      /* clip-path pieces visited */
     kWdCount
 };
 
