@@ -66,10 +66,8 @@ void CollisionResponse(int *obj1, int *obj2, int p3, int p4, int p5, int p6)
     /* fsqrt — now st(0)=speed1, st(1)=speed2 */
 
     /* fxch + trunc: truncate speed2 first, then speed1 */
-    sr_double speed2_f = sr_sqrt((sr_double)distSq2);
-    sr_double speed1_f = sr_sqrt((sr_double)distSq1);
-    int speed2 = (int)speed2_f;
-    int speed1 = (int)speed1_f;
+    int speed2 = SR_ISQRT_D(distSq2);
+    int speed1 = SR_ISQRT_D(distSq1);
 
     /* Sign-extend to 24-bit and sum */
     speed2 = (speed2 << 8) >> 8;                         /* shl 8; sar 8 */
@@ -237,7 +235,7 @@ void SweepPlayerCollision(Player *pA, Player *pB)        /* 0x4201a0 */
 
     /* 0x420491: XZ horizontal distance via sqrt (for collision scale) */
     int xzSq = approachDX * approachDX + approachDZ * approachDZ;
-    int iSqrt = (int)sr_sqrt((sr_double)xzSq);             /* 0x4204a5 — fild+fsqrt+fistp */
+    int iSqrt = SR_ISQRT_D(xzSq);             /* 0x4204a5 — fild+fsqrt+fistp */
     int __attribute__((unused)) collisionScale = iSqrt / 256 + 1;                  /* 0x4204b8 — unused by callee */
 
     /* 0x4204e2: Race sub-type 2 special: if pA is player 0, trigger pB finish */
@@ -534,8 +532,14 @@ void PlayerPhysicsMain(Player *player)
         /* Binary: fild dzWp; fild dxWp; call 0x4e08fd (wrapper swaps FPU stack)
          * Effective: atan2(dxWp, dzWp) — because yaw=0 means forward=+Z,
          * so the angle is measured from the +Z axis toward +X. */
+#ifdef SONICR_PS1
+        int angle12 = sr_atan2Steps(dxWp, dzWp, SR_ANG_DIV);
+#else
         sr_double angle = sr_atan2((sr_double)dxWp, (sr_double)dzWp);
+#endif
+#ifndef SONICR_PS1
         int angle12 = (int)(angle * 4096.0 / (2.0 * 3.14159265358979323846));
+#endif
         angle12 = (angle12 << 4) >> 4;  /* sign-extend 28 bits (binary: shl 4, sar 4) */
         player->targetYaw = (short)(angle12 & 0xFFF);
         if (player->targetYaw < 0) {

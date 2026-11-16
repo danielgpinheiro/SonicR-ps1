@@ -626,7 +626,7 @@ void ResolvePlayerCollision(Player *pA, Player *pB)    /* 0x4d56b8 */
     int dzS = dzPos >> 12;                                 /* 0x4d571c */
 
     int distSq = dxS * dxS + dzS * dzS;                   /* 0x4d5719 */
-    int dist = (int)sr_sqrtf((float)distSq);                  /* 0x4d572f: fild+fsqrt */
+    int dist = SR_ISQRT_F(distSq);                  /* 0x4d572f: fild+fsqrt */
     dist = ((dist << 8) >> 8) + 1;                         /* 0x4d573f: sign-extend 24-bit + 1 */
 
     if (dist >= 0x60) {
@@ -644,7 +644,7 @@ void ResolvePlayerCollision(Player *pA, Player *pB)    /* 0x4d56b8 */
     int bVelZ = pB->loopVelZ >> 8;                        /* 0x4d578b */
 
     int bVelSq = bVelX * bVelX + bVelZ * bVelZ;           /* 0x4d5788 */
-    int bVelMag = (int)sr_sqrtf((float)bVelSq);              /* 0x4d57a4: fild+fsqrt */
+    int bVelMag = SR_ISQRT_F(bVelSq);              /* 0x4d57a4: fild+fsqrt */
     bVelMag = ((bVelMag << 8) >> 8) + 1;                  /* 0x4d57b4 */
 
     int absBVX = bVelX < 0 ? -bVelX : bVelX;              /* 0x4d57be */
@@ -661,7 +661,7 @@ void ResolvePlayerCollision(Player *pA, Player *pB)    /* 0x4d56b8 */
     int aVelZ = (-pA->loopVelZ) >> 8;                     /* 0x4d582a: neg then sar */
 
     int aVelSq = aVelX * aVelX + aVelZ * aVelZ;           /* 0x4d583b */
-    int aVelMag = (int)sr_sqrtf((float)aVelSq);              /* 0x4d584f: fild+fsqrt */
+    int aVelMag = SR_ISQRT_F(aVelSq);              /* 0x4d584f: fild+fsqrt */
     aVelMag = ((aVelMag << 8) >> 8) + 1;                  /* 0x4d585f */
 
     int absAVX = aVelX < 0 ? -aVelX : aVelX;              /* 0x4d5869 */

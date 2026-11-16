@@ -540,8 +540,14 @@ int ComputeDirectionalDistance(int x1, int z1, int x2, int z2,
      * fpatan(ST1=dz after swap, ST0=dx after swap) — NO:
      * fild dz→ST0=dz; fild dx→ST0=dx,ST1=dz; fxch→ST0=dz,ST1=dx;
      * fpatan=atan2(ST1=dx, ST0=dz) = atan2(dx, dz) */
+#ifdef SONICR_PS1
+    int iAngle = sr_atan2Steps(dx, dz, SR_ANG_C);
+#else
     sr_double angle = sr_atan2((sr_double)dx, (sr_double)dz);
+#endif
+#ifndef SONICR_PS1
     int iAngle = (int)(angle * 4096.0 * 0.15915494327375637);
+#endif
     iAngle = ((iAngle << 4) >> 4);   /* sign-extend 28→32 bit */
     iAngle = (-iAngle) & 0xFFF;
 
@@ -624,7 +630,7 @@ static void LoopSurfaceCalc(Player *player)
     /* Axis 1: m01 to m23 */
     int dx1 = m01x - m23x;
     int dy1 = m01y - m23y;
-    int dist1 = (int)sr_sqrtf((float)(dx1 * dx1 + dy1 * dy1));
+    int dist1 = SR_ISQRT_F((dx1 * dx1 + dy1 * dy1));
     dist1 = ((dist1 << 8) >> 8);  /* sign-extend 24-bit */
     if (dist1 < 1) {
         dist1 = 1;
@@ -633,7 +639,7 @@ static void LoopSurfaceCalc(Player *player)
     /* Axis 2: m12 to m30 */
     int dx2 = m12x - m30x;
     int dy2 = m12y - m30y;
-    int dist2 = (int)sr_sqrtf((float)(dx2 * dx2 + dy2 * dy2));
+    int dist2 = SR_ISQRT_F((dx2 * dx2 + dy2 * dy2));
     dist2 = ((dist2 << 8) >> 8);
     if (dist2 < 1) {
         dist2 = 1;

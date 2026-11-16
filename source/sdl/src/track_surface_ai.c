@@ -57,7 +57,7 @@ static int RewindTrackSegment(Player *player, int *segPtr, int *wpPtr);
  */
 static int compute_segment_distance(int dx, int dz)
 {
-    return (int)sr_sqrtf((float)((long long)dx * dx + (long long)dz * dz));
+    return SR_ISQRT_F(((long long)dx * dx + (long long)dz * dz));
 }
 
 /**
@@ -649,7 +649,7 @@ track_progress_update:
                 int *gw = (int *)g_gateWaypointPtr;
                 int gdx = gw[rampState - 3];
                 int gdz = gw[rampState - 2];
-                int gDist = (int)sr_sqrtf((float)(gdx * gdx + gdz * gdz));
+                int gDist = SR_ISQRT_F((gdx * gdx + gdz * gdz));
                 player->aiAccumDist += gDist << 8;
             }
         }

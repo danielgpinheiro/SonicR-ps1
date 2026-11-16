@@ -83,4 +83,16 @@ static inline float sr_sqrtf(float x)
 }
 #endif
 
+/* The game logic's square roots of integers (P06 WP4). The PlayStation builds (SONICR_PS1: the console and the
+ * host twin) use the exact integer forms of source/ps1/sr_imath.h; elsewhere these are the original expressions.
+ *   SR_ISQRT_D(n) = (int)sqrt((double)n)     SR_ISQRT_F(n) = (int)sqrtf((float)n) */
+#ifdef SONICR_PS1
+#include "sr_imath.h"
+#define SR_ISQRT_D(n) sr_sqrtD((int64_t)(n))
+#define SR_ISQRT_F(n) sr_sqrtF((int64_t)(n))
+#else
+#define SR_ISQRT_D(n) ((int)sr_sqrt((sr_double)(n)))
+#define SR_ISQRT_F(n) ((int)sr_sqrtf((float)(n)))
+#endif
+
 #endif /* SONICR_MATH_H */

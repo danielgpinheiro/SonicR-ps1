@@ -85,8 +85,13 @@ void VehiclePhysicsPreUpdate(Player *player, unsigned short abilityBits)
              * (Was mistranslated as atan2(dz,dx) × −4096/2π — args swapped
              * AND negated, which differs by ±0x400 per quadrant and broke
              * the lock-on arc for Eggman/EggRobo.) */
+#ifdef SONICR_PS1
+            /* a * (4096 * c) == (a * 4096) * c: the 4096 scale is exact, so this is spelling C */
+            int gameAngle = sr_atan2Steps(dx_adj, dz_adj, SR_ANG_C);
+#else
             int gameAngle = (int)(sr_atan2((sr_double)dx_adj, (sr_double)dz_adj)
                                   * (4096.0 * 0.15915494327375637));
+#endif
             /* Sign-extend 28-bit (shl 4, sar 4) */
             gameAngle = (gameAngle << 4) >> 4;
             /* Relative to player heading, offset by 0x800 (180°) */
