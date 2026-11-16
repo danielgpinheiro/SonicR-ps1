@@ -41,8 +41,7 @@ int CalcJumpVelocity(Player *player, int jumpPower)
         int normYscaled = normY * 5;              /* 0x485411: lea [eax*4]+eax */
 
         /* |normal| = sqrt(x² + (5y)² + z²) */
-        sr_double normMagSq = (sr_double)(normX * normX + normYscaled * normYscaled + normZ * normZ);  /* 0x485402-0x485435 */
-        int normMag = (int)(sr_sqrt(normMagSq));  /* 0x485438: fild/fsqrt/trunc(0x4E08CA)/fistp; shl8/sar8 */
+        int normMag = SR_ISQRT_D(normX * normX + normYscaled * normYscaled + normZ * normZ);  /* 0x485402-0x485438: fild/fsqrt/trunc(0x4E08CA)/fistp; shl8/sar8 */
 
 #ifdef DEFENSIVE
         if (normMag == 0)
@@ -67,8 +66,7 @@ int CalcJumpVelocity(Player *player, int jumpPower)
         }
         else {
             /* Horizontal movement — project jump onto movement direction */
-            sr_double moveMagSq = (sr_double)(dx12 * dx12 + dz12 * dz12);  /* 0x4854E5 */
-            int moveMag = (int)(sr_sqrt(moveMagSq));  /* 0x4854FA: fild/fsqrt/trunc/fistp; shl8/sar8 */
+            int moveMag = SR_ISQRT_D(dx12 * dx12 + dz12 * dz12);  /* 0x4854E5-0x4854FA: fild/fsqrt/trunc/fistp; shl8/sar8 */
 
 #ifdef DEFENSIVE
             if (moveMag == 0)

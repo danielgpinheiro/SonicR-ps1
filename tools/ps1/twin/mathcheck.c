@@ -12,6 +12,7 @@
 #include <string.h>
 
 #include "sr_imath.h"
+#include "gen/sr_atantab.h"
 
 static uint64_t s_rng = 0x9E3779B97F4A7C15ull;
 static uint64_t rnd(void)
@@ -22,23 +23,90 @@ static uint64_t rnd(void)
     return s_rng;
 }
 
-static long s_bad, s_cases, s_badSp[3];
+#define NSP 6 /* C, K, DIV, L, ROUND, and INV (the sixth: computed as K) */
+static const char *const s_spName[NSP] = {"C", "K", "DIV", "L", "ROUND", "INV"};
+static long s_bad, s_cases, s_badSp[NSP], s_edgeSp[NSP];
+
+/* The spelling's value before the conversion, and how far it lies from the conversion's boundary (an integer when
+ * truncating, a half when rounding), in steps. */
+static double rawAngle(int32_t y, int32_t x, int sp)
+{
+    const double a = atan2((double)y, (double)x);
+    switch (sp) {
+    case 0: return a * 4096.0 * 0.15915494327375637;
+    case 3: return a * 651.8986469;
+    default: return a * (4096.0 / (2.0 * M_PI));
+    }
+}
+static double edgeDistance(int32_t y, int32_t x, int sp)
+{
+    const double v = rawAngle(y, x, sp);
+    const double b = sp == 4 ? floor(v) + 0.5 : nearbyint(v);
+    return fabs(v - b);
+}
+#define SR_EDGE 1e-11 /* steps: libm's atan2 is within a few ulp (~1e-13 steps) */
 
 static int refAngle(int32_t y, int32_t x, int sp)
 {
     volatile double a = atan2((double)y, (double)x);
-    if (sp == SR_ANG_C) return (int)(a * 4096.0 * 0.15915494327375637);
-    if (sp == SR_ANG_K) return (int)(a * (4096.0 / (2.0 * 3.14159265358979323846)));
-    return (int)(a * 4096.0 / (2.0 * 3.14159265358979323846));
+    switch (sp) {
+    case 0: return (int)(a * 4096.0 * 0.15915494327375637);
+    case 1: return (int)(a * (4096.0 / (2.0 * 3.14159265358979323846)));
+    case 2: return (int)(a * 4096.0 / (2.0 * 3.14159265358979323846));
+    case 3: return (int)(a * 651.8986469);
+    case 4: return (int)lrint(a * (4096.0 / (2.0 * M_PI)));
+    default: return (int)(a * 4096.0 * (1.0 / (2.0 * 3.14159265358979323846)));
+    }
 }
+
+static const int s_spCode[NSP] = {SR_ANG_C, SR_ANG_K, SR_ANG_DIV, SR_ANG_L, SR_ANG_ROUND, SR_ANG_INV};
 
 static void angle(int32_t y, int32_t x)
 {
-    for (int sp = 0; sp < 3; sp++) {
-        const int r = refAngle(y, x, sp), g = sr_atan2Steps(y, x, sp);
+    for (int sp = 0; sp < NSP; sp++) {
+        const int r = refAngle(y, x, sp), g = sr_atan2Steps(y, x, s_spCode[sp]);
         s_cases++;
-        if (r != g) s_badSp[sp]++;
-        if (r != g && 0) printf("atan2 %d (y %d, x %d): ref %d got %d\n", sp, y, x, r, g);
+        if (r == g) continue;
+        /* within SR_EDGE of a boundary the oracle's integer follows libm's last bit, not the angle: counted apart */
+        if (edgeDistance(y, x, sp) < SR_EDGE) {
+            s_edgeSp[sp]++;
+            continue;
+        }
+        if (s_badSp[sp]++ < 5) printf("atan2 %s (y %d, x %d): ref %d got %d\n", s_spName[sp], y, x, r, g);
+    }
+}
+
+/* every arrangement of a first-octant pair p < q over the eight octants */
+static void angleAll(int32_t p, int32_t q)
+{
+    angle(p, q);   angle(q, p);   angle(p, -q);  angle(q, -p);
+    angle(-p, q);  angle(-q, p);  angle(-p, -q); angle(-q, -p);
+}
+
+/* The integer ratios closest to tan(h pi / 4096): the convergents of the Q63 tangent (continued fraction), with
+ * denominators up to 2^31 and scaled multiples, and their +-1 neighbours. Random pairs come within 1e-11 of a
+ * boundary too rarely to test spellings C and L. */
+static void boundaryCases(void)
+{
+    for (int h = 1; h < 1024; h++) {
+        /* continued fraction of n / d = T / 2^63 */
+        unsigned __int128 n = sr_atanHalfTan[h], d = (unsigned __int128)1 << 63;
+        uint64_t p0 = 0, q0 = 1, p1 = 1, q1 = 0;
+        while (d) {
+            const uint64_t a = (uint64_t)(n / d);
+            const unsigned __int128 r = n - (unsigned __int128)a * d;
+            const unsigned __int128 p2 = (unsigned __int128)a * p1 + p0, q2 = (unsigned __int128)a * q1 + q0;
+            if (q2 > 0x7fffffffu || p2 > 0x7fffffffu) break;
+            p0 = p1; q0 = q1; p1 = (uint64_t)p2; q1 = (uint64_t)q2;
+            n = d; d = r;
+            if (q1 == 0 || p1 == 0) continue;
+            for (uint64_t m = 1; m * q1 <= 0x7fffffffu && m <= 64; m *= 2)
+                for (int dp = -1; dp <= 1; dp++)
+                    for (int dq = -1; dq <= 1; dq++) {
+                        const int64_t pp = (int64_t)(m * p1) + dp, qq = (int64_t)(m * q1) + dq;
+                        if (pp > 0 && qq > pp && qq <= 0x7fffffff) angleAll((int32_t)pp, (int32_t)qq);
+                    }
+        }
     }
 }
 
@@ -126,6 +194,7 @@ int main(int argc, char **argv)
         angle(x + d, x);
         angle(-x, x + d);
     }
+    boundaryCases();
     /* square roots: every n below 2^22, squares and their neighbours, random 32- and 63-bit values */
     for (int64_t n = -16; n < (1 << 22); n++) {
         sqrtd(n);
@@ -185,7 +254,12 @@ int main(int argc, char **argv)
             }
         }
     }
-    printf("atan2 differences by spelling: C %ld, K %ld, DIV %ld\n", s_badSp[0], s_badSp[1], s_badSp[2]);
+    printf("atan2 differences by spelling (libm edge cases, within %g steps of a boundary, in brackets):", SR_EDGE);
+    for (int sp = 0; sp < NSP; sp++) {
+        printf(" %s %ld [%ld]", s_spName[sp], s_badSp[sp], s_edgeSp[sp]);
+        s_bad += s_badSp[sp];
+    }
+    printf("\n");
     printf("mathcheck: %ld cases, %ld differ\n", s_cases, s_bad);
     return s_bad != 0;
 }

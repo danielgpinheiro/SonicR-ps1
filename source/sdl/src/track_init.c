@@ -66,7 +66,9 @@ void SetWeatherTint(void);
 void BuildChaseCamera(Player *player, CamStateEntry *camStruct);
 
 static int    s_fogDistTable[16];   /* 0x006D761C — fog distance thresholds */
+#ifndef SONICR_PS1
 static float  s_fogRecipTable[16];  /* 0x006D75DC — 1.0 / (dist * fogScale) */
+#endif
 int           g_farClipTimes8;      /* 0x008FB360 — non-static for sprite renderers */
 
 #ifdef SONICR_DC_240P
@@ -794,8 +796,10 @@ void InitFarClipAndFog(int farClip)
     farClip = oracle_far(farClip);
 #endif
     g_farClipTimes8 = farClip << 3;
+#ifndef SONICR_PS1 /* draw-only: the desktop renderer's float depth and fog; the PS1 renderer uses the integers */
     g_farClipFloat = (float)g_farClipTimes8;
     float fogScale = (float)g_fogDistConst;
+#endif
 
     g_farClipDepth = farClip;
 
@@ -804,7 +808,9 @@ void InitFarClipAndFog(int farClip)
 
     for (int i = 0; i < 16; i++) {
         s_fogDistTable[i] = dist;
+#ifndef SONICR_PS1
         s_fogRecipTable[i] = 1.0f / ((float)dist * fogScale);
+#endif
         dist -= step;
     }
 

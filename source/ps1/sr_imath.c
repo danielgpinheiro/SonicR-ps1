@@ -2,14 +2,19 @@
  * sr_imath.c — see sr_imath.h. No floating point: 32x32 -> 64-bit multiplies (MIPS multu) and table look-ups.
  *
  * Angles. atan2 of two integers lands exactly on a step (a multiple of pi / 2048) only on the axes and the
- * diagonals, where the three spellings all give 0, 512, 1024, 1536, 2048 (measured: tools/ps1/twin/mathcheck.c).
- * Anywhere else S = floor(true angle * 2048 / pi) is decided by comparing the ratio with the tangents of the step
- * boundaries (gen/sr_atantab.h, Q63) in exact 96-bit arithmetic. Spellings K and DIV are that S: their constant is
- * 2048 / pi to the last bit, and the double expression can disagree with the true value only within about 1e-13
- * of a step (mathcheck: none in 58 million cases). Spelling C multiplies by 0.15915494327375637, which is 1 / (2 pi)
- * rounded to float: 1 + delta times too large, delta = 1.1428e-9. Its result is S + 1 when the angle lies within
- * S * delta steps below the next boundary: the boundary's tangent shifted by eps (1 + T^2), eps = K * delta' * pi /
- * 2048 radians (first order; the second-order term is below 1e-17).
+ * diagonals; elsewhere it is irrational, and so are the half steps. H = floor(true angle * 4096 / pi), the half
+ * steps, is decided by comparing the ratio with the tangents of the half-step boundaries (gen/sr_atantab.h, Q63) in
+ * exact 96-bit arithmetic; the truncated step is H >> 1, the rounded one (H + 1) >> 1.
+ *
+ * Each spelling's constant is 2048 / pi times (1 + delta). Spellings K, DIV, INV and the rounding one have delta
+ * below 1e-16: the double expression can disagree with the true value only within about 1e-13 of a boundary, which
+ * no integer ratio reaches (mathcheck: none, also on the ratios closest to every boundary). Two do not:
+ *   C  0.15915494327375637 is 1 / (2 pi) rounded to float: delta = +1.1427e-9. The result is S + 1 when the angle
+ *      lies less than S * delta steps below boundary S + 1.
+ *   L  651.8986469 is 2048 / pi cut to 7 decimals: delta = -6.7545e-12. The result is S - 1 when the angle lies less
+ *      than S * |delta| steps above boundary S, and on the exact angles 512, 1024, 1536, 2048 it is one less.
+ * Both are tested by shifting the boundary's tangent by eps (1 + T^2), eps = K * delta' * pi / 2048 radians (first
+ * order; the second-order term is below 1e-17). docs/ps1/float-sites.md has the derivation and the constants.
  */
 #include "sr_imath.h"
 
@@ -25,18 +30,6 @@ static int ratioAtLeast(uint32_t p, uint32_t q, uint64_t t)
     return (uint32_t)lo == 0;
 }
 
-/* eps_K (1 + T^2) in Q63 for boundary K and tangent T (Q63): the first-order shift of tan(theta - eps_K).
- * SR_DELTA_Q63 = delta' * pi / 2048 * 2^63, delta' = delta / (1 + delta), delta = 2 pi * c - 1 with c the float
- * constant 0.15915494327375637 (exact decimal value of that double, at 50 digits; docs/ps1/float-sites.md). */
-#define SR_DELTA_Q63 16166990ull /* delta = 1.14266659e-9 */
-static uint64_t tanShift(uint32_t k, uint64_t t)
-{
-    const uint64_t t31 = t >> 32;                      /* Q31 */
-    const uint64_t sec2 = (1ull << 31) + ((t31 * t31) >> 31); /* 1 + T^2, Q31 */
-    /* k * delta < 2^35, sec2 >> 4 < 2^28: the product fits 64 bits */
-    return ((uint64_t)k * SR_DELTA_Q63 * (sec2 >> 4)) >> 27;
-}
-
 /* p * 2^63 == T * q exactly */
 static int ratioEqual(uint32_t p, uint32_t q, uint64_t t)
 {
@@ -45,47 +38,103 @@ static int ratioEqual(uint32_t p, uint32_t q, uint64_t t)
     return hi == ((uint64_t)p << 31) && (uint32_t)lo == 0;
 }
 
-/* floor(atan(p / q) * 2048 / pi) for 0 < p < q: 0..511 (never on a boundary: tan(k pi / 2048) is irrational). */
-static int32_t octantSteps(uint32_t p, uint32_t q)
+/* tangent of step boundary k = 0..512 of the first octant */
+static uint64_t stepTan(int32_t k)
 {
-    /* first guess: atan in Q8 steps, linear between the 33 entries of atan(i / 32) */
+    return sr_atanHalfTan[2 * k];
+}
+
+/* floor(atan(p / q) * 4096 / pi) for 0 < p < q: 0..1023 (never on a boundary). */
+static int32_t octantHalves(uint32_t p, uint32_t q)
+{
+    /* first guess: atan in Q8 half steps, linear between the 33 entries of atan(i / 32) */
     const uint32_t r = (uint32_t)(((uint64_t)p << 15) / q); /* Q15, < 32768 */
     const uint32_t i = r >> 10, f = r & 1023;
     const uint32_t g = sr_atanGuessQ8[i] + (((sr_atanGuessQ8[i + 1] - sr_atanGuessQ8[i]) * f) >> 10);
-    int32_t k = (int32_t)(g >> 8);
-    if (k > 511) k = 511;
-    while (k < 511 && ratioAtLeast(p, q, sr_atanStepTan[k + 1])) k++;
-    while (k > 0 && !ratioAtLeast(p, q, sr_atanStepTan[k])) k--;
-    return k;
+    int32_t h = (int32_t)(g >> 8);
+    if (h > 1023) h = 1023;
+    while (h < 1023 && ratioAtLeast(p, q, sr_atanHalfTan[h + 1])) h++;
+    while (h > 0 && !ratioAtLeast(p, q, sr_atanHalfTan[h])) h--;
+    return h;
 }
 
-/* Spelling C: is S (1 + delta) >= K for the angle atan2(ay, x) with first-quadrant ratio p / q (p = min, q = max)?
- * K = S + 1 <= 2048; see the comment at the top for the four cases. */
-static int stepsUpC(uint32_t ay, uint32_t ax, int xneg, int32_t K)
+/* The two constants with a measurable error: delta' * pi / 2048 * 2^(63 + extra), delta' = |delta| / (1 + delta)
+ * (exact decimal values of the doubles at 50 digits; docs/ps1/float-sites.md). */
+#define SR_DELTA_C 16166990ull /* spelling C: delta = +1.14266659e-9, Q63 */
+#define SR_DELTA_C_EXTRA 0
+#define SR_DELTA_L 12232513ull /* spelling L: delta = -6.75454431e-12, Q70 */
+#define SR_DELTA_L_EXTRA 7
+
+/* eps_K (1 + T^2) in Q63 for boundary K and tangent T (Q63): the first-order change of the tangent. */
+static uint64_t tanShift(uint32_t k, uint64_t t, uint64_t d, int extra)
+{
+    const uint64_t t31 = t >> 32;                             /* Q31 */
+    const uint64_t sec2 = (1ull << 31) + ((t31 * t31) >> 31); /* 1 + T^2, Q31 */
+    /* k <= 2048, d < 2^24, sec2 >> 4 <= 2^28: the product fits 64 bits */
+    return ((uint64_t)k * d * (sec2 >> 4)) >> (27 + extra);
+}
+
+/* p / q >= t + s (sgn = +1) or >= t - s (sgn = -1), s >= 0; a negative right side is always below */
+static int ratioAtLeastShift(uint32_t p, uint32_t q, uint64_t t, uint64_t s, int sgn)
+{
+    if (sgn < 0) {
+        if (s > t) return 1;
+        return ratioAtLeast(p, q, t - s);
+    }
+    return ratioAtLeast(p, q, t + s);
+}
+
+/* p / q <= t + sgn s */
+static int ratioAtMostShift(uint32_t p, uint32_t q, uint64_t t, uint64_t s, int sgn)
+{
+    if (sgn < 0) {
+        if (s > t) return 0;
+        t -= s;
+    } else {
+        t += s;
+    }
+    return !ratioAtLeast(p, q, t) || ratioEqual(p, q, t);
+}
+
+/* Is the angle atan2(ay, +-ax) >= theta_K + sgn * eps_K (theta_K = K steps)? The quadrant's case fixes which
+ * ratio is compared with which octant boundary; K must lie in the angle's own octant or on its edge. */
+static int angleAtLeast(uint32_t ay, uint32_t ax, int xneg, int32_t K, uint64_t d, int extra, int sgn)
 {
     if (!xneg) {
-        if (ay < ax) { /* S = psi: p / q >= tan(theta_K - eps) */
-            if (K > 512) return 0;
-            const uint64_t t = sr_atanStepTan[K];
-            return ratioAtLeast(ay, ax, t - tanShift((uint32_t)K, t));
+        if (ay < ax) { /* theta = atan(p / q): p / q >= tan(theta_K + s) */
+            if (K < 0 || K > 512) return K < 0;
+            const uint64_t t = stepTan(K);
+            return ratioAtLeastShift(ay, ax, t, tanShift((uint32_t)K, t, d, extra), sgn);
         }
-        /* S = 1024 - s': ax / ay <= tan(theta_J + eps), J = 1024 - K */
+        /* theta = pi / 2 - atan(ax / ay): ax / ay <= tan(theta_J - s), J = 1024 - K */
         const int32_t J = 1024 - K;
-        if (J < 0 || J > 512) return 0;
-        const uint64_t t = sr_atanStepTan[J];
-        return !ratioAtLeast(ax, ay, t + tanShift((uint32_t)K, t)) || ratioEqual(ax, ay, t + tanShift((uint32_t)K, t));
+        if (J < 0 || J > 512) return J < 0 ? 0 : 1;
+        const uint64_t t = stepTan(J);
+        return ratioAtMostShift(ax, ay, t, tanShift((uint32_t)K, t, d, extra), -sgn);
     }
-    if (ay < ax) { /* S = 2048 - psi: p / q <= tan(theta_J + eps), J = 2048 - K */
+    if (ay < ax) { /* theta = pi - atan(p / q): p / q <= tan(theta_J - s), J = 2048 - K */
         const int32_t J = 2048 - K;
-        if (J < 0 || J > 512) return 0;
-        const uint64_t t = sr_atanStepTan[J];
-        return !ratioAtLeast(ay, ax, t + tanShift((uint32_t)K, t)) || ratioEqual(ay, ax, t + tanShift((uint32_t)K, t));
+        if (J < 0 || J > 512) return J < 0 ? 0 : 1;
+        const uint64_t t = stepTan(J);
+        return ratioAtMostShift(ay, ax, t, tanShift((uint32_t)K, t, d, extra), -sgn);
     }
-    /* S = 1024 + s': ax / ay >= tan(theta_J - eps), J = K - 1024 */
+    /* theta = pi / 2 + atan(ax / ay): ax / ay >= tan(theta_J + s), J = K - 1024 */
     const int32_t J = K - 1024;
-    if (J < 0 || J > 512) return 0;
-    const uint64_t t = sr_atanStepTan[J];
-    return ratioAtLeast(ax, ay, J == 0 ? 0 : t - tanShift((uint32_t)K, t));
+    if (J < 0 || J > 512) return J < 0;
+    const uint64_t t = stepTan(J);
+    return ratioAtLeastShift(ax, ay, t, tanShift((uint32_t)K, t, d, extra), sgn);
+}
+
+/* half steps of atan2(ay, +-ax), 0..4096, for ay, ax > 0, ay != ax: never on a boundary */
+static int32_t halves(uint32_t ay, uint32_t ax, int xneg)
+{
+    int32_t psi; /* the first quadrant's angle */
+    if (ay < ax) {
+        psi = octantHalves(ay, ax);
+    } else {
+        psi = 2047 - octantHalves(ax, ay); /* floor(2048 - s) with s never an integer */
+    }
+    return xneg ? 4095 - psi : psi; /* floor(4096 - (psi + frac)) */
 }
 
 int32_t sr_atan2Steps(int32_t y, int32_t x, int spelling)
@@ -93,22 +142,29 @@ int32_t sr_atan2Steps(int32_t y, int32_t x, int spelling)
     const uint32_t ay = y < 0 ? 0u - (uint32_t)y : (uint32_t)y;
     const uint32_t ax = x < 0 ? 0u - (uint32_t)x : (uint32_t)x;
     int32_t steps; /* of atan2(|y|, x), 0..2048 */
-    if (ay == 0) {
-        steps = x < 0 ? 2048 : 0;
-    } else if (ax == 0) {
-        steps = 1024;
-    } else if (ay == ax) {
-        steps = x < 0 ? 1536 : 512;
-    } else {
-        /* the first quadrant's angle psi = atan2(ay, ax) in steps, then x < 0: pi - psi */
-        int32_t psi;
-        if (ay < ax) {
-            psi = octantSteps(ay, ax); /* floor, never exact */
+    if (ay == 0 || ax == 0 || ay == ax) {
+        if (ay == 0) {
+            steps = x < 0 ? 2048 : 0;
+        } else if (ax == 0) {
+            steps = 1024;
         } else {
-            psi = 1023 - octantSteps(ax, ay); /* floor(1024 - s) with s never an integer */
+            steps = x < 0 ? 1536 : 512;
         }
-        steps = x < 0 ? 2047 - psi : psi; /* floor(2048 - (psi + frac)) */
-        if (spelling == SR_ANG_C && stepsUpC(ay, ax, x < 0, steps + 1)) steps++;
+        if (spelling == SR_ANG_L && steps) steps--; /* (2048 / pi) (1 + delta) * angle, delta < 0 */
+    } else {
+        const int xneg = x < 0;
+        const int32_t h = halves(ay, ax, xneg);
+        if (spelling == SR_ANG_ROUND) {
+            steps = (h + 1) >> 1;
+        } else {
+            steps = h >> 1;
+            if (spelling == SR_ANG_C &&
+                angleAtLeast(ay, ax, xneg, steps + 1, SR_DELTA_C, SR_DELTA_C_EXTRA, -1))
+                steps++;
+            else if (spelling == SR_ANG_L && steps > 0 &&
+                     !angleAtLeast(ay, ax, xneg, steps, SR_DELTA_L, SR_DELTA_L_EXTRA, +1))
+                steps--;
+        }
     }
     return y < 0 ? -steps : steps;
 }

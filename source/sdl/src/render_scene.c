@@ -615,8 +615,12 @@ void BuildCameraView(Player *player, CamStateEntry *cameraParams,
     /* Binary: fild dz, fild dx, call 0x4e08fd (wrapper does fxch+fpatan).
      * fild dz→ST0=dz; fild dx→ST0=dx,ST1=dz; fxch→ST0=dz,ST1=dx;
      * fpatan = atan2(ST1=dx, ST0=dz) → C: atan2(dx, dz). */
+#ifdef SONICR_PS1
+    int yawAngle = sr_atan2Steps(dx, dz, SR_ANG_ROUND); /* exact: docs/ps1/float-sites.md */
+#else
     sr_double yawRad = sr_atan2((sr_double)dx, (sr_double)dz);
     int yawAngle = (int)sr_lrint(yawRad * RAD_TO_ANGLE12);
+#endif
     yawAngle = (yawAngle << 4) >> 4;                    /* sign-extend 28-bit */
     yawAngle += 0x800;                                   /* 0x423a07: unconditional */
     smoothedCam->targetPitch = (short)yawAngle;          /* 0x423a0c: mov word [ecx+0x14], ax */
@@ -642,8 +646,12 @@ void BuildCameraView(Player *player, CamStateEntry *cameraParams,
 
     /* Binary: fild hDistSq, fild dy_mod, call 0x4e08fd.
      * Same fxch+fpatan pattern → atan2(dy_mod, hDistSq). */
+#ifdef SONICR_PS1
+    int pitchAngle = sr_atan2Steps(dy_mod, hDistSq, SR_ANG_ROUND);
+#else
     sr_double pitchRad = sr_atan2((sr_double)dy_mod, (sr_double)hDistSq);
     int pitchAngle = (int)sr_lrint(pitchRad * RAD_TO_ANGLE12);
+#endif
     pitchAngle = (pitchAngle << 4) >> 4;                /* sign-extend 28-bit */
     pitchAngle = -pitchAngle;                            /* 0x423a59: neg eax */
     smoothedCam->targetYaw = (short)pitchAngle;          /* 0x423a5b: mov word [ecx+0x12], ax */
@@ -756,7 +764,9 @@ void BuildCameraView(Player *player, CamStateEntry *cameraParams,
      *       the D3D playfield/tile-grid renderer for camera-relative math.
      *   yawFloat/pitchFloat (+0x3C/+0x40): camera yaw/pitch * (2*pi/4096) = angles in radians,
      *       consumed by BuildD3DViewMatrix (sinf/cosf); also copied to the (unread)
-     *       g_camYawRad/g_camPitchRad globals. */
+     *       g_camYawRad/g_camPitchRad globals.
+     * Draw-only: the PS1 build (SONICR_PS1) leaves them out, its renderer uses the integers. */
+#ifndef SONICR_PS1
     sr_double posScale = POS_SCALE;    /* g_fixedToFloat  @0x51FCA0 = 1/4096    */
     sr_double angScale = ANGLE_SCALE;  /* g_angleToRadians @0x51FCA8 = 2*pi/4096 */
 
@@ -766,6 +776,7 @@ void BuildCameraView(Player *player, CamStateEntry *cameraParams,
 
     renderCam->yawFloat   = (float)((sr_double)renderCam->yaw   * angScale);  /* +0x3C (radians) */
     renderCam->pitchFloat = (float)((sr_double)renderCam->pitch * angScale);  /* +0x40 (radians) */
+#endif
 
     /* ================================================================
      * Build transformation matrices — 0x423b75-0x423b94
@@ -773,7 +784,9 @@ void BuildCameraView(Player *player, CamStateEntry *cameraParams,
     SetCameraStructPtr((int *)renderCam);                    /* 0x423b75-0x423b7a */
     BuildViewMatrix();                                       /* 0x423b7a: call 0x42316c */
     ComputeCameraBasis();                                    /* 0x423b81: call 0x4230e0 */
-    BuildD3DViewMatrix();                                    /* 0x423b88: call 0x42320c */
+#ifndef SONICR_PS1
+    BuildD3DViewMatrix();                                    /* 0x423b88: call 0x42320c (draw-only) */
+#endif
 
     /* 0x423b8d-0x423b94: epilogue — restore ESP, pop edi/esi/ecx/ebp, ret */
 }

@@ -228,8 +228,12 @@ void ComputeLookAtAngles(Player *player, int *target, CamStateEntry *cam)
     int relZ = -(player->posZ >> 12) - (cam->posZ >> 4);
 
     /* Yaw: atan2(relX, relZ) * 4096/(2π) + 0x800 — binary fild order: relZ(A), relX(B) → atan2(B,A) */
+#ifdef SONICR_PS1
+    int yawIdx = sr_atan2Steps(relX, relZ, SR_ANG_L); /* exact: docs/ps1/float-sites.md */
+#else
     sr_double yawRad = sr_atan2((sr_double)relX, (sr_double)relZ);
     int yawIdx = (int)(yawRad * RADSCALE);
+#endif
     yawIdx = ((yawIdx << 4) >> 4) + 0x800;
     cam->targetPitch = (short)yawIdx;
 
@@ -243,8 +247,12 @@ void ComputeLookAtAngles(Player *player, int *target, CamStateEntry *cam)
         yFactor = -(relY) * relY;    /* negative when above: neg(relY)*relY */
     }
 
+#ifdef SONICR_PS1
+    int pitchIdx = sr_atan2Steps(yFactor, distSq, SR_ANG_L);
+#else
     sr_double pitchRad = sr_atan2((sr_double)yFactor, (sr_double)distSq);
     int pitchIdx = (int)(pitchRad * RADSCALE);
+#endif
     pitchIdx = -((pitchIdx << 4) >> 4);
     cam->targetYaw = (short)pitchIdx;
 
@@ -594,8 +602,12 @@ void UpdateFlyoverCamera(Player *player, CamStateEntry *cam, RenderCamera *outSt
     }
 
     /* Yaw angle: fild relZ(A), fild relX(B) → atan2(B,A) = atan2(relX, relZ) */
+#ifdef SONICR_PS1
+    int yawIdx = sr_atan2Steps(relX, relZ, SR_ANG_INV);
+#else
     sr_double yawRad = sr_atan2((sr_double)relX, (sr_double)relZ);
     int yawIdx = (int)(yawRad * 4096.0 * (1.0 / (2.0 * 3.14159265358979323846)));
+#endif
     yawIdx = (yawIdx << 4) >> 4;  /* sign-extend 28→32 bits */
     yawIdx += 0x800;
     cam->targetPitch = (short)yawIdx;
@@ -617,8 +629,12 @@ void UpdateFlyoverCamera(Player *player, CamStateEntry *cam, RenderCamera *outSt
         yFactor = relY * relY;
     }
 
+#ifdef SONICR_PS1
+    int pitchIdx = sr_atan2Steps(yFactor, distSq, SR_ANG_INV);
+#else
     sr_double pitchRad = sr_atan2((sr_double)yFactor, (sr_double)distSq);
     int pitchIdx = (int)(pitchRad * 4096.0 * (1.0 / (2.0 * 3.14159265358979323846)));
+#endif
     pitchIdx = (pitchIdx << 4) >> 4;
     pitchIdx = -pitchIdx;
     cam->targetYaw = (short)pitchIdx;
@@ -661,7 +677,8 @@ void UpdateFlyoverCamera(Player *player, CamStateEntry *cam, RenderCamera *outSt
         outStruct->worldY = 0x19000;
     }
 
-    /* Convert to float for D3D */
+#ifndef SONICR_PS1
+    /* Convert to float for D3D (draw-only: the desktop renderer's camera; the PS1 renderer uses the integers) */
     sr_double posScale = 1.0 / 4096.0;   /* 0x51FCD0 */
     sr_double angScale = 6.283185307 / 4096.0;  /* 0x51FCD8 ≈ 2π/4096 */
 
@@ -670,6 +687,7 @@ void UpdateFlyoverCamera(Player *player, CamStateEntry *cam, RenderCamera *outSt
     outStruct->camFloatZ      = (float)(outStruct->worldZ * posScale);
     outStruct->yawFloat  = (float)(outStruct->yaw * angScale);
     outStruct->pitchFloat = (float)(outStruct->pitch * angScale);
+#endif
 
     /* Integer >>12 versions */
     outStruct->intX = outStruct->worldX >> 12;
@@ -680,5 +698,7 @@ void UpdateFlyoverCamera(Player *player, CamStateEntry *cam, RenderCamera *outSt
     SetCameraStructPtr((int *)outStruct);
     BuildViewMatrix();
     ComputeCameraBasis();
-    BuildD3DViewMatrix();
+#ifndef SONICR_PS1
+    BuildD3DViewMatrix(); /* draw-only: the float matrix of the desktop renderer */
+#endif
 }

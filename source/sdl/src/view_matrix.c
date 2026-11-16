@@ -136,6 +136,7 @@ void ComputeCameraBasis(void)
  * After initial setup, the pitch rotation (sinA/cosA from cam+0x3C)
  * is composed by multiplying columns by cosA and adding sinA cross terms.
  */
+#ifndef SONICR_PS1 /* draw-only: the desktop renderer's float matrix; the PS1 build never calls it */
 void BuildD3DViewMatrix(void)
 {
     if (s_cam == NULL) {
@@ -219,3 +220,4 @@ void BuildD3DViewMatrix(void)
     g_viewMtxF[15] = 0.0f;
 #endif
 }
+#endif
