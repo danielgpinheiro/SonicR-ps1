@@ -55,6 +55,7 @@ class DemoScene final : public psyqo::Scene {
     PS1Pad *m_pad = nullptr;
     void setSky(const uint8_t *skyPack) { m_world.setSky(skyPack); } /* P05: from the load test */
     const uint8_t *m_course = nullptr; /* the course pack the boot left resident (checked), or null */
+    const uint8_t *m_camPath = nullptr; /* CAM1.BIN (tools/ps1/campath.py) in the screen arena, or null */
 
   private:
     psyqo::Trig<> m_trig;
@@ -66,6 +67,8 @@ class DemoScene final : public psyqo::Scene {
     World m_world;
     bool m_texReady = false;
     uint32_t m_lastFlip = 0;
+    uint32_t m_lapTick = 0; /* the lap path's next pose */
+    bool m_lapRecord = false; /* the last frame was recorded: its GPU tail goes in at the next frame's start */
 };
 
 }  // namespace sr
@@ -73,3 +76,17 @@ class DemoScene final : public psyqo::Scene {
 extern volatile uint32_t g_srFrame, g_srBootDone, g_srPass, g_srFail, g_srPad;
 /* P05 bench: the pose of gen/poses.h drawn (index into srPoses1; the runner pokes it) and the far distance in % */
 extern volatile uint32_t g_srPose, g_srFarPct;
+/* Lap sweep (P05 WP9): g_srPose = kPoseLap plays CAM1.BIN, one pose per frame. TEST / PERF builds record each frame
+ * of the first pass: g_srLap[i] = build lines | GPU tail << 16 (the tail is the frame's own: PERF waits it out at
+ * the next frame's start); g_srLapCount the frames recorded, g_srLapMost the most world words. */
+constexpr uint32_t kPoseLap = 0xffff;
+constexpr unsigned kLapFrames = 1200;
+extern volatile uint32_t g_srLapCount;
+#if SR_TEST || SR_PERF
+extern volatile uint32_t g_srLap[kLapFrames];
+#endif
+#if SR_PERF
+/* ... and the world's sections per frame (g_srWorldLines): [i][0] = faces | clip << 16, [i][1] = object tests +
+ * transforms | grid and backdrop << 16 */
+extern volatile uint32_t g_srLapSec[kLapFrames][2];
+#endif

@@ -66,6 +66,9 @@ volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (bu
 #if SR_TEST
 volatile uint32_t g_srWorldTint; /* poked by the harness */
 #endif
+#if SR_PERF
+volatile uint32_t g_srExp; /* WP9 experiment: 1 no face loops, 2 return at once, 3 after the back-face test, 4 before the packet */
+#endif
 #if SR_TEST || SR_PERF
 /* Distance fade variant (WP8), poked by the harness: 0 the default (kFadeDefault), 1 cull at the fog end only,
  * 2 + vertex colours towards the horizon tone, 3 + one semi-transparent band. */
@@ -117,15 +120,25 @@ const int16_t kSin[5120] =
 #include "../../sdl/src/sin_table_data.h"
     ;
 
-uint32_t s_xy[kMaxVerts + 3];
-int32_t s_z[kMaxVerts + 3];
+/* The current object's projected vertices (SXY) and depths (SZ). On the 1 KiB scratchpad (one-cycle loads; main RAM
+ * has no data cache and costs about five) for objects of up to kSpVerts vertices: every track part (38 at most),
+ * the grid's 25 corners and most decorations; in RAM for the larger decorations (WP9). */
+constexpr unsigned kSpVerts = 100;
+__attribute__((section(".scratchpad"))) uint32_t s_xySp[kSpVerts + 3];
+__attribute__((section(".scratchpad"))) int32_t s_zSp[kSpVerts + 3];
+uint32_t s_xyRam[kMaxVerts + 3];
+int32_t s_zRam[kMaxVerts + 3];
+uint32_t *s_xy = s_xySp;
+int32_t *s_z = s_zSp;
 
 inline uint32_t gpuColour(uint32_t w) { return ((w & 31) << 2) | ((w & 0x3e0) << 5) | ((w & 0x7c00) << 8); }
 inline int sx(uint32_t xy) { return (int16_t)(xy & 0xffff); }
 inline int sy(uint32_t xy) { return (int32_t)xy >> 16; }
+/* A texture reference as GP0 words (pack v4): uv0 | CLUT, uv1 | texpage, uv2 | uv3 << 16. TREF is word-aligned. */
+inline const uint32_t *tw(const SrTexRef &t) { return reinterpret_cast<const uint32_t *>(&t); }
 inline uint32_t uv(const SrTexRef &t, unsigned k) {
-    const uint8_t *p = &t.u0 + 2 * k;
-    return p[0] | (p[1] << 8);
+    const uint32_t *w = tw(t);
+    return k == 0 ? w[0] & 0xffff : k == 1 ? w[1] & 0xffff : k == 2 ? w[2] & 0xffff : w[2] >> 16;
 }
 
 /* The game's cross product (render_track_internal.h TrackBackfaceCross): negative = back face. */
@@ -134,8 +147,11 @@ inline int32_t cross(uint32_t a, uint32_t b, uint32_t c) {
 }
 
 /* RTPT over n vertices (8-byte SrVertex: VXY = word 0, VZ = low half of word 1) -> s_xy, s_z. Reads up to two
- * vertices past the end (inside the pack or the arena; never stored past s_xy[kMaxVerts + 2]). */
+ * vertices past the end (inside the pack or the arena; never stored past index kMaxVerts + 2 of its array). */
 void transform(const SrVertex *v, unsigned n) {
+    const bool sp = n <= kSpVerts;
+    s_xy = sp ? s_xySp : s_xyRam;
+    s_z = sp ? s_zSp : s_zRam;
     uint32_t *xy = s_xy;
     int32_t *z = s_z;
     for (unsigned i = 0; i < n; i += 3, v += 3, xy += 3, z += 3) {
@@ -184,6 +200,7 @@ struct Ctx {
     uint32_t hr, hg, hb;     /* the horizon tone, 0..255 per channel */
     int bandTop, bandBottom; /* screen rows covered by faces deeper than bandZ */
     unsigned fogged;         /* faces drawn with faded colours */
+    unsigned easy;           /* faces drawn by the lean loops */
 };
 
 /* A GPU colour faded towards the horizon tone at depth z (quarter units): linear over (fog0, fog1]. The GPU's
@@ -560,8 +577,11 @@ void cell(Ctx &x, const Face &f, CV *const *p, unsigned n, unsigned depth) {
 }
 
 /* Entry from face(): corners from the object's local vertices (the GTE still holds its matrix). */
-__attribute__((noinline)) void slowFace(Ctx &x, bool quad, const unsigned *s, uint32_t flat, uint8_t flags,
+/* slots packed two per word (s01 = s0 | s1 << 16, s23 = s2 | s3 << 16): scalar arguments, so the caller's loop
+ * keeps nothing on the stack for this rare call */
+__attribute__((noinline)) void slowFace(Ctx &x, bool quad, uint32_t s01, uint32_t s23, uint32_t flat, uint8_t flags,
                                         const SrTexRef &t) {
+    const unsigned s[4] = {s01 & 0xffff, s01 >> 16, s23 & 0xffff, s23 >> 16};
 #if SR_PERF
     const uint16_t t0 = sr::lines();
 #endif
@@ -586,10 +606,12 @@ __attribute__((noinline)) void slowFace(Ctx &x, bool quad, const unsigned *s, ui
 
 /* A fast-path face in the fade band (some vertex past fog0): colours faded per vertex (a flat face by its mean
  * depth), and its rows added to the band's when it sorts behind the band. Out of line: few faces take it. */
-__attribute__((noinline)) void fadedFace(Ctx &x, bool quad, uint32_t *q, uint32_t a, uint32_t b, uint32_t c,
-                                         uint32_t d, int32_t z0, int32_t z1, int32_t z2, int32_t z3, unsigned s0,
-                                         unsigned s1, unsigned s2, unsigned s3, uint32_t flat, uint32_t clut,
-                                         uint32_t tpage, const SrTexRef &t) {
+__attribute__((noinline)) void fadedFace(Ctx &x, bool quad, uint32_t s01, uint32_t s23, uint32_t flat,
+                                         const SrTexRef &t) {
+    const unsigned s0 = s01 & 0xffff, s1 = s01 >> 16, s2 = s23 & 0xffff, s3 = s23 >> 16;
+    const uint32_t a = s_xy[s0], b = s_xy[s1], c = s_xy[s2], d = s_xy[s3];
+    const int32_t z0 = s_z[s0], z1 = s_z[s1], z2 = s_z[s2], z3 = s_z[s3];
+    uint32_t *q = x.prims + x.used;
     const SrVertex *vt = x.verts;
     const int32_t sum = quad ? z0 + z1 + z2 + z3 : z0 + z1 + 2 * z2;
     if (x.fade >= 3 && sum > 4 * x.bandZ) {
@@ -603,41 +625,41 @@ __attribute__((noinline)) void fadedFace(Ctx &x, bool quad, uint32_t *q, uint32_
     if (quad && flat) {
         q[1] = 0x2c000000u | fogColour(x, flat, sum >> 2);
         q[2] = a;
-        q[3] = uv(t, 0) | clut;
+        q[3] = tw(t)[0];
         q[4] = b;
-        q[5] = uv(t, 1) | tpage;
+        q[5] = tw(t)[1];
         q[6] = d;
-        q[7] = uv(t, 3);
+        q[7] = (tw(t)[2] >> 16);
         q[8] = c;
-        q[9] = uv(t, 2);
+        q[9] = (tw(t)[2] & 0xffff);
         link(x, q, 9, sum);
         x.used += 10;
         x.flat++;
     } else if (quad) {
         q[1] = 0x3c000000u | fogColour(x, gpuColour(vt[s0].rgb), z0);
         q[2] = a;
-        q[3] = uv(t, 0) | clut;
+        q[3] = tw(t)[0];
         q[4] = fogColour(x, gpuColour(vt[s1].rgb), z1);
         q[5] = b;
-        q[6] = uv(t, 1) | tpage;
+        q[6] = tw(t)[1];
         q[7] = fogColour(x, gpuColour(vt[s3].rgb), z3);
         q[8] = d;
-        q[9] = uv(t, 3);
+        q[9] = (tw(t)[2] >> 16);
         q[10] = fogColour(x, gpuColour(vt[s2].rgb), z2);
         q[11] = c;
-        q[12] = uv(t, 2);
+        q[12] = (tw(t)[2] & 0xffff);
         link(x, q, 12, sum);
         x.used += 13;
     } else {
         q[1] = 0x34000000u | fogColour(x, gpuColour(vt[s0].rgb), z0);
         q[2] = a;
-        q[3] = uv(t, 0) | clut;
+        q[3] = tw(t)[0];
         q[4] = fogColour(x, gpuColour(vt[s1].rgb), z1);
         q[5] = b;
-        q[6] = uv(t, 1) | tpage;
+        q[6] = tw(t)[1];
         q[7] = fogColour(x, gpuColour(vt[s2].rgb), z2);
         q[8] = c;
-        q[9] = uv(t, 2);
+        q[9] = (tw(t)[2] & 0xffff);
         link(x, q, 9, sum);
         x.used += 10;
     }
@@ -653,6 +675,9 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
     const int32_t zmax2 = z2 > z3 ? z2 : z3, zmin2 = z2 < z3 ? z2 : z3;
     if (zmax2 > zmax) zmax = zmax2;
     if (zmin2 < zmin) zmin = zmin2;
+#if SR_PERF
+    if (g_srExp == 2) return;
+#endif
     /* the game's rules: a vertex past the far distance, or every vertex past the fog end (fully transparent) */
     if (zmax > x.far4 || zmin > x.fog1) {
         x.far++;
@@ -661,14 +686,12 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
     if (zmin < kNearSz) {
         if (zmax < kNearSz) return; /* behind the eye or inside the near plane: nothing to draw */
         x.near++;
-        const unsigned s[4] = {s0, s1, s2, s3};
-        slowFace(x, quad, s, flat, flags, t);
+        slowFace(x, quad, s0 | (s1 << 16), s2 | (s3 << 16), flat, flags, t);
         return;
     }
 #if SR_TEST
     if (g_srWorldTint == 2) { /* test: every face through the clip path */
-        const unsigned s[4] = {s0, s1, s2, s3};
-        slowFace(x, quad, s, flat, flags, t);
+        slowFace(x, quad, s0 | (s1 << 16), s2 | (s3 << 16), flat, flags, t);
         return;
     }
 #endif
@@ -680,8 +703,19 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
             return;
         }
     }
-    const uint32_t v[4] = {a, b, c, d};
-    const Bbox bb = bbox(v, 4);
+#if SR_PERF
+    if (g_srExp == 3) return;
+#endif
+    Bbox bb;
+    {
+        const int ax = sx(a), bx = sx(b), cx = sx(c), dx = sx(d), ay = sy(a), by = sy(b), cy = sy(c), dy = sy(d);
+        const int x0 = ax < bx ? ax : bx, x1 = cx < dx ? cx : dx, x2 = ax > bx ? ax : bx, x3 = cx > dx ? cx : dx;
+        const int y0 = ay < by ? ay : by, y1 = cy < dy ? cy : dy, y2 = ay > by ? ay : by, y3 = cy > dy ? cy : dy;
+        bb.minx = x0 < x1 ? x0 : x1;
+        bb.maxx = x2 > x3 ? x2 : x3;
+        bb.miny = y0 < y1 ? y0 : y1;
+        bb.maxy = y2 > y3 ? y2 : y3;
+    }
     if (offScreen(bb)) return;
     /* the clip path's edge rule, asked only when it can answer yes (near, or wider than an edge may be) */
     const bool wide = bb.maxx - bb.minx > kEdgeMaxW || bb.maxy - bb.miny > kEdgeMaxH;
@@ -690,28 +724,30 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
          screenSplit(c, z2, d, z3, x.affineZ) || screenSplit(d, z3, a, z0, x.affineZ))) {
         if (wide) x.big++;
         else x.split++;
-        const unsigned s[4] = {s0, s1, s2, s3};
-        slowFace(x, quad, s, flat, flags, t);
+        slowFace(x, quad, s0 | (s1 << 16), s2 | (s3 << 16), flat, flags, t);
         return;
     }
+#if SR_PERF
+    if (g_srExp == 4) return;
+#endif
     uint32_t *q = x.prims + x.used;
     const uint32_t clut = (uint32_t)t.clut << 16, tpage = (uint32_t)t.tpage << 16;
     const SrVertex *vt = x.verts;
     if (zmax > x.fog0 && x.fade >= 2) {
-        fadedFace(x, quad, q, a, b, c, d, z0, z1, z2, z3, s0, s1, s2, s3, flat, clut, tpage, t);
+        fadedFace(x, quad, s0 | (s1 << 16), s2 | (s3 << 16), flat, t);
         return;
     }
     if (quad && flat) {
         /* GP0 2Ch: flat-shaded textured quad, GPU order slots 0, 1, 3, 2 */
         q[1] = 0x2c000000u | flat;
         q[2] = a;
-        q[3] = uv(t, 0) | clut;
+        q[3] = tw(t)[0];
         q[4] = b;
-        q[5] = uv(t, 1) | tpage;
+        q[5] = tw(t)[1];
         q[6] = d;
-        q[7] = uv(t, 3);
+        q[7] = (tw(t)[2] >> 16);
         q[8] = c;
-        q[9] = uv(t, 2);
+        q[9] = (tw(t)[2] & 0xffff);
         link(x, q, 9, z0 + z1 + z2 + z3);
         x.used += 10;
         x.flat++;
@@ -719,29 +755,29 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
         /* GP0 3Ch: Gouraud-shaded textured quad */
         q[1] = 0x3c000000u | gpuColour(vt[s0].rgb);
         q[2] = a;
-        q[3] = uv(t, 0) | clut;
+        q[3] = tw(t)[0];
         q[4] = gpuColour(vt[s1].rgb);
         q[5] = b;
-        q[6] = uv(t, 1) | tpage;
+        q[6] = tw(t)[1];
         q[7] = gpuColour(vt[s3].rgb);
         q[8] = d;
-        q[9] = uv(t, 3);
+        q[9] = (tw(t)[2] >> 16);
         q[10] = gpuColour(vt[s2].rgb);
         q[11] = c;
-        q[12] = uv(t, 2);
+        q[12] = (tw(t)[2] & 0xffff);
         link(x, q, 12, z0 + z1 + z2 + z3);
         x.used += 13;
     } else {
         /* GP0 34h: Gouraud-shaded textured triangle */
         q[1] = 0x34000000u | gpuColour(vt[s0].rgb);
         q[2] = a;
-        q[3] = uv(t, 0) | clut;
+        q[3] = tw(t)[0];
         q[4] = gpuColour(vt[s1].rgb);
         q[5] = b;
-        q[6] = uv(t, 1) | tpage;
+        q[6] = tw(t)[1];
         q[7] = gpuColour(vt[s2].rgb);
         q[8] = c;
-        q[9] = uv(t, 2);
+        q[9] = (tw(t)[2] & 0xffff);
         link(x, q, 9, z0 + z1 + 2 * z2);
         x.used += 10;
     }
@@ -750,9 +786,182 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
 
 }  // namespace
 
+/* The general face loops, out of line: with draw()'s state live around it the inlined face() spilled most of its
+ * values to the stack (WP9: about 3 x the instructions). */
+__attribute__((noinline)) void stripFaces(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
+#if SR_PERF
+    if (g_srExp == 1) return;
+#endif
+    for (unsigned f = 0, b = 0; f < n; f++, sf++, b += 2)
+        face(x, true, b, b + 1, b + 3, b + 2, (sf->flags & 0x80) ? gpuColour(sf->flat) : 0, sf->flags,
+             tref[sf->tref]);
+}
+
+__attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned n, const SrTexRef *tref) {
+#if SR_PERF
+    if (g_srExp == 1) return;
+#endif
+    for (const SrDecoFace *e = df + n; df < e; df++) {
+        const unsigned h = df->hi;
+        face(x, df->flags & 0x80, df->i0 | ((h & 1u) << 8), df->i1 | ((h & 2u) << 7), df->i2 | ((h & 4u) << 6),
+             df->i3 | ((h & 8u) << 5), 0, df->flags & 0x7f, tref[df->tref]);
+    }
+}
+
+/* ---- lean path (WP9) ---------------------------------------------------------------------------------- */
+
+/* An object whose bounding sphere (radius `r`, the cull centre) lies wholly beyond the perspective-split depth,
+ * wholly nearer than the fade band and smaller on screen than 240 pixels: none of its faces can need the clip
+ * path, the far or fog tests, the fade or the GPU-size test, so its faces take the lean loops below. Only the
+ * back-face test and the packet remain. */
+inline bool easyObject(const Camera &c, const Ctx &x, int32_t ox, int32_t oy, int32_t oz, int32_t r) {
+    const int32_t dx = ox - c.x, dy = oy - c.y, dz = oz - c.z;
+    const int32_t cz = (c.m[6] * dx + c.m[7] * dy + c.m[8] * dz) >> 12;
+    const int32_t zn = cz - r;
+    if (4 * zn < kAffineZ || 4 * (cz + r) > x.fog0) return false;
+    return 512 * r < 240 * zn;
+}
+
+/* The same for a ground-grid block, drawn affine (no perspective limit): `r` bounds the block, `tile` one tile's
+ * diagonal. Every corner at least 200 world units in front (no near plane; corners stay inside the GPU's range),
+ * the whole block nearer than the fade band, and one tile smaller on screen than 255 pixels. */
+inline bool easyGridBlock(const Camera &c, const Ctx &x, int32_t ox, int32_t oz, int32_t r, int32_t tile) {
+    const int32_t dx = ox - c.x, dy = -c.y, dz = oz - c.z;
+    const int32_t cz = (c.m[6] * dx + c.m[7] * dy + c.m[8] * dz) >> 12;
+    const int32_t zn = cz - r;
+    if (zn < 200 || 4 * (cz + r) > x.fog0) return false;
+    return tile < zn;
+}
+
+inline void linkAt(psyqo::Fragments::ChainEntry *ot, uint32_t *q, uint32_t words, int32_t z) {
+    q[0] = (words << 24) | (ot[z].head & 0xffffff);
+    ot[z].head = (uint32_t)q & 0xffffff;
+}
+
+/* A track part's strip faces (slots 2f, 2f+1, 2f+3, 2f+2), all quads. The bucket needs no clamp here: the depth
+ * sum is at most 4 x fog0 + kRoadBias, under 1,500 buckets at the largest far distance. */
+__attribute__((noinline)) void easyStrip(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
+    uint32_t *q = x.prims + x.used;
+    psyqo::Fragments::ChainEntry *const ot = x.ot;
+    const int32_t bias = x.bias;
+    unsigned back = 0, flat = 0;
+    const SrVertex *const vt = x.verts;
+    const uint32_t *xy = s_xy;
+    const int32_t *z = s_z;
+    for (const SrStripFace *e = sf + n; sf < e; sf++, xy += 2, z += 2) {
+        const uint32_t a = xy[0], b = xy[1], c = xy[3], d = xy[2];
+        const unsigned fl = sf->flags;
+        if ((fl & 2) == 0 && cross(a, b, c) < 0 && ((fl & 1) == 0 || cross(a, c, d) < 0)) {
+            back++;
+            continue;
+        }
+        const uint32_t *t = tw(tref[sf->tref]);
+        const int32_t bucket = (z[0] + z[1] + z[2] + z[3] + bias) >> kOtShift;
+        const uint32_t fc = (fl & 0x80) ? gpuColour(sf->flat) : 0;
+        if (fc) {
+            q[1] = 0x2c000000u | fc;
+            q[2] = a;
+            q[3] = t[0];
+            q[4] = b;
+            q[5] = t[1];
+            q[6] = d;
+            q[7] = t[2] >> 16;
+            q[8] = c;
+            q[9] = t[2] & 0xffff;
+            linkAt(ot, q, 9, bucket);
+            q += 10;
+            flat++;
+        } else {
+            const SrVertex *col = vt + (xy - s_xy);
+            q[1] = 0x3c000000u | gpuColour(col[0].rgb);
+            q[2] = a;
+            q[3] = t[0];
+            q[4] = gpuColour(col[1].rgb);
+            q[5] = b;
+            q[6] = t[1];
+            q[7] = gpuColour(col[3].rgb);
+            q[8] = d;
+            q[9] = t[2] >> 16;
+            q[10] = gpuColour(col[2].rgb);
+            q[11] = c;
+            q[12] = t[2] & 0xffff;
+            linkAt(ot, q, 12, bucket);
+            q += 13;
+        }
+    }
+    const unsigned drawn = n - back;
+    x.used = q - x.prims;
+    x.faces += drawn;
+    x.easy += drawn;
+    x.back += back;
+    x.flat += flat;
+}
+
+/* A decoration's faces (9-bit indices, quads and triangles, never flat). */
+__attribute__((noinline)) void easyDeco(Ctx &x, const SrDecoFace *df, unsigned n, const SrTexRef *tref) {
+    uint32_t *q = x.prims + x.used;
+    psyqo::Fragments::ChainEntry *const ot = x.ot;
+    const int32_t bias = x.bias;
+    unsigned back = 0;
+    const SrVertex *const vt = x.verts;
+    for (const SrDecoFace *e = df + n; df < e; df++) {
+        const unsigned h = df->hi, fl = df->flags;
+        const unsigned s0 = df->i0 | ((h & 1u) << 8), s1 = df->i1 | ((h & 2u) << 7), s2 = df->i2 | ((h & 4u) << 6);
+        const uint32_t a = s_xy[s0], b = s_xy[s1], c = s_xy[s2];
+        const uint32_t *t = tw(tref[df->tref]);
+        if (fl & 0x80) {
+            const unsigned s3 = df->i3 | ((h & 8u) << 5);
+            const uint32_t d = s_xy[s3];
+            if ((fl & 2) == 0 && cross(a, b, c) < 0 && ((fl & 1) == 0 || cross(a, c, d) < 0)) {
+                back++;
+                continue;
+            }
+            q[1] = 0x3c000000u | gpuColour(vt[s0].rgb);
+            q[2] = a;
+            q[3] = t[0];
+            q[4] = gpuColour(vt[s1].rgb);
+            q[5] = b;
+            q[6] = t[1];
+            q[7] = gpuColour(vt[s3].rgb);
+            q[8] = d;
+            q[9] = t[2] >> 16;
+            q[10] = gpuColour(vt[s2].rgb);
+            q[11] = c;
+            q[12] = t[2] & 0xffff;
+            linkAt(ot, q, 12, (s_z[s0] + s_z[s1] + s_z[s2] + s_z[s3] + bias) >> kOtShift);
+            q += 13;
+        } else {
+            if ((fl & 2) == 0 && cross(a, b, c) < 0) {
+                back++;
+                continue;
+            }
+            q[1] = 0x34000000u | gpuColour(vt[s0].rgb);
+            q[2] = a;
+            q[3] = t[0];
+            q[4] = gpuColour(vt[s1].rgb);
+            q[5] = b;
+            q[6] = t[1];
+            q[7] = gpuColour(vt[s2].rgb);
+            q[8] = c;
+            q[9] = t[2] & 0xffff;
+            linkAt(ot, q, 9, (s_z[s0] + s_z[s1] + 2 * s_z[s2] + bias) >> kOtShift);
+            q += 10;
+        }
+    }
+    const unsigned drawn = n - back;
+    x.used = q - x.prims;
+    x.faces += drawn;
+    x.easy += drawn;
+    x.back += back;
+}
+
 struct WorldCtx {
     Ctx c;
 };
+
+namespace {
+__attribute__((section(".scratchpad"))) WorldCtx s_wctx;
+}
 
 void cameraFromPose(Camera &cam, const SrPose &pose, unsigned farPercent) {
     cam.x = pose.x;
@@ -798,7 +1007,8 @@ bool World::bind(const uint8_t *pack) {
                 }
             }
     }
-    if (!m_info || !m_parts || !m_pv || !m_pf || !m_tref) {
+    /* texture references are read as words (tw) */
+    if (!m_info || !m_parts || !m_pv || !m_pf || !m_tref || (((uintptr_t)m_tref | (uintptr_t)m_gtrf) & 3)) {
         m_info = nullptr;
         return false;
     }
@@ -818,11 +1028,18 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
     const uint32_t colour = gpuColour(g.rgb);
     const int32_t asx = g.sx < 0 ? -g.sx : g.sx, asz = g.sz < 0 ? -g.sz : g.sz;
     const int32_t radius = ((asx + asz) * 4 * 3 / 4) >> 4; /* > half the diagonal of 4 x 4 tiles */
+    /* the lean test's bounds: half the block's diagonal (2 sqrt(a^2 + b^2) <= 2 max + min) and one tile's
+     * diagonal (<= a + b), world units */
+    const int32_t amax = asx > asz ? asx : asz, amin = asx > asz ? asz : asx;
+    const int32_t tight = ((2 * amax + amin) >> 4) + 1;
+    const int32_t tileDiag = ((asx + asz) >> 4) + 1;
     Ctx &x = w.c;
     x.bias = 1 << 28; /* clamps to the last bucket */
     x.affineZ = 0;    /* ground tiles are drawn affine: only the GPU-size and near-plane splits (P05) */
     x.verts = gv;
     unsigned blocks = 0;
+    Camera cull = cam;
+    cull.far8 = x.fog1 / 4 + 1;
 #if SR_PERF
     uint32_t lap[3] = {};
     uint16_t mark = lines();
@@ -859,7 +1076,8 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
             const unsigned bc = __builtin_ctz(row);
             row &= row - 1;
             const int32_t x0 = g.x0 + (int32_t)(bc * 4) * g.sx;
-            const bool vis = objectVisible(cam, (x0 + 2 * g.sx) >> 4, 0, (z0 + 2 * g.sz) >> 4, radius);
+            /* culled at the fog end, as the track (see draw()) */
+            const bool vis = objectVisible(cull, (x0 + 2 * g.sx) >> 4, 0, (z0 + 2 * g.sz) >> 4, radius);
             SR_GLAP(0);
             if (!vis) continue;
             if (x.used + 16 * 13u > x.words) {
@@ -881,6 +1099,40 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
             transform(gv, 25);
             SR_GLAP(1);
             const uint8_t *tm = m_tmap + (br * 4) * 256 + bc * 4;
+            if (colour && easyGridBlock(cam, x, (x0 + 2 * g.sx) >> 4, (z0 + 2 * g.sz) >> 4, tight, tileDiag)) {
+                /* lean: every tile flat-textured into the last bucket, no per-tile test (the game draws the grid
+                 * double-sided) */
+                uint32_t *q = x.prims + x.used;
+                psyqo::Fragments::ChainEntry *const last = x.ot + x.otLast;
+                const uint32_t *const xy = s_xy;
+                unsigned n = 0;
+                for (unsigned j = 0; j < 4; j++, tm += 256)
+                    for (unsigned i = 0; i < 4; i++) {
+                        const unsigned tile = tm[i];
+                        if (tile >= 120 || !m_gvis[tile]) continue;
+                        const unsigned a = j * 5 + i;
+                        const uint32_t *t = tw(m_gtrf[tile]);
+                        q[1] = 0x2c000000u | colour;
+                        q[2] = xy[a];
+                        q[3] = t[0];
+                        q[4] = xy[a + 1];
+                        q[5] = t[1];
+                        q[6] = xy[a + 5];
+                        q[7] = t[2] >> 16;
+                        q[8] = xy[a + 6];
+                        q[9] = t[2] & 0xffff;
+                        linkAt(last, q, 9, 0);
+                        q += 10;
+                        n++;
+                    }
+                x.used = q - x.prims;
+                x.faces += n;
+                x.flat += n;
+                x.easy += n;
+                x.gridTiles += n;
+                SR_GLAP(2);
+                continue;
+            }
             for (unsigned j = 0; j < 4; j++, tm += 256)
                 for (unsigned i = 0; i < 4; i++) {
                     const unsigned tile = tm[i];
@@ -1135,7 +1387,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     psyqo::GTE::write<Register::OFY, Unsafe>(psyqo::FixedPoint<16>(120.0).raw());
     psyqo::GTE::write<Register::H, Unsafe>(256);
 
-    WorldCtx w = {};
+    /* the frame's context on the scratchpad too: the face code reads it for every face (WP9) */
+    __builtin_memset(&s_wctx, 0, sizeof(s_wctx));
+    WorldCtx &w = s_wctx;
     Ctx &x = w.c;
     x.far4 = cam.far8 * 4;
     x.ot = ot;
@@ -1157,6 +1411,10 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.bandTop = 0x7fff;
     x.bandBottom = -0x7fff;
     unsigned objects = 0, drawn = 0, dropped = 0, rotated = 0;
+    /* Objects are tested against the fog end, not the far distance: every face whose vertices are all past 0.9 of
+     * the far distance is skipped by the game (fully transparent), so an object wholly past it draws nothing. */
+    Camera cull = cam;
+    cull.far8 = x.fog1 / 4 + 1;
 #if SR_PERF
     uint32_t lap[4] = {};
     uint16_t start = lines();
@@ -1186,7 +1444,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         const SrPart &p = m_parts[i];
         if (p.radius == 0xffff) continue;
         objects++;
-        if (!objectVisible(cam, p.ox, p.oy, p.oz, p.radius)) continue;
+        if (!objectVisible(cull, p.ox, p.oy, p.oz, p.radius)) continue;
         if (x.used + p.fcount * 13u > words) {
             dropped++;
             continue;
@@ -1197,9 +1455,10 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         transform(x.verts, p.vcount);
         SR_LAP(1);
         const SrStripFace *sf = m_pf + p.ffirst;
-        for (unsigned f = 0, b = 0; f < p.fcount; f++, sf++, b += 2)
-            face(x, true, b, b + 1, b + 3, b + 2, (sf->flags & 0x80) ? gpuColour(sf->flat) : 0,
-                 sf->flags, m_tref[sf->tref]);
+        if (easyObject(cam, x, p.ox, p.oy, p.oz, p.radius))
+            easyStrip(x, sf, p.fcount, m_tref);
+        else
+            stripFaces(x, sf, p.fcount, m_tref);
         SR_LAP(2);
     }
 
@@ -1211,8 +1470,8 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         objects++;
         /* the game culls a static decoration at its position (obj[0..2]), a rotating one at its pivot (obj[8..10]) */
         const bool rotating = d.flags & 1;
-        if (!(rotating ? objectVisible(cam, d.kx, d.ky, d.kz, d.radius)
-                       : objectVisible(cam, d.px, d.py, d.pz, d.radius)))
+        if (!(rotating ? objectVisible(cull, d.kx, d.ky, d.kz, d.radius)
+                       : objectVisible(cull, d.px, d.py, d.pz, d.radius)))
             continue;
         const unsigned nf = d.ntris + d.nquads;
         if (x.used + nf * 13u > words || d.vcount > kMaxVerts) {
@@ -1233,11 +1492,12 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         transform(x.verts, d.vcount);
         SR_LAP(1);
         const SrDecoFace *df = m_df + d.ffirst;
-        for (unsigned f = 0; f < nf; f++, df++) {
-            const unsigned h = df->hi;
-            face(x, df->flags & 0x80, df->i0 | ((h & 1u) << 8), df->i1 | ((h & 2u) << 7), df->i2 | ((h & 4u) << 6),
-                 df->i3 | ((h & 8u) << 5), 0, df->flags & 0x7f, m_tref[df->tref]);
-        }
+        /* the lean test with 2.5 x the radius: a few decorations reach past theirs (2.26 x on course 3) */
+        if (rotating ? easyObject(cam, x, d.kx, d.ky, d.kz, d.radius * 5 / 2)
+                     : easyObject(cam, x, d.px, d.py, d.pz, d.radius * 5 / 2))
+            easyDeco(x, df, nf, m_tref);
+        else
+            decoFaces(x, df, nf, m_tref);
         if (rotating) {
             setRotation(view);
             x.rot = view;
@@ -1293,6 +1553,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     g_srWorld[kWdFogged] = x.fogged;
     g_srWorld[kWdBandRows] = bandRows;
     g_srWorld[kWdFade] = x.fade;
+    g_srWorld[kWdEasy] = x.easy;
     g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + dropped;
     g_srWorld[kWdWords] = x.used;
     if (x.used > g_srWorld[kWdWordsMost]) g_srWorld[kWdWordsMost] = x.used;

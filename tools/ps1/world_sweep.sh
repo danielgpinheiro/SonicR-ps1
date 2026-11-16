@@ -1,0 +1,92 @@
+#!/bin/bash
+# P05 lap sweep: lap 1 of course 1 along the oracle's camera (CAM1.BIN, tools/ps1/campath.py), one pose per frame
+# at 30 Hz, on the measurement build; per-frame CPU (build lines) and GPU tail -> OUT/lap.csv and a summary
+# (median / 95th / worst). The table g_srLap is read from the RAM dump taken at the end of the run.
+#
+#   tools/ps1/world_sweep.sh [--emu redux|ds] [--out DIR] [--far PCT] [--fade N] [--no-build]
+#
+# redux: PCSX-Redux headless (pictures-grade timing: ~2 cycles an instruction, no RAM latency).
+# ds:    the windowless DuckStation host on the retail BIOS (the timing of record; tools/ps1/ds_boot.sh).
+# The RAM dump is deleted after reading (game state, never kept).
+cd "$(dirname "$0")/../.." || exit 2
+EMU=redux
+OUT=
+FAR=
+FADE=
+NOBUILD=0
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --emu) EMU=${2:?}; shift 2 ;;
+    --out) OUT=${2:?}; shift 2 ;;
+    --far) FAR=${2:?}; shift 2 ;;
+    --fade) FADE=${2:?}; shift 2 ;;
+    --no-build) NOBUILD=1; shift ;;
+    *) echo "world_sweep.sh: unknown option $1" >&2; exit 4 ;;
+    esac
+done
+[ -f build/ps1data/CAM1.BIN ] || { echo "world_sweep.sh: no build/ps1data/CAM1.BIN (python3 -I tools/ps1/campath.py)" >&2; exit 2; }
+OUT=${OUT:-build/ps1/perf/sweep-$EMU}
+[ -d "$OUT" ] && rm -r "$OUT"
+mkdir -p "$OUT"
+N=$(python3 -c "import struct;print(struct.unpack_from('<I',open('build/ps1data/CAM1.BIN','rb').read(),4)[0])")
+T0=721
+END=$((T0 + 3 * N + 120))
+if [ "$NOBUILD" -eq 0 ]; then make -C source/ps1 PERF=1 disc -j8 >"$OUT/build.log" 2>&1 || { echo "world_sweep.sh: build failed ($OUT/build.log)"; exit 2; }; fi
+ELF=build/ps1/perf/sonicr.elf
+POKES=(--poke "g_srPose=65535@$T0")
+[ -n "$FAR" ] && POKES+=(--poke "g_srFarPct=$FAR@1")
+[ -n "$FADE" ] && POKES+=(--poke "g_srWorldFade=$FADE@1")
+if [ "$EMU" = redux ]; then
+    tools/ps1/headless.sh --kind perf --no-build --frames "$((END + 1))" --capture "$END" --ramdump "${POKES[@]}" \
+        --timeout 900 --watch "g_srLapCount" --out "$OUT/run" >"$OUT/run.txt" 2>&1
+    ST=$?
+    RAM=$(ls "$OUT"/run/shot*.ram 2>/dev/null | head -1)
+else
+    # the DuckStation host takes no pokes: a copy of the path flagged to start at boot, on a disc made for this run
+    [ -z "$FAR$FADE" ] || { echo "world_sweep.sh: --far / --fade need --emu redux" >&2; exit 4; }
+    python3 -c "import sys;d=bytearray(open('build/ps1data/CAM1.BIN','rb').read());d[12]|=1;open(sys.argv[1],'wb').write(d)" "$OUT/cam_auto.bin"
+    CAM_SRC=$OUT/cam_auto.bin tools/ps1/mkdisc.sh perf >"$OUT/disc.log" 2>&1 || { echo "world_sweep.sh: mkdisc failed"; exit 2; }
+    tools/ps1/ds_boot.sh --kind perf --no-build --fastboot --keep --frames "$((3 * N + 900))" >"$OUT/run.txt" 2>&1
+    ST=0
+    grep -q "ds_boot: frames" "$OUT/run.txt" || ST=1
+    RAM=build/ps1/perf/ds/game/ram.bin
+    [ -f "$RAM" ] || RAM=
+fi
+grep -aE '^---|^ds_boot: frames' "$OUT/run.txt"
+[ $ST -eq 0 ] && [ -n "$RAM" ] || { echo "world_sweep.sh: FAIL (run exit $ST; see $OUT/run.txt)"; exit 1; }
+python3 - "$ELF" "$RAM" "$OUT/lap.csv" <<'PY'
+import struct, subprocess, sys
+elf, ram, out = sys.argv[1:4]
+syms = {}
+for l in subprocess.run(["/opt/homebrew/bin/mipsel-none-elf-nm", elf], capture_output=True, text=True).stdout.split("\n"):
+    f = l.split()
+    if len(f) == 3: syms[f[2]] = int(f[0], 16)
+data = open(ram, "rb").read()
+def word(a): return struct.unpack_from("<I", data, (a & 0x1fffff))[0]
+n = word(syms["g_srLapCount"])
+rows = [word(syms["g_srLap"] + 4 * i) for i in range(n)]
+sec = [(word(syms["g_srLapSec"] + 8 * i), word(syms["g_srLapSec"] + 8 * i + 4)) for i in range(n)] if "g_srLapSec" in syms else []
+cpu = [r & 0xffff for r in rows]
+gpu = [r >> 16 for r in rows]
+with open(out, "w") as f:
+    f.write("frame,build_lines,gpu_tail\n")
+    for i, (c, g) in enumerate(zip(cpu, gpu)): f.write(f"{i},{c},{g}\n")
+def stat(v):
+    s = sorted(v)
+    return f"{s[len(s)//2]} / {s[min(len(s)-1, len(s)*95//100)]} / {s[-1]}" if s else "-"
+over = sum(1 for c, g in zip(cpu, gpu) if c + g > 526)
+if sec:
+    parts = {"faces": [a & 0xffff for a, b in sec], "clip": [a >> 16 for a, b in sec],
+             "objects+transforms": [b & 0xffff for a, b in sec], "grid+backdrop": [b >> 16 for a, b in sec]}
+    print("world_sweep.sh: sections median / 95th / worst: " + "; ".join(f"{k} {stat(v)}" for k, v in parts.items()))
+print(f"world_sweep.sh: {n} frames; build lines median / 95th / worst {stat(cpu)}; GPU tail {stat(gpu)}; "
+      f"frames over 526 lines (CPU + tail) {over} -> {out}")
+sys.exit(0 if n > 0 else 1)
+PY
+ST=$?
+rm -f "$OUT"/run/*.ram "$OUT/cam_auto.bin"
+if [ "$EMU" = ds ]; then
+    rm -rf build/ps1/perf/ds
+    tools/ps1/mkdisc.sh perf >/dev/null 2>&1 # the ordinary perf disc again
+fi
+exit $ST

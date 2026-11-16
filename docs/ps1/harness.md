@@ -40,6 +40,7 @@ make -C source/ps1 clean [TEST=1|PERF=1]
 | `tools/ps1/ds_boot.sh` | Second opinion: retail SCPH-101 BIOS (full intro) in the windowless DuckStation regression-test host `emu/duckstation-gh3-headless/duckstation-regtest`; reads the boot words and counters from its RAM export | `tools/ps1/ds_boot.sh --kind release` |
 | `tools/ps1/gdb_run.sh` | A GDB batch script on the port's own instance (`emu/pcsx-redux-sonicr`, GDB 3347, `-cli`), through `tools/gdbw`; empties the instance afterwards | `tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb` |
 | `tools/ps1/world_poses.sh` | P05 bench: every pose of `tests/ps1/poses/course1.csv` in one run (pose i poked at blank 721 + 60 i), the world counters per pose → `poses.csv`; fails on a dropped object. `--shots`: a picture per pose (game pixels: never commit, delete after viewing) | `tools/ps1/world_poses.sh --shots` |
+| `tools/ps1/world_sweep.sh` | P05 lap sweep: lap 1 of course 1 along the oracle's camera (`CAM1.BIN`, `python3 -I tools/ps1/campath.py`), one pose per frame on the PERF build; per-frame CPU lines, GPU tail and the world's sections from `g_srLap` / `g_srLapSec` in the end-of-run RAM dump → `lap.csv` + median / 95th / worst. `--emu redux` (default, pokes) or `--emu ds` (the windowless DuckStation host on SCPH-101, the timing of record: a disc with a start-at-boot copy of the path, rebuilt to the ordinary one after) | `tools/ps1/world_sweep.sh --emu ds` |
 | `tools/ps1/rawshot.py` | Raw captures → PNG, with non-black and colour counts (called by `headless.sh`) | |
 | `tools/ps1/gpu_time.py` | Prices an ordering table from a RAM dump with psx-spx's measured GPU timings (copied from the NFSU1 port; **not run yet**: first used in P05, when a frame is worth pricing) | |
 
@@ -64,8 +65,10 @@ RAM words the runner reads through `sonicr.map`:
 | `g_srStopMessage` | non-zero after `sr::stop()` (red screen with the message; also on the TTY) |
 | `g_srTestStop` | test build: poke 1 to take the stop path |
 | `g_srPose` | P05 bench: the pose of `course1.csv` drawn (default 0) |
-| `g_srWorld[27]` | the world renderer's counts of the last frame, `source/ps1/render/world.hh` `WorldWord`: objects, drawn, faces, flat, back, far, near, big, dropped, buffer words (and most), pose, split, clip-path primitives, clip drops, clip cells, rotating decorations, ground-grid blocks, tiles, tiles on the clip path and their clip cells, backdrop horizon (+ 0x8000), panorama scroll, backdrop primitives, faded faces, rows under the fade band, fade variant drawn |
+| `g_srWorld[28]` | the world renderer's counts of the last frame, `source/ps1/render/world.hh` `WorldWord`: objects, drawn, faces, flat, back, far, near, big, dropped, buffer words (and most), pose, split, clip-path primitives, clip drops, clip cells, rotating decorations, ground-grid blocks, tiles, tiles on the clip path and their clip cells, backdrop horizon (+ 0x8000), panorama scroll, backdrop primitives, faded faces, rows under the fade band, fade variant drawn, faces drawn by the lean loops |
 | `g_srWorldTint` | test build: 1 draws the clip path's primitives red (which faces took it), 2 sends every face through the clip path (a crack that goes away is a fast / clip path mismatch) |
+| `g_srPose = 65535` | lap mode: plays `CAM1.BIN` one pose per frame (`kPoseLap`); `g_srLap[1200]`, `g_srLapCount`, PERF `g_srLapSec[1200][2]` |
+| `g_srExp` | PERF build, WP9 experiment: 1 skips the face loops, 2 returns from each face at once, 3 after the back-face test, 4 before the packet (where the face time goes) |
 | `g_srWorldFade` | test and PERF builds: the distance fade variant (WP8): 0 the default (2), 1 cull at the fog end only, 2 + vertex colours towards the horizon tone, 3 + the semi-transparent band (`world_poses.sh --poke g_srWorldFade=3@700`) |
 
 ## Reading the numbers

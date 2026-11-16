@@ -72,6 +72,14 @@ if [ -f "$PACKDIR/TEX1N.PAK" ] && [ -f "$PACKDIR/SKY1DC.PAK" ] && [ -f "$PACKDIR
 "
     done
 fi
+# P05 lap sweep: the oracle's camera over lap 1 (tools/ps1/campath.py), numbers only; CAM_SRC = another copy
+# (world_sweep.sh --emu ds: one with the start-at-boot flag)
+CAM=${CAM_SRC:-$PACKDIR/CAM1.BIN}
+case "$CAM" in /*) ;; *) CAM=$ROOT/$CAM ;; esac
+if [ -f "$CAM" ]; then
+    PACKXML="$PACKXML			<file name=\"CAM1.BIN\" type=\"data\" source=\"$CAM\" date=\"$DATE\"/>
+"
+fi
 
 printf 'BOOT = cdrom:\\SONICR.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n' >"$ISO/SYSTEM.CNF"
 python3 tools/ps1/gen_version.py "$ISO/VERSION.TXT" "$ROOT" >/dev/null

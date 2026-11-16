@@ -41,6 +41,7 @@ enum WorldWord : unsigned {
     kWdFogged,     /* distance fade: faces drawn with faded colours */
     kWdBandRows,   /* ... screen rows under the semi-transparent band */
     kWdFade,       /* ... the variant drawn (1 cull at the fog end, 2 + colours, 3 + band) */
+    kWdEasy,       /* faces drawn by the lean loops (objects wholly inside every limit, WP9) */
     kWdCount
 };
 

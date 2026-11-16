@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 3
+#define SRPK_VERSION 4
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -116,14 +116,14 @@ struct SrDecoFace {
 };
 static_assert(sizeof(struct SrDecoFace) == 8, "SrDecoFace");
 
-/* GP0 texpage attribute (x/64, y/256, depth) and CLUT word; UVs per slot, inclusive texels */
+/* UVs per slot (inclusive texels), in GP0 word order: word 0 = slot 0's UV + the CLUT word, word 1 = slot 1's UV + the texpage attribute (x/64, y/256, depth), word 2 = slots 2 and 3 */
 struct SrTexRef {
-    uint16_t tpage;
-    uint16_t clut;
     uint8_t u0;
     uint8_t v0;
+    uint16_t clut;
     uint8_t u1;
     uint8_t v1;
+    uint16_t tpage;
     uint8_t u2;
     uint8_t v2;
     uint8_t u3;

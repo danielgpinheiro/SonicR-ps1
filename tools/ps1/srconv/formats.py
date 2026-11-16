@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 3  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05)
+VERSION = 4  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -50,8 +50,9 @@ RECORDS = {
                  "vertex indices (relative to the decoration, 9 bits: low byte here, bit 8 in `hi` bit k for "
                  "index k) in the game's slot order +0x20..+0x26; triangles repeat index 2 in slot 3; "
                  "flags = the file's low 7 bits, bit 7 = quad"),
-    "TexRef": ("<HHBBBBBBBB", ["tpage", "clut", "u0", "v0", "u1", "v1", "u2", "v2", "u3", "v3"],
-               "GP0 texpage attribute (x/64, y/256, depth) and CLUT word; UVs per slot, inclusive texels"),
+    "TexRef": ("<BBHBBHBBBB", ["u0", "v0", "clut", "u1", "v1", "tpage", "u2", "v2", "u3", "v3"],
+               "UVs per slot (inclusive texels), in GP0 word order: word 0 = slot 0's UV + the CLUT word, word 1 = "
+               "slot 1's UV + the texpage attribute (x/64, y/256, depth), word 2 = slots 2 and 3"),
     "GridInfo": ("<iiiiHH", ["x0", "z0", "sx", "sz", "rgb", "reserved"],
                  "ground grid (RenderPlayfieldGridD3D): corner (x0, z0) and the step of one tile along x and z, "
                  "1/16 world units (game axes, the game's floats rounded); tile (row r, column c) spans x0 + c sx "

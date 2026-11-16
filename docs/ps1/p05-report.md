@@ -1,6 +1,6 @@
 # P05 report — world renderer bench on Resort Island (draft, filled per work package)
 
-Status: in progress (WP1–WP8 done; WP9 measurement next). Gate G2 at the end.
+Status: in progress (WP1–WP8 done; WP9 measurement and speed work under way). Gate G2 at the end.
 Scope: `source/ps1/render/world.*`, `tools/ps1/world_poses.sh`; brief
 `PS1/docs/ports/sonic-r/execution/p05-world-renderer.md`.
 
@@ -28,6 +28,32 @@ The GPU modulates (texel × colour / 128), so a faded face takes on the tone's t
 Recommendation: **variant 2**, set as the default (`kFadeDefault`). Variant 3 stays as a test option. A truer
 alpha fade would need STP copies of the far palettes and semi-transparent far faces; that is a P09 option and
 costs VRAM CLUT rows.
+
+## WP9 — measurement and speed (in progress)
+
+Lap sweep: lap 1 of course 1 along the oracle's camera (983 frames, `tools/ps1/world_sweep.sh`), far 60 %, fade
+variant 2, PERF build (the GPU's work waited out before the frame is built, so CPU and GPU are measured apart). A
+30 fps frame is 526 lines; the world must leave the game its share (five racers, logic, HUD, sound).
+
+| Step (DuckStation, record) | CPU lines median / 95th / worst | GPU tail |
+|---|---|---|
+| WP8 state | 674 / 839 / 924 | 173 / 211 / 227 |
+| objects culled at the fog end (exact: the game skips faces wholly past 0.9); face loops out of line; vertex SXY / SZ on the scratchpad | 616 / 788 / 847 | 174 / 212 / 227 |
+| frame context on the scratchpad; lean loop for grid blocks inside every limit | 554 / 698 / 739 | 178 / 218 / 230 |
+
+Sections at that point (median lines): faces 263, ground grid and backdrop 138, object tests and transforms 87,
+clip path 57. PCSX-Redux gives about the same totals but charges no less for the scratchpad, so only DuckStation
+shows that step. Experiments with `g_srExp` (PCSX-Redux) located the face time: the early tests (far, near,
+back face) about half, the size and split tests a fifth, the packet the rest; each step costs 3–4 times its
+instruction count, the price of main-RAM loads with no data cache.
+
+Tried and kept out:
+
+- **A per-vertex colour pass.** It cost more than the per-corner conversion it replaced: decorations transform many more vertices than they draw faces.
+- **A lean loop for objects wholly inside every limit.** Only 11 % of the faces qualify, because track parts are long strips; it is kept for those faces.
+- **Slimmer arguments for the rare calls.** No change.
+
+Pack format 4: a texture reference is three GP0 words (`asset-format.md`).
 
 ## Open notes for the final report
 

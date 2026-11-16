@@ -202,6 +202,26 @@ psyqo::Coroutine<> SrApp::boot() {
         else arena.reset();
         if (present) test(sr::kTestPack, good == present && present == sr::kLoadRows);
     }
+    /* P05 lap sweep: the oracle's camera over lap 1 (tools/ps1/campath.py), when the disc has it */
+    {
+        psyqo::ISO9660Parser::DirEntry e;
+        if ((co_await m_iso.getDirentry("CAM1.BIN;1", &e)) && e.type == psyqo::ISO9660Parser::DirEntry::FILE) {
+            const uint32_t sectors = (e.size + 2047) / 2048;
+            uint8_t *buf = sr::g_arena[sr::kArScreen].alloc(sectors * 2048, 4);
+            uint32_t count = 0;
+            if (buf && m_cdrom.readSectorsBlocking(e.LBA, sectors, buf, gpu())) {
+                __builtin_memcpy(&count, buf + 4, 4);
+                if (__builtin_memcmp(buf, "SRCM", 4) == 0 && 16 + 32 * count <= e.size) {
+                    g_scene.m_camPath = buf;
+                    uint32_t flags = 0;
+                    __builtin_memcpy(&flags, buf + 12, 4);
+                    if (flags & 1) g_srPose = kPoseLap; /* start-at-boot copy (world_sweep.sh --emu ds: no pokes there) */
+                }
+            }
+            printf("SONICR cam path: %u bytes, %u poses, %s\n", (unsigned)e.size, (unsigned)count,
+                   g_scene.m_camPath ? "ok" : "REFUSED");
+        }
+    }
 
     sr::perfMemory();
     test(sr::kTestStack, g_srPerf[sr::kPfStackGuard] == 0 && g_srPerf[sr::kPfStackFree] > 1024);

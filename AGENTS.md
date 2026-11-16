@@ -127,5 +127,7 @@ tools/ps1/run.sh --kind release            # boot check with a verdict (add --bi
 tools/ps1/perf.sh                          # measurement build: counters per frame -> build/ps1/perf/perf.csv
 tools/ps1/ds_boot.sh                       # retail BIOS in the windowless DuckStation host
 tools/ps1/world_poses.sh [--shots]         # P05 world bench: the 20 poses of course 1, counters per pose (pictures: scratch only)
+python3 -I tools/ps1/campath.py            # the oracle's camera over lap 1 -> build/ps1data/CAM1.BIN (goes on the disc)
+tools/ps1/world_sweep.sh --emu ds          # P05 lap sweep, timing of record (DuckStation host): CPU / GPU per frame, median / 95th / worst
 tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb   # a GDB batch script, no window
 ```

@@ -1,4 +1,4 @@
-# Asset format — the packs `srconv` writes (format version 1)
+# Asset format — the packs `srconv` writes (format version 4)
 
 Date: 2026-11-15 (P04-A). Single definition: `tools/ps1/srconv/formats.py`; the console's header
 `source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
@@ -37,7 +37,8 @@ reference, every upload rectangle inside VRAM and outside the framebuffers and t
 ## Conventions
 
 - **Axes**: game axes with z negated (the source's `-Z` storage), positions as the game stores them, so the logic
-  reads its values unchanged. Track part vertices are world positions (version 2, P05: one GTE translation for
+  reads its values unchanged. A texture reference is three GP0 words as they go into a packet (version 4, P05
+  WP9). Track part vertices are world positions (version 2, P05: one GTE translation for
   every part, so a vertex two parts share is computed identically; the part origin is only the cull centre);
   decoration vertices are local to the decoration pivot.
 - **Colour**: 15-bit `r | g << 5 | b << 10`, from the 8-bit value clamped and shifted right by 3 (the game's own
@@ -180,16 +181,16 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `flags` | `uint8_t` |
 | `hi` | `uint8_t` |
 
-**TexRef** (12 bytes) — GP0 texpage attribute (x/64, y/256, depth) and CLUT word; UVs per slot, inclusive texels
+**TexRef** (12 bytes) — UVs per slot (inclusive texels), in GP0 word order: word 0 = slot 0's UV + the CLUT word, word 1 = slot 1's UV + the texpage attribute (x/64, y/256, depth), word 2 = slots 2 and 3
 
 | Field | Type |
 |---|---|
-| `tpage` | `uint16_t` |
-| `clut` | `uint16_t` |
 | `u0` | `uint8_t` |
 | `v0` | `uint8_t` |
+| `clut` | `uint16_t` |
 | `u1` | `uint8_t` |
 | `v1` | `uint8_t` |
+| `tpage` | `uint16_t` |
 | `u2` | `uint8_t` |
 | `v2` | `uint8_t` |
 | `u3` | `uint8_t` |

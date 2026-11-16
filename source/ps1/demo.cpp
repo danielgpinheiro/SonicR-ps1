@@ -29,6 +29,14 @@ extern volatile uint32_t g_srTestStop;
 #endif
 
 volatile uint32_t g_srPose = 0;
+volatile uint32_t g_srLapCount = 0;
+#if SR_TEST || SR_PERF
+volatile uint32_t g_srLap[kLapFrames];
+#endif
+#if SR_PERF
+volatile uint32_t g_srLapSec[kLapFrames][2];
+extern volatile uint32_t g_srWorldLines[6];
+#endif
 volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
 
 namespace sr {
@@ -117,6 +125,9 @@ void DemoScene::frame() {
     const uint32_t tail = (uint16_t)(lines() - h0);
     g_srPerf[kPfGpuTail] = tail;
     if (tail > g_srPerf[kPfGpuTailMost]) g_srPerf[kPfGpuTailMost] = tail;
+    /* the lap table's last frame gets its GPU tail now */
+    if (m_lapRecord && g_srLapCount > 0) g_srLap[g_srLapCount - 1] = g_srLap[g_srLapCount - 1] | (tail << 16);
+    m_lapRecord = false;
 #endif
     const uint16_t h1 = lines();
     if (!m_texReady) {
@@ -160,12 +171,23 @@ void DemoScene::frame() {
     g_srPad = padWord;
 
     if (world) {
-        /* P05 bench: Resort Island from an oracle pose */
-        const unsigned n = srPoseCount[1];
-        const unsigned k = g_srPose < n ? g_srPose : 0;
-        g_srWorld[kWdPose] = k;
+        /* P05 bench: Resort Island from an oracle pose, or the lap path (one pose per frame) */
         Camera cam;
-        cameraFromPose(cam, srPoses1[k], g_srFarPct);
+        uint32_t lapCount = 0;
+        if (g_srPose == kPoseLap && m_camPath) {
+            __builtin_memcpy(&lapCount, m_camPath + 4, 4);
+            const unsigned k = m_lapTick < lapCount ? m_lapTick : 0;
+            SrPose p;
+            __builtin_memcpy(&p, m_camPath + 16 + 32 * k, 32); /* x y z, m[9], farClip: SrPose's first 32 bytes */
+            cameraFromPose(cam, p, g_srFarPct);
+            g_srWorld[kWdPose] = kPoseLap;
+            m_lapTick = k + 1;
+        } else {
+            const unsigned n = srPoseCount[1];
+            const unsigned k = g_srPose < n ? g_srPose : 0;
+            g_srWorld[kWdPose] = k;
+            cameraFromPose(cam, srPoses1[k], g_srFarPct);
+        }
         const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWords);
         prims += faces;
         words += g_srWorld[kWdWords];
@@ -245,6 +267,18 @@ void DemoScene::frame() {
     if (build > g_srPerf[kPfBuildMost] && g_srFrame > 1) g_srPerf[kPfBuildMost] = build;
     g_srPerf[kPfFrames] = g_srPerf[kPfFrames] + 1;
     g_srFrame = g_srFrame + 1;
+#if SR_TEST || SR_PERF
+    /* lap sweep: the first pass of the path, one record per frame */
+    if (g_srPose == kPoseLap && m_camPath && m_lapTick > g_srLapCount && g_srLapCount < kLapFrames) {
+        g_srLap[g_srLapCount] = build & 0xffff;
+#if SR_PERF
+        g_srLapSec[g_srLapCount][0] = (g_srWorldLines[2] & 0xffff) | (g_srWorldLines[3] << 16);
+        g_srLapSec[g_srLapCount][1] = ((g_srWorldLines[0] + g_srWorldLines[1]) & 0xffff) | (g_srWorldLines[5] << 16);
+#endif
+        g_srLapCount = g_srLapCount + 1;
+        m_lapRecord = true;
+    }
+#endif
 
     /* 30 Hz: psyqo flips at the first vertical blank after frame() returns, so return after the first one. */
     while (gpu().getLiveFrameCount() - flip < 2) gpu().pumpCallbacks();

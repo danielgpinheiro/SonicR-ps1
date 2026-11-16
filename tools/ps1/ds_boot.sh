@@ -39,7 +39,7 @@ mkdir -p "$OUT"
 
 frontmost() { /usr/bin/osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null || echo unknown; }
 echo "before $(frontmost)" >"$OUT/focus.log"
-/usr/bin/timeout 120 "$HOST" -frames "$FRAMES" -dumpdir "$OUT" -dumpinterval $((FRAMES - 2)) -renderer Software \
+/usr/bin/timeout $((FRAMES / 20 > 120 ? FRAMES / 20 : 120)) "$HOST" -frames "$FRAMES" -dumpdir "$OUT" -dumpinterval $((FRAMES - 2)) -renderer Software \
     -console -log Info -setting Main/EmulationSpeed=0 -setting GPU/UseThread=false \
     -setting "BIOS/SearchDirectory=$BIOSDIR" -setting BIOS/PathNTSCU=SCPH101.BIN -setting "BIOS/PatchFastBoot=$FAST" \
     -setting BIOS/TTYLogging=true "$ROOT/$BUILD/game.cue" >"$OUT/run.log" 2>&1 &
