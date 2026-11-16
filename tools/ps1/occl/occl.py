@@ -118,7 +118,7 @@ def main():
     src = os.path.join(ROOT, "tools/ps1/occl/occl.c")
     if not os.path.exists(exe) or os.path.getmtime(exe) < os.path.getmtime(src):
         subprocess.run(["/usr/bin/clang", "-O2", "-o", exe, src, "-lm"], check=True)
-    r = subprocess.run([exe, scene, cam, str(far), str(step)] + (["-v"] if "-v" in a else []))
+    r = subprocess.run([exe, scene, cam, str(far), str(step)] + (["-v"] if "-v" in a else []) + (["-pvs", get("--pvs", "0")] if "--pvs" in a else []))
     sys.exit(r.returncode)
 
 

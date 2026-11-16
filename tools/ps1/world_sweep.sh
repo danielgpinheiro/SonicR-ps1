@@ -82,8 +82,13 @@ sec = [tuple(word(syms["g_srLapSec"] + 12 * i + 4 * k) for k in range(3)) for i 
 cpu = [r & 0xffff for r in rows]
 gpu = [r >> 16 for r in rows]
 with open(out, "w") as f:
-    f.write("frame,build_lines,gpu_tail\n")
-    for i, (c, g) in enumerate(zip(cpu, gpu)): f.write(f"{i},{c},{g}\n")
+    f.write("frame,build_lines,gpu_tail" + (",faces,clip,objects,grid_backdrop,grid_tests,grid_corners,grid_tiles" if sec else "") + "\n")
+    for i, (c, g) in enumerate(zip(cpu, gpu)):
+        extra = ""
+        if sec:
+            a, b, d = sec[i]
+            extra = f",{a & 0xffff},{a >> 16},{b & 0xffff},{b >> 16},{d & 0x3ff},{(d >> 10) & 0x3ff},{(d >> 20) & 0x3ff}"
+        f.write(f"{i},{c},{g}{extra}\n")
 def stat(v):
     s = sorted(v)
     return f"{s[len(s)//2]} / {s[min(len(s)-1, len(s)*95//100)]} / {s[-1]}" if s else "-"

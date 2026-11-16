@@ -512,7 +512,8 @@ inline int32_t clamp16(int32_t v) { return v < -32768 ? -32768 : v > 32767 ? 327
  * fast-path face and a split one then meets on the same pixels (truncating toward zero left one-pixel cracks). */
 inline uint32_t project(CV &c) {
     if (c.sxy) return c.sxy;
-    const int64_t q = ((((uint32_t)256 << 17) / (uint32_t)c.z) + 1) >> 1;
+    /* q < 2^17 (z >= kClipZ): a 32 x 32 -> 64 product, one MULT (P05c: was 64 x 64) */
+    const int32_t q = (int32_t)(((((uint32_t)256 << 17) / (uint32_t)c.z) + 1) >> 1);
     const int32_t px = clamp16((int32_t)(((int64_t)c.x * q + ((int64_t)(kScreenW / 2) << 16)) >> 16));
     const int32_t py = clamp16((int32_t)(((int64_t)c.y * q + ((int64_t)(kScreenH / 2) << 16)) >> 16)); /* y row negated */
     c.sxy = (uint32_t)(px & 0xffff) | ((uint32_t)py << 16);
