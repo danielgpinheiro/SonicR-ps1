@@ -75,13 +75,19 @@ def course_pack(c, lay):
             pf.append({"tref": tref(f), "flags": (f["flags"] & 7) | (0x80 if isflat else 0),
                        "flat": rgb15(*mean) if isflat else 0})
     decs, dv, df = [], [], []
-    for d in c["decs"]:
+    mode2 = set(C.MODE2.get(c["id"], ()))
+    for di, d in enumerate(c["decs"]):
         px, py, pz = d["origin"]
         kx, ky, kz = d["pivot"]
         ntri = sum(1 for f in d["faces"] if not f["quad"])
+        gi = len(c["parts"]) + di  # the game's object index
+        rx, ry, rz = d["rot"]
+        if c["id"] == 3 and gi in C.RUIN_PITCH:
+            ry = (((ry & 0xFFFF) - 0x200) & 0x0FFF)
         decs.append({"px": px, "py": py, "pz": -pz, "radius": d["flags"] & 0xFFFF, "kx": kx, "ky": ky, "kz": -kz,
-                     "rx": d["rot"][0], "ry": d["rot"][1], "rz": d["rot"][2], "vfirst": len(dv),
-                     "vcount": len(d["verts"]), "ffirst": len(df), "ntris": ntri, "nquads": len(d["faces"]) - ntri})
+                     "rx": rx, "ry": ry, "rz": rz, "vfirst": len(dv),
+                     "vcount": len(d["verts"]), "ffirst": len(df), "ntris": ntri, "nquads": len(d["faces"]) - ntri,
+                     "flags": 1 if gi in mode2 else 0})
         for x, y, z, r, g, b in d["verts"]:
             dv.append({"x": x, "y": y, "z": s16(-z, "decoration z"), "rgb": rgb15(r, g, b)})
         for f in d["faces"]:

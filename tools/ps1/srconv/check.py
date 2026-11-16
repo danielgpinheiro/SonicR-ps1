@@ -106,10 +106,15 @@ def run(data, out):
                 if (w["x"], w["y"], -w["z"]) != vx[:3] or to15(w["rgb"]) != tuple(min(255, x) >> 3 for x in vx[3:]):
                     bad.append(f"part vertex {k}")
                     break
-        for d, q in zip(c["decs"], decs):
+        mode2 = set(C.MODE2.get(cid, ()))
+        for di, (d, q) in enumerate(zip(c["decs"], decs)):
+            gi = len(c["parts"]) + di
+            rot = d["rot"]
+            if cid == 3 and gi in C.RUIN_PITCH:
+                rot = (rot[0], ((rot[1] & 0xFFFF) - 0x200) & 0x0FFF, rot[2])
             if (q["px"], q["py"], -q["pz"], q["kx"], q["ky"], -q["kz"]) != d["origin"] + d["pivot"] or \
-                    (q["rx"], q["ry"], q["rz"]) != d["rot"] or q["vcount"] != len(d["verts"]) or \
-                    q["ntris"] + q["nquads"] != len(d["faces"]):
+                    (q["rx"], q["ry"], q["rz"]) != rot or q["vcount"] != len(d["verts"]) or \
+                    q["ntris"] + q["nquads"] != len(d["faces"]) or q["flags"] != (1 if gi in mode2 else 0):
                 bad.append(f"decoration header {q}")
                 break
             for k, f in enumerate(d["faces"]):

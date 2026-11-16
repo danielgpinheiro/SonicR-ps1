@@ -27,8 +27,10 @@
  *
  * Slot order (asset-format.md): a strip face f uses vertices 2f, 2f+1, 2f+3, 2f+2 as slots 0..3; the GPU's quad
  * order A B C D is slots 0, 1, 3, 2. Static decorations are pivot + local on every course (track_geometry.c
- * InitTrackObjectModes); the rotating ones (mode 2) take their angles from the game's logic: drawn unrotated
- * here until the game runs (P05 WP4 notes).
+ * InitTrackObjectModes), culled at their position. Rotating ones (the game's mode 2, Deco flags bit 0) are
+ * L(yaw, pitch, roll) local + pivot, culled at the pivot, L built as RenderTrackD3D builds it (the game's sine
+ * table >> 2) and composed into the GTE rotation (view rows x 4, then L); their angles come from the game's logic
+ * each frame (camera_per_track.c AnimateTrackObjects_*): until it runs, the bench draws the pack's starting angles.
  */
 #include "world.hh"
 
@@ -76,6 +78,12 @@ constexpr unsigned kAffineDepth = 2; /* perspective splits stop here; size and n
 constexpr unsigned kMaxDepth = 3;
 
 enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
+
+/* The game's sine table (source/sdl/src/sin_table_data.h: trunc(sin * 16384), cos = sin + 1024), as 16 bits.
+ * P06 links the game's own g_sinTable and this copy goes. */
+const int16_t kSin[5120] =
+#include "../../sdl/src/sin_table_data.h"
+    ;
 
 uint32_t s_xy[kMaxVerts + 3];
 int32_t s_z[kMaxVerts + 3];
@@ -157,6 +165,34 @@ void translate(const Camera &c, int32_t ox, int32_t oy, int32_t oz) {
     psyqo::GTE::write<Register::TRX, Unsafe>((uint32_t)((c.m[0] * dx + c.m[2] * dz) >> 10));
     psyqo::GTE::write<Register::TRY, Unsafe>((uint32_t)((-(c.m[3] * dx + c.m[4] * dy + c.m[5] * dz)) >> 10));
     psyqo::GTE::write<Register::TRZ, Unsafe>((uint32_t)((c.m[6] * dx + c.m[7] * dy + c.m[8] * dz) >> 10));
+}
+
+/* GTE rotation from nine 4.12 entries, rows x, y, z. */
+void setRotation(const int32_t *r) {
+    auto pair = [](int32_t lo, int32_t hi) { return (uint32_t)(lo & 0xffff) | ((uint32_t)hi << 16); };
+    psyqo::GTE::write<Register::R11R12, Unsafe>(pair(r[0], r[1]));
+    psyqo::GTE::write<Register::R13R21, Unsafe>(pair(r[2], r[3]));
+    psyqo::GTE::write<Register::R22R23, Unsafe>(pair(r[4], r[5]));
+    psyqo::GTE::write<Register::R31R32, Unsafe>(pair(r[6], r[7]));
+    psyqo::GTE::write<Register::R33, Unsafe>((uint32_t)r[8]);
+}
+
+/* The game's mode-2 local rotation (render_track_sdl.c, binary 0x45360C), composed after the view rows `v`. */
+void composeEuler(int32_t *out, const int32_t *v, int yaw, int pitch, int roll) {
+    auto sn = [](int a) { return (int32_t)kSin[a & 0xfff] >> 2; };
+    auto cs = [](int a) { return (int32_t)kSin[(a & 0xfff) + 1024] >> 2; };
+    const int32_t sinY = sn(yaw), cosY = cs(yaw), cosR = cs(roll), sinR = sn(roll);
+    const int32_t sinP2 = sn(pitch), cosP2 = cs(pitch);
+    const int32_t cYsR = (-(cosY * sinR)) >> 12;
+    const int32_t sRsY = (sinR * sinY) >> 12;
+    const int32_t L[9] = {
+        (cosR * cosP2) >> 12, (cYsR * cosP2 + sinY * sinP2) >> 12, (cosY * sinP2 + sRsY * cosP2) >> 12,
+        sinR, (cosY * cosR) >> 12, (-(sinY * cosR)) >> 12,
+        (-(cosR * sinP2)) >> 12, (sinY * cosP2 - cYsR * sinP2) >> 12, (cosP2 * cosY - sinP2 * sRsY) >> 12,
+    };
+    for (unsigned r = 0; r < 3; r++)
+        for (unsigned c = 0; c < 3; c++)
+            out[3 * r + c] = (v[3 * r] * L[c] + v[3 * r + 1] * L[3 + c] + v[3 * r + 2] * L[6 + c]) >> 12;
 }
 
 inline void link(Ctx &x, uint32_t *q, unsigned words, int32_t z) {
@@ -562,12 +598,8 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
                      unsigned words) {
     /* GTE: rotation (rows x, -y, z of the view matrix, times 4), projection */
     const int16_t *m = cam.m;
-    auto pair = [](int32_t lo, int32_t hi) { return (uint32_t)(lo & 0xffff) | ((uint32_t)hi << 16); };
-    psyqo::GTE::write<Register::R11R12, Unsafe>(pair(4 * m[0], 0));
-    psyqo::GTE::write<Register::R13R21, Unsafe>(pair(4 * m[2], -4 * m[3]));
-    psyqo::GTE::write<Register::R22R23, Unsafe>(pair(-4 * m[4], -4 * m[5]));
-    psyqo::GTE::write<Register::R31R32, Unsafe>(pair(4 * m[6], 4 * m[7]));
-    psyqo::GTE::write<Register::R33, Unsafe>((uint32_t)(4 * m[8]));
+    const int32_t view[9] = {4 * m[0], 0, 4 * m[2], -4 * m[3], -4 * m[4], -4 * m[5], 4 * m[6], 4 * m[7], 4 * m[8]};
+    setRotation(view);
     psyqo::GTE::write<Register::OFX, Unsafe>(psyqo::FixedPoint<16>(160.0).raw());
     psyqo::GTE::write<Register::OFY, Unsafe>(psyqo::FixedPoint<16>(120.0).raw());
     psyqo::GTE::write<Register::H, Unsafe>(256);
@@ -578,7 +610,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.otLast = buckets - 1;
     x.prims = prims;
     x.words = words;
-    unsigned objects = 0, drawn = 0, dropped = 0;
+    unsigned objects = 0, drawn = 0, dropped = 0, rotated = 0;
 #if SR_PERF
     uint32_t lap[4] = {};
     const uint16_t start = lines();
@@ -613,8 +645,11 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         const SrDeco &d = m_decos[i];
         if (d.radius == 0xffff) continue;
         objects++;
-        /* the game culls a static decoration by its position (obj[0..2]); its vertices are pivot + local */
-        if (!objectVisible(cam, d.px, d.py, d.pz, d.radius)) continue;
+        /* the game culls a static decoration at its position (obj[0..2]), a rotating one at its pivot (obj[8..10]) */
+        const bool rotating = d.flags & 1;
+        if (!(rotating ? objectVisible(cam, d.kx, d.ky, d.kz, d.radius)
+                       : objectVisible(cam, d.px, d.py, d.pz, d.radius)))
+            continue;
         const unsigned nf = d.ntris + d.nquads;
         if (x.used + nf * 13u > words || d.vcount > kMaxVerts) {
             dropped++;
@@ -622,6 +657,12 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         }
         drawn++;
         translate(cam, d.kx, d.ky, d.kz); /* vertices are relative to the pivot */
+        if (rotating) {
+            int32_t r[9];
+            composeEuler(r, view, d.rx, d.ry, d.rz);
+            setRotation(r);
+            rotated++;
+        }
         x.verts = m_dv + d.vfirst;
         SR_LAP(0);
         transform(x.verts, d.vcount);
@@ -632,6 +673,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
             face(x, df->flags & 0x80, df->i0 | ((h & 1u) << 8), df->i1 | ((h & 2u) << 7), df->i2 | ((h & 4u) << 6),
                  df->i3 | ((h & 8u) << 5), 0, df->flags & 0x7f, m_tref[df->tref]);
         }
+        if (rotating) setRotation(view);
         SR_LAP(2);
     }
 
@@ -655,6 +697,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     g_srWorld[kWdSlowPrims] = x.slowPrims;
     g_srWorld[kWdClipDrop] = x.clipDrop;
     g_srWorld[kWdCells] = x.cells;
+    g_srWorld[kWdRotated] = rotated;
     g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + dropped;
     g_srWorld[kWdWords] = x.used;
     if (x.used > g_srWorld[kWdWordsMost]) g_srWorld[kWdWordsMost] = x.used;

@@ -83,7 +83,7 @@ struct SrStripFace {
 };
 static_assert(sizeof(struct SrStripFace) == 6, "SrStripFace");
 
-/* decoration: position and pivot in game axes (z negated), rotation as in the file */
+/* decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position) */
 struct SrDeco {
     int32_t px;
     int32_t py;
@@ -100,7 +100,7 @@ struct SrDeco {
     uint16_t ffirst;
     uint16_t ntris;
     uint16_t nquads;
-    uint16_t reserved;
+    uint16_t flags;
 };
 static_assert(sizeof(struct SrDeco) == 44, "SrDeco");
 

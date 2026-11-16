@@ -9,9 +9,11 @@
     near plane are left out (the console clips them: P05)
   - far distance: level 2 = 60 % of the pose's far clip; the fade band from InitFarClipAndFog (the last 15/32 of
     the distance) blends toward the background colour
-  - not drawn here: the ground grid (TMAP + tiles), the sky, racers, rotating decorations' rotation (P05+)
+  - not drawn here: the ground grid (TMAP + tiles), the sky, racers
+  - rotating decorations (Deco flags bit 0) at the pack's starting angles, L(yaw, pitch, roll) as the game builds it
 Pictures are game pixels: write them to the scratch directory, look, delete. Never commit them.
 """
+import os
 import struct
 import zlib
 
@@ -28,6 +30,32 @@ def load(out, cid, variant=0):
     tex = open(f"{out}/TEX{cid}{'NS'[variant]}.PAK", "rb").read()
     return {k: (F.unpack_many(r, s[k]) if r else s[k]) for k, r, _d in F.SECTIONS[F.KIND_COURSE] if k in s}, \
         check.vram_from([tex])
+
+
+_SIN = None
+
+
+def sin_table():
+    """The game's sine table (source/sdl/src/sin_table_data.h: 5120 entries, 16384 = 1; cos = entry + 1024)."""
+    global _SIN
+    if _SIN is None:
+        import re
+        src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../source/sdl/src/sin_table_data.h")).read()
+        _SIN = [int(v) for v in re.findall(r"-?\d+", src[src.index("{"):])]
+    return _SIN
+
+
+def euler(yaw, pitch, roll):
+    """The game's mode-2 rotation (render_track_sdl.c), 4.12 rows."""
+    t = sin_table()
+    sn = lambda a: t[a & 0xFFF] >> 2
+    cs = lambda a: t[(a & 0xFFF) + 1024] >> 2
+    sY, cY, cR, sR, sP, cP = sn(yaw), cs(yaw), cs(roll), sn(roll), sn(pitch), cs(pitch)
+    cYsR = (-(cY * sR)) >> 12
+    sRsY = (sR * sY) >> 12
+    return ((cR * cP) >> 12, (cYsR * cP + sY * sP) >> 12, (cY * sP + sRsY * cP) >> 12,
+            sR, (cY * cR) >> 12, (-(sY * cR)) >> 12,
+            (-(cR * sP)) >> 12, (sY * cP - cYsR * sP) >> 12, (cP * cY - sP * sRsY) >> 12)
 
 
 def faces_world(c):
@@ -51,7 +79,13 @@ def faces_world(c):
         if d["radius"] == 0xFFFF:
             continue
         vs = dv[d["vfirst"]:d["vfirst"] + d["vcount"]]
-        verts = [(d["kx"] + v["x"], d["ky"] + v["y"], d["kz"] + v["z"]) for v in vs]
+        if d["flags"] & 1:
+            L = euler(d["rx"], d["ry"], d["rz"])
+            verts = [(d["kx"] + ((L[0] * v["x"] + L[1] * v["y"] + L[2] * v["z"]) >> 12),
+                      d["ky"] + ((L[3] * v["x"] + L[4] * v["y"] + L[5] * v["z"]) >> 12),
+                      d["kz"] + ((L[6] * v["x"] + L[7] * v["y"] + L[8] * v["z"]) >> 12)) for v in vs]
+        else:
+            verts = [(d["kx"] + v["x"], d["ky"] + v["y"], d["kz"] + v["z"]) for v in vs]
         cols = [rgb(v["rgb"]) for v in vs]
         for f in c["DFAC"][d["ffirst"]:d["ffirst"] + d["ntris"] + d["nquads"]]:
             idx = [f[f"i{k}"] | ((f["hi"] >> k) & 1) << 8 for k in range(4)]

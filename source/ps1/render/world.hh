@@ -30,6 +30,7 @@ enum WorldWord : unsigned {
     kWdSlowPrims,  /* primitives the clip path emitted */
     kWdClipDrop,   /* clip-path pieces dropped: still too large at the deepest split, or no room */
     kWdCells,      /* clip-path pieces visited */
+    kWdRotated,    /* rotating decorations drawn (the game's mode 2) */
     kWdCount
 };
 

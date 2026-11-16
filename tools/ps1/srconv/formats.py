@@ -42,8 +42,10 @@ RECORDS = {
                   "flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per "
                   "channel, `flat` = their mean as 15-bit colour (0 when not flat)"),
     "Deco": ("<iiiiiihhhHHHHHHH", ["px", "py", "pz", "kx", "ky", "kz", "rx", "ry", "rz", "radius",
-                                   "vfirst", "vcount", "ffirst", "ntris", "nquads", "reserved"],
-             "decoration: position and pivot in game axes (z negated), rotation as in the file"),
+                                   "vfirst", "vcount", "ffirst", "ntris", "nquads", "flags"],
+             "decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the "
+             "game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) "
+             "local + pivot, culled at the pivot; else pivot + local, culled at the position)"),
     "DecoFace": ("<BBBBHBB", ["i0", "i1", "i2", "i3", "tref", "flags", "hi"],
                  "vertex indices (relative to the decoration, 9 bits: low byte here, bit 8 in `hi` bit k for "
                  "index k) in the game's slot order +0x20..+0x26; triangles repeat index 2 in slot 3; "

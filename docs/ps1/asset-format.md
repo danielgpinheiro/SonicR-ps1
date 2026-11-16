@@ -145,7 +145,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `reserved` | `uint8_t` |
 | `flat` | `uint16_t` |
 
-**Deco** (44 bytes) — decoration: position and pivot in game axes (z negated), rotation as in the file
+**Deco** (44 bytes) — decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position)
 
 | Field | Type |
 |---|---|
@@ -164,7 +164,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `ffirst` | `uint16_t` |
 | `ntris` | `uint16_t` |
 | `nquads` | `uint16_t` |
-| `reserved` | `uint16_t` |
+| `flags` | `uint16_t` |
 
 **DecoFace** (8 bytes) — vertex indices (relative to the decoration, 9 bits: low byte here, bit 8 in `hi` bit k for index k) in the game's slot order +0x20..+0x26; triangles repeat index 2 in slot 3; flags = the file's low 7 bits, bit 7 = quad
 
