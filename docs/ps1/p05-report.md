@@ -1,6 +1,7 @@
 # P05 report — world renderer bench on Resort Island
 
-Status: WP1–WP10 done; **gate G2 presented, waiting for the user's answer**.
+Status: WP1–WP10 done; G2 answered 2026-11-16 ("speed work, keep 60 %"); **P05b speed work done (WP1–WP5 of its
+plan), gate G2 presented again with the new numbers, waiting for the user's answer** (section P05b below).
 Scope: `source/ps1/render/world.*`, `tools/ps1/world_poses.sh`; brief
 `PS1/docs/ports/sonic-r/execution/p05-world-renderer.md`.
 
@@ -16,6 +17,10 @@ PERF build, CPU lines of the frame build (a 30 fps frame is 526 lines) and the G
 | + ladder step 1: faces past 40 % of the far distance flat-textured | 405 / 550 / 578 | 165 / 197 / 212 |
 | ladder step 5: far 50 % | 359 / 481 / 520 | 157 / 190 / 204 |
 | far 50 % + flat past 40 % | 355 / 476 / 508 | 147 / 176 / 187 |
+| **P05b, far 60 % (the user's choice)** | **318 / 426 / 457** | 174 / 213 / 223 |
+| P05b, far 50 % (reference) | 279 / 379 / 404 | 155 / 187 / 200 |
+
+(P05b worst: the lap's frames 1–982; frame 0 carries the course bind, 571 / 540 lines, a load-time cost.)
 
 Budget line (`PS1/docs/3d/00-hardware/budgets.md` §2, P02's estimates; an allocation, not a measurement): the
 game's simulation about 130 lines, fixed costs 9, the five racers 7 lines at the median and about 55 at the 95th
@@ -128,9 +133,59 @@ yet.
 |---|---|---|---|
 | 1. flat-textured faces | the converter's flag from the start (13–45 % of the faces); by distance as a switch (`g_srFlatPct`) | past 40 % of far: −6 CPU / −15 GPU lines | the far rock's shading flattens slightly; nothing else visible |
 | 2. simpler far racers | not measurable here: no racers in the bench | — | P08 |
-| 3. merged far grid rows | not built: needs the game's LOD tile textures (VRAM) | the whole grid costs 79 lines (tests, corners, tiles) | — |
+| 3. merged far grid rows | built in P05b (LOD page, blocks past 40 % of far) | grid section 88 → 67 lines | none visible at the 20 poses |
 | 4. water rows 8 → 6 | not taken: the backdrop costs 15 lines in all | at most a few lines | — |
 | 5. far 50 % | measured (`world_sweep.sh --far 50`) | −52 CPU / −23 GPU lines; 95th −77 | the far rock fades sooner; the start gate area thins out in the distance |
+
+## P05b — speed work at 60 % (G2 answer, 2026-11-16)
+
+Plan: assembly face loops (WP1), cheaper culls and corners (WP3), merged far grid blocks (WP2), clip path (WP4),
+re-measure (WP5). Each step measured on the DuckStation lap, checked at the 20 poses (counters identical to the
+C reference where the picture must not change; pictures viewed, deleted), committed and pushed:
+
+| Step (port commit) | What | Lap CPU median / 95th / worst |
+|---|---|---|
+| start (end of P05) | | 411 / 558 / 594 |
+| WP1 strip faces in assembly | `hot.S` `sr_stripFaces` | 407 / – / – |
+| WP1 decoration faces in assembly | `sr_decoFaces` (with the PERF counters) | 387 / 517 / 551 |
+| WP4 clip path | corner positions from `MVMVA`, outcodes kept per corner, `emitPoly` once per corner | 374 / 500 / 532 |
+| WP1 grid tiles in assembly | `sr_gridTiles`, `sr_gridLean` | 368 / 490 / 521 |
+| WP3 grid corners (`7650781`) | 25 corners built in registers, `RTPT` in `hot.S`; `world_ab.sh` | 360 / 479 / 511 |
+| WP3 object culls (`8db2dc7`) | course cells, one GTE pass over the candidates, `easyObject` from the same depth; grid block tests with per-row products | 338 / 457 / 482 |
+| WP2 merged far grid blocks (`804bcc5`) | ground LOD page (pack format 6), one quad per block past 40 % of far | **318 / 426 / 457** |
+
+Sections at the end (median / 95th): faces 149 / 216, clip path 38 / 63, objects and transforms 62 / 89, grid and
+backdrop 67 / 92 (block tests 14 / 20, corners 7 / 13, tiles 30 / 47, backdrop 15 / 17). GPU 174 / 213 / 223.
+Buffer peak 13,315 words, dropped objects 0, stack guard intact. Checks: `world_ab.sh` identical, `oracle_gate.sh`
+SAME, `srconv check` PASS, `srconv vram` no overlap (6–13 of 22 slots: the LOD page takes 2 slots and a CLUT row),
+`make test` PASS, `make dist`, SCPH-101 boot PASS.
+
+What each step found:
+- The assembly loops: the C reference build measured 420 lines at the median where the assembly measured 408
+  (after the strip and decoration loops); a face's cost is mostly RAM loads (7 cycles each on the timing of record).
+- `objectVisible` cost about 145 cycles a call, mostly RAM loads of the camera and the object, not its
+  multiplies; 600 calls a frame were 40 lines. Cells cut the calls to about 350 and the batch pass halves each.
+- The LOD page changes nothing visible at the 20 poses (the far ground is a thin band at 40 % of far); going
+  to 30 % buys 4 more lines.
+- WP4: 52 → 38 lines; the plan's 30 is not reached. What is left: about 30 faces a frame through the clip path at
+  about 2,900 cycles each (corner loads 620, outcodes 260, edge tests 640, primitives 730). Edges shared by
+  neighbouring cells are tested twice, the projection is 64-bit, a primitive costs about 550 cycles: perhaps 5–8
+  lines for a rewrite in assembly.
+
+**Where it stands against the world's share (about 365 median / 320 95th percentile):** the median fits with 47
+lines to spare; the 95th percentile is 106 over at 60 % (59 over at 50 %); 483 of 982 frames are over 320 at 60 %
+(298 at 50 %). Faces (216 at the 95th percentile) are the largest section, then objects and the grid.
+
+What further steps would cost (the first two rows are measured; the rest are guesses):
+
+| Step | Saves (95th) | Cost in look or work |
+|---|---|---|
+| far 50 % (G1 ladder step 5) | measured: 47 | the far rock fades sooner |
+| faces past 40 % of far flat-textured (ladder step 1) | about 8 (P05: 8) | the far rock's shading flattens slightly |
+| clip path in assembly | 5–8 | work only |
+| face loops: SXY / SZ kept in registers across a strip (pairs of faces share two corners) | 15–25 | work only; assembly rewrite of the strip loop |
+| decorations: a lower-detail model past a distance (converter-made, like the pieces) | 20–40 | far decorations simplified (D17 allows a simpler look, never removal) |
+| 20 fps when a frame is over budget | – | changes the plan's 30 fps lock: the user's call |
 
 ## Open notes (for P06–P09)
 

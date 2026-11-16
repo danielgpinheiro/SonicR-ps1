@@ -1,8 +1,8 @@
 # World renderer (P05)
 
-Status: P05 bench; the race wiring (racers, game logic) comes in P06–P08.
-Scope: `source/ps1/render/world.{hh,cpp}`, the bench scene `source/ps1/demo.*`, the course pack
-(`asset-format.md`, format 5). Measurements: `p05-report.md`.
+Status: P05 bench + P05b speed work (2026-11-16); the race wiring (racers, game logic) comes in P06–P08.
+Scope: `source/ps1/render/world.{hh,cpp}`, the assembly face loops `source/ps1/render/hot.S` (+ `hot_abi.h`), the
+bench scene `source/ps1/demo.*`, the course pack (`asset-format.md`, format 6). Measurements: `p05-report.md`.
 
 The world is drawn from the course pack in place (no copies), through the GTE, as raw GP0 packets linked into one
 ordering table. What is drawn and in which order follows the game (`render_track_sdl.c` `RenderTrackD3D`,
@@ -37,6 +37,19 @@ the eye (`kNearSz` = 128). Translations `R (origin − camera)` are computed on 
 - **Object** (part, decoration, piece, grid block): radius 0xFFFF hidden; sphere past the **fog end** (0.9 of the
   far distance) or behind the eye, or its projection off the screen → skipped. The game skips every face whose
   vertices are all past 0.9 (fully transparent), so a sphere past it draws nothing: exact.
+- **How it is computed (P05b)**, every decision the same as `objectVisible`'s (the C test, kept as the reference):
+  - parts and decorations: `bind` sorts them into 8 × 8 course cells (`buildCells`), each with a sphere holding its
+    members' spheres for the test's linear forms (radius = 301/256 × the centres' half diagonal + the largest
+    member radius + 4: the forms' gradient is at most 301 long, the 4 covers the floors); a cell that fails holds
+    no visible member. The members of the passing cells go into a bitmask (`cand`, index order kept), then one
+    pass (`cullBits`) tests them with the camera in registers and the products on the GTE (MVMVA, no shift, no
+    translation, through the view already loaded: 4 × the C sums, exact; `>> 14`), clearing the bits that fail
+    and setting `easyObject`'s answer from the same depth in a second mask. The C test cost about 145 cycles a
+    call, mostly RAM loads; 600 calls a frame were 40 lines;
+  - grid blocks: each row's y and z products once, a block adds its x products (3 multiplies instead of 9);
+  - pieces: `cullVisible` (the same GTE test, one object);
+  - the TEST build checks every GTE decision and every rejected cell against the C test (`sr::stop` on a
+    difference).
 - **Face**, cheapest first: a vertex past the far distance or every vertex past the fog end → skipped; a vertex
   nearer than the perspective-split depth (`kAffineZ`, 600 world units) or the near plane → the general path;
   back face (the game's cross product and flags; `NCLIP` on the GTE in the hot loops) → skipped; off the screen →
@@ -46,13 +59,22 @@ the eye (`kNearSz` = 128). Translations `R (origin − camera)` are computed on 
 
 | Path | Used for | Where |
 |---|---|---|
-| Lean loops (`easyStrip`, `easyDeco`, lean grid block) | an object wholly inside every limit (past the split depth, short of the fade band, small on screen): no per-face tests but the back face | `easyObject`, `easyGridBlock` |
-| Hot loops (`stripFaces`, `decoFaces`, `gridTiles`) | every other face: the tests above, then a 2Ch / 3Ch / 34h packet with the fade inline | limits read from the scratchpad context; vertex SXY / SZ on the scratchpad, re-read rather than kept live (register spills go to the stack in RAM) |
+| Lean loops (`easyStrip`, `easyDeco`, lean grid block) | an object wholly inside every limit (past the split depth, short of the fade band, small on screen): no per-face tests but the back face | `easyObject` (from `cullBits`), `easyGridZ` |
+| Hot loops (`sr_stripFaces`, `sr_decoFaces`, `sr_gridTiles`, `sr_gridLean` in `hot.S`; the C loops with `WORLD_ASM=0`) | every other face: the tests above, then a 2Ch / 3Ch / 34h packet with the fade inline | assembly (P05b WP1): context offsets in `hot_abi.h` (static_assert in `world.cpp`), load-delay and branch slots filled, the screen tests as sign-bit ANDs and one OR of offsets; faces they do not draw go to the C `sr_faceOut` |
 | General face (`faceOut` → `face`) | what the hot loops hand over: near the eye, wider than the GPU's limit, the band variant | out of line |
 | Clip path (`slowFace` → `cell`) | faces crossing the near plane or strongly foreshortened: corners through `RTPS` for camera-space positions, split at midpoints, clipped against the near plane (Sutherland–Hodgman) and projected on the CPU | counted (`near`, `split`, `big`, `cells`) |
 
 Vertices: three at a time through `RTPT` into `s_xy` / `s_z`, on the scratchpad for up to 100 vertices
-(`kSpVerts`; every track part and piece), in RAM above that (whole rotating decorations).
+(`kSpVerts`; every track part and piece), in RAM above that (whole rotating decorations). A grid block's 25
+corners are built in registers and transformed in `hot.S` (`sr_gridCorners`).
+
+The C loops stay as the reference build: `WORLD_ASM=0 make …` (delete `world.o`, `hot.o` and the ELF when
+switching). `tools/ps1/world_ab.sh` builds both test builds and compares the 20 poses: counters and pictures must
+be identical (the test build freezes the water ripple, `g_srWaterStill`, so pictures do not depend on frame
+counts).
+
+Clip path (P05b): a corner's camera-space position from `MVMVA` (the GTE's own first step of `RTPS`, bit for bit
+the fast path's), its frustum outcode kept in the corner, colours and UVs computed once per emitted corner.
 
 ## Decoration pieces (plan D20)
 
@@ -75,7 +97,15 @@ far (`p05-report.md`); the size is final once the racers draw (P08).
 
 The 128 × 128 tile map in blocks of 4 × 4 tiles (`m_gridBlocks`: the blocks holding a drawn tile), only the
 rows and columns within the far distance: each block's sphere is tested, its 25 corners built and transformed,
-its tiles drawn flat-textured (the game's grey) by the lean loop or `gridTiles`. Tiles are affine (no split
+its tiles drawn flat-textured (the game's grey) by the lean loop or `gridTiles`.
+
+**Far blocks (P05b WP2, the Dreamcast port's LOD idea, `render_grid_d3d.c` `BuildGridLODTex`)**: a block whose
+sphere lies wholly past 40 % of the far distance (`kLodPct`) is one quad over its 4 × 4 tiles, from its four
+corners only, textured from the course's ground LOD page (`GLOD`, `asset-format.md`: 2 × 2 texels a tile, the mean
+of each 16 × 16 quadrant, transparent where no tile is drawn), flat in the grid colour, faded at the corners' mean
+depth. A block past the fog end or off the screen is skipped; one near the eye or too large for the GPU goes back
+to its tiles. Pictures at the 20 poses: no visible difference (the far ground is a thin band at that distance);
+the lap: grid section 88 → 67 lines at the median. 30 % would buy 4 more lines. Tiles are affine (no split
 depth), double-sided, always behind the track. TMAP fixes the game applies at load (`s_islandMapFix`) are the
 game code's, from P06.
 
@@ -101,8 +131,11 @@ their mean depth. Variant 1 (cull at the fog end only) and 3 (+ one semi-transpa
 | `g_srFarPct` | far distance in % of the PC's (60, plan D18) |
 | `g_srWorldFade` | fade variant 1–3 |
 | `g_srFlatPct` | reserve step 1: faces wholly past this % of the far distance drawn flat-textured (0 = off) |
+| `g_srLodPct` | far grid blocks from the LOD page past this % of the far distance (0 = `kLodPct` 40, 100 = off) |
+| `g_srWaterStill` (TEST) | 1 = the water ripple restarts every frame (pictures comparable between builds; `world_poses.sh` sets it) |
 | `g_srExp` (PERF) | experiments: 1 no face loops; 3 / 4 / 5 strip faces stopped after the far / back-face / screen test; 6 no decoration faces; 7 no track faces |
 | `g_srWorldTint` (TEST) | 2 = every face through the clip path |
+| `g_srFaceIn[4]`, `g_srLoopLines[4]`, `g_srOutLines`, `g_srCyc[8]` (PERF) | faces handed to the hot / lean strip and decoration loops, lines in them and in `faceOut`; system-clock cycles in the clip path (root counter 2, read once: a double read until equal never ends on DuckStation). `world_sweep.sh` prints their lap means |
 
 The DuckStation host takes no pokes: `world_sweep.sh` writes them into a copy of `CAM1.BIN` (header word 3:
-bit 0 start at boot, byte 1 experiment, byte 2 far %, byte 3 fade; byte 10: flat %).
+bit 0 start at boot, byte 1 experiment, byte 2 far %, byte 3 fade; byte 10: flat %; byte 11: LOD %).
