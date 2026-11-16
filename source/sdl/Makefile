@@ -132,8 +132,13 @@ endif
 PS1SIM ?= 0
 ifeq ($(PS1SIM),1)
   TARGET_NAME = sonicr_twin
-  BUILDDIR = ../../build/twin
-  SANITIZE =
+  # SAN=1: the twin with the sanitizers (own build directory; twin_suite.sh TWIN_BIN=build/twin-san/sonicr_twin)
+  ifeq ($(SAN),1)
+    BUILDDIR = ../../build/twin-san
+  else
+    BUILDDIR = ../../build/twin
+    SANITIZE =
+  endif
   # Kept on purpose: render_scene.c (camera and terrain sampling, no drawing),
   # weather.c (the particle simulation draws Random(); its Draw* functions
   # reach the R_* stand-ins), sound/*_sdl.c on the oracle's silent mixer (the
@@ -199,6 +204,7 @@ RELEASE_OBJS = $(patsubst $(SRCDIR)/%.c, $(RELEASE_BUILDDIR)/%.o, $(CSRC))
 RELEASE_TARGET = $(RELEASE_BUILDDIR)/sonicr
 
 .PHONY: all clean release release-clean twin-files
+.DEFAULT_GOAL := all
 
 # The shared game files the twin compiles (PS1SIM=1): tools/ps1/check_link.sh --twin measures them for MIPS.
 twin-files:

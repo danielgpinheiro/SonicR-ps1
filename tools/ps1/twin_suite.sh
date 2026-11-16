@@ -32,7 +32,7 @@ if [ $BUILD -eq 1 ]; then
     make -C source/sdl PS1SIM=1 -j8 CC=/usr/bin/clang >/dev/null || { echo "twin_suite.sh: twin build failed"; exit 2; }
 fi
 ORACLE=build/oracle/sonicr_oracle
-TWIN=build/twin/sonicr_twin
+TWIN=${TWIN_BIN:-build/twin/sonicr_twin}   # TWIN_BIN=build/twin-san/sonicr_twin: the SAN=1 build
 for b in $ORACLE $TWIN; do [ -x $b ] || { echo "twin_suite.sh: $b missing (--build)"; exit 2; }; done
 tools/ps1/check_data.sh "${SONICR_DATA:-../SonicR_Data}" >/dev/null || { echo "twin_suite.sh: game data not intact"; exit 2; }
 export ORACLE_SKIP_CHECK=1

@@ -161,8 +161,15 @@ void oracle_sound_log(const char *fmt, ...)
     va_end(ap);
 }
 
+#ifdef SONICR_TWIN
+void twin_report_peaks(void); /* twin/peaks_twin.c */
+#endif
+
 void oracle_exit(int status, const char *why)
 {
+#ifdef SONICR_TWIN
+    twin_report_peaks();
+#endif
     oracle_log("oracle: stop at frame %ld, clock %u ms: %s (exit %d)\n", s_frame, s_nowMs, why, status);
     static int closing;
     if (!closing) {
