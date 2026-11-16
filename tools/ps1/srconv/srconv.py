@@ -5,6 +5,7 @@ usage: srconv.py all    [--data DIR] [--out DIR]     every course: geometry, tex
        srconv.py course N [--data DIR] [--out DIR]   one course (1-5)
        srconv.py check  [--out DIR] [--data DIR]     re-read every pack and compare with the source
        srconv.py vram   [--out DIR] [--map]          VRAM rectangles of every course and variant, overlap check
+       srconv.py preview N --pose K [--far 60] --png P  draw course N from its packs at pose K (scratch only)
        srconv.py header                              write source/ps1/gen/srpack.h
        srconv.py doc                                 print the format tables for docs/ps1/asset-format.md
 
@@ -219,6 +220,9 @@ def main():
     ap.add_argument("--data", default=os.path.join(REPO, "../SonicR_Data"))
     ap.add_argument("--out", default=os.path.join(REPO, "build/ps1data"))
     ap.add_argument("--map", action="store_true")
+    ap.add_argument("--pose", type=int, default=0, help="preview: row of tests/ps1/poses/courseN.csv")
+    ap.add_argument("--far", type=int, default=60, help="preview: far distance in %% of the pose's")
+    ap.add_argument("--png", help="preview: output picture (game pixels: scratch directory only)")
     a = ap.parse_args()
     if a.cmd == "header":
         p = os.path.join(REPO, "source/ps1/gen/srpack.h")
@@ -249,6 +253,16 @@ def main():
     if a.cmd == "check":
         import check
         sys.exit(check.run(a.data, a.out))
+    if a.cmd == "preview":
+        import preview
+        rows = preview.poses(os.path.join(REPO, f"tests/ps1/poses/course{a.n}.csv"))
+        r = rows[a.pose]
+        fb, n = preview.render(a.out, a.n, r, a.far)
+        dst = a.png or os.path.join(a.out, f"preview_{a.n}_{a.pose}.png")
+        preview.png(dst, preview.W, preview.H, fb)
+        print(f"{dst}: course {a.n} pose {a.pose} (tick {r['tick']}, frame {r['frame']}, {r['why']}), far {a.far} %, "
+              f"{n} triangles")
+        return
     if a.cmd == "vram":
         import check
         sys.exit(check.vram(a.out, a.map))
