@@ -54,6 +54,12 @@ void WaitForFrameCap(void)
     int remaining = 33 - elapsed;
     emscripten_sleep(remaining > 0 ? remaining : 0);
     g_currentFPS = 30;
+#elif defined(SONICR_PS1)
+    /* PlayStation (P06): the frame ends at the tick clock's g_currentTime + 33 ms, exactly where the loop below
+     * ends on a clock that only sleeps move (the host oracle); the console waits for the frame's vertical blank
+     * there. Nothing reads a hardware timer. */
+    platform_frame(g_currentTime);
+    g_currentFPS = 30;
 #else
     while (1) {
         DWORD now = timeGetTime();

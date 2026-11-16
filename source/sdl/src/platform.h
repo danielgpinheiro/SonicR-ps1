@@ -93,6 +93,12 @@ uint32_t platform_get_time_ms(void);
 /* Sleep for the given number of milliseconds. */
 void platform_sleep_ms(int ms);
 
+#ifdef SONICR_PS1
+/* End of a 30 Hz frame (WaitForFrameCap): when less than 33 ms of the tick clock have passed since frameStartMs,
+ * the clock moves to frameStartMs + 33 (the console waits for the frame's vertical blank). */
+void platform_frame(uint32_t frameStartMs);
+#endif
+
 /* =====================================================================
  * Audio (stub for now)
  * ===================================================================== */
