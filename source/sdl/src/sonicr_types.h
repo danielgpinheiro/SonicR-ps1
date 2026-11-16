@@ -5,6 +5,15 @@
 #ifndef SONICR_TYPES_H
 #define SONICR_TYPES_H
 
+/* PlayStation build (plan D26): no store of the track's faces in the original layout (g_polygonArrayBase, 0x30
+ * bytes a face). The texture animation that rewrites face UVs and texture pages there (track_anim_init.c,
+ * camera_per_track.c) is skipped with `if (!SR_TRACK_FACES)`; the console renderer applies it from the pack (P09). */
+#ifdef SONICR_PS1
+#define SR_TRACK_FACES 0
+#else
+#define SR_TRACK_FACES 1
+#endif
+
 #ifdef _WIN32
 /* On Windows we only need the core Win32 + multimedia headers — windows.h
  * gives us BOOL/HWND/DWORD/LPRECT/etc., mmsystem.h provides timeGetTime.

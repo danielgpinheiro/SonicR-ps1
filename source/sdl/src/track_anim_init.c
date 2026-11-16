@@ -370,6 +370,9 @@ void RegisterAnimPolygons(int tpage, int xStart, int xSize,
     int upperY = (yStart + ySize) * 0x10000 - 1;
     int lowerY = yStart * 0x10000;
     int tileW  = xSize << 16;
+    if (!SR_TRACK_FACES) {   /* D26 */
+        return;
+    }
     int tileH  = ySize << 16;
 
     /* Binary uses [0x6EAD38] = g_polygonIndexRunning, which is
@@ -456,6 +459,9 @@ void RegisterAnimatedQuadrants(int *controlStruct, int *obj1, int *obj2,
 {
     *(int *)((char *)controlStruct + 0xC) = 0;
     *(int *)((char *)controlStruct + 0x8) = g_animRegCount;
+    if (!SR_TRACK_FACES) {   /* D26 */
+        return;
+    }
 
     if (obj1 != NULL) {
         int *polyBase = (int *)((char *)g_polygonArrayBase +
@@ -501,7 +507,7 @@ void RegisterAnimatedQuadrants(int *controlStruct, int *obj1, int *obj2,
 static void ScanAnimatedObject(int *obj, int yBandALo, int yBandAHi,
                             int yBandBLo, int yBandBHi, int *controlStruct)
 {
-    if (obj == NULL) {
+    if (!SR_TRACK_FACES || obj == NULL) {   /* D26 */
         return;
     }
 
@@ -586,6 +592,9 @@ void RegisterAnimatedGeometry(int mode, int *controlStruct, int *obj1, int *obj2
 /* Helper: set sky polygon vertices */
 static void SetSkyPolyVerts(int objStructOffset)
 {
+    if (!SR_TRACK_FACES) {   /* D26 */
+        return;
+    }
     int idx = *(unsigned short *)((char *)g_objectStructArray + objStructOffset);
     int *poly = (int *)((char *)g_polygonArrayBase + (idx + 0x47) * 0x30);
     poly[0] = 0x800000;
@@ -627,44 +636,46 @@ static void InitAnimIsland(void)
     int *p;
     int tmp;
 
-    /* Swap polygon vertex pairs for waterfall objects */
-    idx = *(unsigned short *)(obj + 0x7158);
-    p = (int *)((char *)polyBase + (idx + 0xC) * 0x30);
+    if (SR_TRACK_FACES) {   /* D26 */
+        /* Swap polygon vertex pairs for waterfall objects */
+        idx = *(unsigned short *)(obj + 0x7158);
+        p = (int *)((char *)polyBase + (idx + 0xC) * 0x30);
 
-    tmp = p[0];
-    p[0] = p[4];
-    p[4] = tmp;
+        tmp = p[0];
+        p[0] = p[4];
+        p[4] = tmp;
 
-    tmp = p[1];
-    p[1] = p[5];
-    p[5] = tmp;
+        tmp = p[1];
+        p[1] = p[5];
+        p[5] = tmp;
 
-    tmp = p[2];
-    p[2] = p[6];
-    p[6] = tmp;
+        tmp = p[2];
+        p[2] = p[6];
+        p[6] = tmp;
 
-    tmp = p[3];
-    p[3] = p[7];
-    p[7] = tmp;
+        tmp = p[3];
+        p[3] = p[7];
+        p[7] = tmp;
     
-    idx = *(unsigned short *)(obj + 0x7158);
-    p = (int *)((char *)polyBase + (idx + 0x36) * 0x30);
+        idx = *(unsigned short *)(obj + 0x7158);
+        p = (int *)((char *)polyBase + (idx + 0x36) * 0x30);
 
-    tmp = p[0];
-    p[0] = p[4];
-    p[4] = tmp;
+        tmp = p[0];
+        p[0] = p[4];
+        p[4] = tmp;
 
-    tmp = p[1];
-    p[1] = p[5];
-    p[5] = tmp;
+        tmp = p[1];
+        p[1] = p[5];
+        p[5] = tmp;
 
-    tmp = p[2];
-    p[2] = p[6];
-    p[6] = tmp;
+        tmp = p[2];
+        p[2] = p[6];
+        p[6] = tmp;
 
-    tmp = p[3];
-    p[3] = p[7];
-    p[7] = tmp;
+        tmp = p[3];
+        p[3] = p[7];
+        p[7] = tmp;
+    }
 
     g_animRegCount = 0;
     g_animRegGeomCount = 0;
@@ -778,35 +789,37 @@ static void InitAnimRuin(void)
 
     int idx;
     int *p;
-    /* Starting-line flag poly A — poly index from obj+0xD3E4.
-     * Binary 0x004798d6..0x00479928: writes 8 UV dwords + tpage byte. */
-    idx = *(unsigned short *)(obj + 0xD3E4);
-    p = (int *)((char *)polyBase + idx * 0x30);
-    p[0] = 0;
-    p[1] = 0xFFFFFF;
-    p[2] = 0x1FFFFF;
-    p[3] = 0xF80000;
-    p[4] = 0;
-    p[5] = 0xF00000;
-    p[6] = p[4];
-    p[7] = p[5];
-    /* 0x00479922: mov cl, byte ptr [0x8f6c28]; mov [edx+ebx+0x28], cl */
-    ((unsigned char *)p)[0x28] = (unsigned char)g_tpageCharBase;
+    if (SR_TRACK_FACES) {   /* D26 */
+        /* Starting-line flag poly A — poly index from obj+0xD3E4.
+         * Binary 0x004798d6..0x00479928: writes 8 UV dwords + tpage byte. */
+        idx = *(unsigned short *)(obj + 0xD3E4);
+        p = (int *)((char *)polyBase + idx * 0x30);
+        p[0] = 0;
+        p[1] = 0xFFFFFF;
+        p[2] = 0x1FFFFF;
+        p[3] = 0xF80000;
+        p[4] = 0;
+        p[5] = 0xF00000;
+        p[6] = p[4];
+        p[7] = p[5];
+        /* 0x00479922: mov cl, byte ptr [0x8f6c28]; mov [edx+ebx+0x28], cl */
+        ((unsigned char *)p)[0x28] = (unsigned char)g_tpageCharBase;
 
-    /* Starting-line flag poly B — poly index from obj+0x10B68.
-     * Binary 0x0047992c..0x0047997e: writes 8 UV dwords + tpage byte. */
-    idx = *(unsigned short *)(obj + 0x10B68);
-    p = (int *)((char *)polyBase + idx * 0x30);
-    p[0] = 0x4FFFFF;
-    p[1] = 0xFFFFFF;
-    p[2] = 0x300000;
-    p[3] = 0xF80000;
-    p[4] = 0x4FFFFF;
-    p[5] = 0xF00000;
-    p[6] = p[4];
-    p[7] = p[5];
-    /* 0x00479978: mov bl, byte ptr [0x8f6c28]; mov [edx+0x28], bl */
-    ((unsigned char *)p)[0x28] = (unsigned char)g_tpageCharBase;
+        /* Starting-line flag poly B — poly index from obj+0x10B68.
+         * Binary 0x0047992c..0x0047997e: writes 8 UV dwords + tpage byte. */
+        idx = *(unsigned short *)(obj + 0x10B68);
+        p = (int *)((char *)polyBase + idx * 0x30);
+        p[0] = 0x4FFFFF;
+        p[1] = 0xFFFFFF;
+        p[2] = 0x300000;
+        p[3] = 0xF80000;
+        p[4] = 0x4FFFFF;
+        p[5] = 0xF00000;
+        p[6] = p[4];
+        p[7] = p[5];
+        /* 0x00479978: mov bl, byte ptr [0x8f6c28]; mov [edx+0x28], bl */
+        ((unsigned char *)p)[0x28] = (unsigned char)g_tpageCharBase;
+    }
 
     /* Zero animated pillar rotation fields + copy to adjacent slots */
     *(unsigned short *)(obj + 0xD0E4) = 0;
@@ -978,35 +991,37 @@ static void InitAnimCity(void)
      * Sets up animated billboard vertex positions and tpage indices for
      * the rotating City unknown animated objects. Manipulates polygon data at object
      * offset 0xB910 through a chain of pointer reads. */
-    int billboardIdx = *(unsigned short *)(obj + 0xB910);
-    int *bbPoly = (int *)((char *)polyBase + (billboardIdx + 0x77) * 0x30);
-    int *bbPoly2 = bbPoly + 12;  /* next poly = stride 0x30 */
+    if (SR_TRACK_FACES) {   /* D26 */
+        int billboardIdx = *(unsigned short *)(obj + 0xB910);
+        int *bbPoly = (int *)((char *)polyBase + (billboardIdx + 0x77) * 0x30);
+        int *bbPoly2 = bbPoly + 12;  /* next poly = stride 0x30 */
 
-    /* Set billboard tpage to special index 8 */
-    *(unsigned char *)(bbPoly + 10) = 8;
-    *(unsigned char *)((char *)bbPoly + 0x22 * 4 + 0) = 8;  /* adjacent poly tpage */
-    *(unsigned char *)(bbPoly2 + 10) = 8;
+        /* Set billboard tpage to special index 8 */
+        *(unsigned char *)(bbPoly + 10) = 8;
+        *(unsigned char *)((char *)bbPoly + 0x22 * 4 + 0) = 8;  /* adjacent poly tpage */
+        *(unsigned char *)(bbPoly2 + 10) = 8;
 
-    /* Set billboard vertex positions */
-    int val = 0x400000;
-    bbPoly[6] = val; bbPoly[0] = val;
-    bbPoly[0x1C] = val; bbPoly[0x1A] = val;
-    bbPoly2[4] = val; bbPoly2[2] = val;
+        /* Set billboard vertex positions */
+        int val = 0x400000;
+        bbPoly[6] = val; bbPoly[0] = val;
+        bbPoly[0x1C] = val; bbPoly[0x1A] = val;
+        bbPoly2[4] = val; bbPoly2[2] = val;
 
-    int val2 = 0x5FFFFF;
-    bbPoly[4] = val2; bbPoly[2] = val2;
-    bbPoly[0x18] = val2; bbPoly[0x1E] = val2;
-    int *bbPoly3 = bbPoly + 0x18;  /* third poly = bbPoly + 0x60 bytes */
-    bbPoly2[0] = val2; bbPoly2[6] = val2;
+        int val2 = 0x5FFFFF;
+        bbPoly[4] = val2; bbPoly[2] = val2;
+        bbPoly[0x18] = val2; bbPoly[0x1E] = val2;
+        int *bbPoly3 = bbPoly + 0x18;  /* third poly = bbPoly + 0x60 bytes */
+        bbPoly2[0] = val2; bbPoly2[6] = val2;
 
-    /* Store the three billboard poly pointers into s_reelPoly[] so
-     * UpdateSlotMachineReels knows which polys to scroll UVs on.
-     * Binary 0x0047bc46, 0x0047bc53, 0x0047bca3 — store order below
-     * mirrors the binary addresses: [0x6816fc]/[0x681700]/[0x681704]. */
-    int *bbPoly1 = bbPoly3 - 0x18;  /* recover original bbPoly (was advanced above) */
-    s_reelPoly[0] = bbPoly2;        /* 0x6816FC = poly[idx+0x78] */
-    s_reelPoly[1] = bbPoly3;        /* 0x681700 = poly[idx+0x79] */
-    s_reelPoly[2] = bbPoly1;        /* 0x681704 = poly[idx+0x77] */
+        /* Store the three billboard poly pointers into s_reelPoly[] so
+         * UpdateSlotMachineReels knows which polys to scroll UVs on.
+         * Binary 0x0047bc46, 0x0047bc53, 0x0047bca3 — store order below
+         * mirrors the binary addresses: [0x6816fc]/[0x681700]/[0x681704]. */
+        int *bbPoly1 = bbPoly3 - 0x18;  /* recover original bbPoly (was advanced above) */
+        s_reelPoly[0] = bbPoly2;        /* 0x6816FC = poly[idx+0x78] */
+        s_reelPoly[1] = bbPoly3;        /* 0x681700 = poly[idx+0x79] */
+        s_reelPoly[2] = bbPoly1;        /* 0x681704 = poly[idx+0x77] */
+    }
 
     /* Binary 0x0047bcc5..0x0047bcf3: reset billboard UV-scroll state.
      * s_reelPos[0..2] = 0x400000 (center of UV travel); velocities,

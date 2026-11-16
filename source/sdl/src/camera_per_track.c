@@ -252,18 +252,20 @@ void UpdateTrackWorld_Island(void)
 {
     char *obj;
     /* Surface UV animation — 2-frame swap every 8 frames */
-    int *polyPtr = (int *)((char *)g_polygonArrayBase +
-                   (*(unsigned short *)((char *)g_objectStructArray + 0x85CC) + 0x47) * 0x30);
+    if (SR_TRACK_FACES) {   /* D26 */
+        int *polyPtr = (int *)((char *)g_polygonArrayBase +
+                       (*(unsigned short *)((char *)g_objectStructArray + 0x85CC) + 0x47) * 0x30);
 
-    if ((g_totalFrames & 0xF) < 8) {
-        polyPtr[3] = 0;
-        polyPtr[7] = 0x1FFFFF;
-    } else {
-        polyPtr[3] = 0x200000;
-        polyPtr[7] = 0x3FFFFF;
+        if ((g_totalFrames & 0xF) < 8) {
+            polyPtr[3] = 0;
+            polyPtr[7] = 0x1FFFFF;
+        } else {
+            polyPtr[3] = 0x200000;
+            polyPtr[7] = 0x3FFFFF;
+        }
+        polyPtr[1] = polyPtr[3];
+        polyPtr[5] = polyPtr[7];
     }
-    polyPtr[1] = polyPtr[3];
-    polyPtr[5] = polyPtr[7];
 
     /* Binary 0x47DFA0: collectible triggers */
     CheckCollectiblesAllPlayers((int *)s_animDescIsland);
@@ -305,7 +307,6 @@ void UpdateTrackWorld_Island(void)
 void UpdateTrackWorld_City(void)
 {
     char *obj = (char *)g_objectStructArray;       /* 0x712D44 */
-    int *polyBase = (int *)g_polygonArrayBase;     /* 0x712D4C */
 
     /* Binary receives EAX (first-frame flag) but UpdateTrackWorld always
      * passes 1, so the guarded calls are effectively unconditional. */
@@ -313,18 +314,20 @@ void UpdateTrackWorld_City(void)
     /* ---- unknown animated object UV swap (0x47C3BF-0x47C41C) ----
      * Object 899 polygon (polyStartIdx + 71): toggle UVs every 8 frames.
      * Low frames (0-7): dark UVs.  High frames (8-15): lit UVs. */
-    unsigned short polyStart = *(unsigned short *)(obj + 0xEEFC);  /* obj[899]+0x30 */
-    int *poly = (int *)((char *)polyBase + (polyStart + 0x47) * 0x30);  /* 0x47C3E5: EAX */
-    int phase = g_totalFrames & 0xF;                                /* 0x47C3ED */
-    if (phase < 8) {
-        poly[3] = 0;                                                /* +0x0C = 0 */
-        poly[7] = 0x1FFFFF;                                         /* +0x1C = 0x1FFFFF */
-    } else {
-        poly[3] = 0x200000;                                         /* +0x0C = 0x200000 */
-        poly[7] = 0x3FFFFF;                                         /* +0x1C = 0x3FFFFF */
+    if (SR_TRACK_FACES) {   /* D26 */
+        unsigned short polyStart = *(unsigned short *)(obj + 0xEEFC);  /* obj[899]+0x30 */
+        int *poly = (int *)((char *)g_polygonArrayBase + (polyStart + 0x47) * 0x30);  /* 0x47C3E5: EAX */
+        int phase = g_totalFrames & 0xF;                                /* 0x47C3ED */
+        if (phase < 8) {
+            poly[3] = 0;                                                /* +0x0C = 0 */
+            poly[7] = 0x1FFFFF;                                         /* +0x1C = 0x1FFFFF */
+        } else {
+            poly[3] = 0x200000;                                         /* +0x0C = 0x200000 */
+            poly[7] = 0x3FFFFF;                                         /* +0x1C = 0x3FFFFF */
+        }
+        poly[1] = poly[3];                                             /* +0x04 = +0x0C */
+        poly[5] = poly[7];                                             /* +0x14 = +0x1C */
     }
-    poly[1] = poly[3];                                             /* +0x04 = +0x0C */
-    poly[5] = poly[7];                                             /* +0x14 = +0x1C */
     
     /* ---- CheckCollectiblesAllPlayers (0x47C41F-0x47C42D) ---- */
     CheckCollectiblesAllPlayers((int *)s_animDescCity);                /* 0x47C428 */
@@ -640,17 +643,19 @@ void UpdateTrackWorld_Ruin(void)
     char *obj = (char *)g_objectStructArray;
 
     /* UV swap (same pattern as Island/Emerald) */
-    int *polyPtr = (int *)((char *)g_polygonArrayBase +
-                   (*(unsigned short *)(obj + 0xD070) + 0x47) * 0x30);
-    if ((g_totalFrames & 0xF) < 8) {
-        polyPtr[3] = 0;
-        polyPtr[7] = 0x1FFFFF;
-    } else {
-        polyPtr[3] = 0x200000;
-        polyPtr[7] = 0x3FFFFF;
+    if (SR_TRACK_FACES) {   /* D26 */
+        int *polyPtr = (int *)((char *)g_polygonArrayBase +
+                       (*(unsigned short *)(obj + 0xD070) + 0x47) * 0x30);
+        if ((g_totalFrames & 0xF) < 8) {
+            polyPtr[3] = 0;
+            polyPtr[7] = 0x1FFFFF;
+        } else {
+            polyPtr[3] = 0x200000;
+            polyPtr[7] = 0x3FFFFF;
+        }
+        polyPtr[1] = polyPtr[3];
+        polyPtr[5] = polyPtr[7];
     }
-    polyPtr[1] = polyPtr[3];
-    polyPtr[5] = polyPtr[7];
 
     /* Collectibles + particle spawning */
     CheckCollectiblesAllPlayers((int *)s_animDescFactory);  /* 0x479BFB: eax=0x4FFDE8 */
@@ -1000,17 +1005,19 @@ void UpdateTrackWorld_Factory(void)
     char *obj = (char *)g_objectStructArray;
 
     /* UV swap (same pattern as all tracks) — 0x47a628 */
-    int *polyPtr = (int *)((char *)g_polygonArrayBase +
-                    (*(unsigned short *)(obj + 0xCF60) + 0x47) * 0x30);
-    if ((g_totalFrames & 0xF) < 8) {                   /* 0x47a663 */
-        polyPtr[3] = 0;
-        polyPtr[7] = 0x1FFFFF;
-    } else {
-        polyPtr[3] = 0x200000;
-        polyPtr[7] = 0x3FFFFF;
+    if (SR_TRACK_FACES) {   /* D26 */
+        int *polyPtr = (int *)((char *)g_polygonArrayBase +
+                        (*(unsigned short *)(obj + 0xCF60) + 0x47) * 0x30);
+        if ((g_totalFrames & 0xF) < 8) {                   /* 0x47a663 */
+            polyPtr[3] = 0;
+            polyPtr[7] = 0x1FFFFF;
+        } else {
+            polyPtr[3] = 0x200000;
+            polyPtr[7] = 0x3FFFFF;
+        }
+        polyPtr[1] = polyPtr[3];                            /* 0x47a689 */
+        polyPtr[5] = polyPtr[7];
     }
-    polyPtr[1] = polyPtr[3];                            /* 0x47a689 */
-    polyPtr[5] = polyPtr[7];
 
     /* Collectibles + particle spawning — 0x47a695 */
     CheckCollectiblesAllPlayers((int *)s_animDescRuin);     /* 0x47a69e */
@@ -1115,7 +1122,7 @@ void UpdateTrackWorld_Factory(void)
     }
 
     /* First sequence UV animation — when counter == 0x31 (49) — 0x47a891 */
-    if (g_animState330 == 0x31) {
+    if (SR_TRACK_FACES && g_animState330 == 0x31) {   /* D26 */
         int *polyBase = (int *)((char *)g_polygonArrayBase +
                         (*(unsigned short *)(obj + 0xD02C) + 0x63) * 0x30);
         /* Process 4 polygons: indices 0, 1, 4, 5 from base */
@@ -1316,7 +1323,7 @@ void UpdateTrackWorld_Factory(void)
             }
         }
 
-        if (doUV == 2) {                                     /* 0x47ae38 */
+        if (SR_TRACK_FACES && doUV == 2) {   /* D26; 0x47ae38 */
             /* Apply UV deltas to door-panel polygons */
             int deltaA = s_factoryDoorUVTable[g_factoryDoorState * 2];
             int deltaB = s_factoryDoorUVTable[g_factoryDoorState * 2 + 1];
@@ -1349,19 +1356,21 @@ void UpdateTrackWorld_Factory(void)
 void UpdateTrackWorld_Emerald(void)
 {
     /* UV animation (same pattern as Island) */
-    int *polyPtr = (int *)((char *)g_polygonArrayBase +
-                   (*(unsigned short *)((char *)g_objectStructArray + 0xDCA8) + 0x47) * 0x30);
+    if (SR_TRACK_FACES) {   /* D26 */
+        int *polyPtr = (int *)((char *)g_polygonArrayBase +
+                       (*(unsigned short *)((char *)g_objectStructArray + 0xDCA8) + 0x47) * 0x30);
 
-    if ((g_totalFrames & 0xF) < 8) {
-        polyPtr[3] = 0;
-        polyPtr[7] = 0x1FFFFF;
-    } else {
-        polyPtr[3] = 0x200000;
-        polyPtr[7] = 0x3FFFFF;
+        if ((g_totalFrames & 0xF) < 8) {
+            polyPtr[3] = 0;
+            polyPtr[7] = 0x1FFFFF;
+        } else {
+            polyPtr[3] = 0x200000;
+            polyPtr[7] = 0x3FFFFF;
+        }
+
+        polyPtr[1] = polyPtr[3];
+        polyPtr[5] = polyPtr[7];
     }
-
-    polyPtr[1] = polyPtr[3];
-    polyPtr[5] = polyPtr[7];
 
     CheckCollectiblesAllPlayers((int *)s_animDescEmerald);
     TickAnimation(0);
