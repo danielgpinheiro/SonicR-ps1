@@ -74,6 +74,9 @@ volatile uint32_t g_srExp; /* WP9 experiment: 1 no face loops, 2 return at once,
 /* Distance fade variant (WP8), poked by the harness: 0 the default (kFadeDefault), 1 cull at the fog end only,
  * 2 + vertex colours towards the horizon tone, 3 + one semi-transparent band. */
 volatile uint32_t g_srWorldFade;
+#if SR_TEST || SR_PERF
+volatile uint32_t g_srFlatPct; /* reserve step 1 (G1 ladder): faces past this share of the far distance drawn flat; 0 = off */
+#endif
 #endif
 
 namespace sr {
@@ -208,6 +211,7 @@ struct Ctx {
     int32_t fogK;            /* 256 * 4096 / (fog1 - fog0): (z - fog0) * fogK >> 8 is IR0, 0..4096 */
     int32_t fadeZ;           /* fog0 when colours fade (variants 2, 3), else past any depth: the hot loops' test */
     int32_t outZ;            /* fog0 for the band variant (its faded faces take the general path), else past any depth */
+    int32_t flatZ;           /* reserve step (G1 ladder 1): faces wholly deeper are drawn flat-textured, else past any depth */
     int32_t bandZ;           /* the band's depth: faces deeper than this have it drawn over them */
     uint32_t hr, hg, hb;     /* the horizon tone, 0..255 per channel */
     int bandTop, bandBottom; /* screen rows covered by faces deeper than bandZ */
@@ -903,8 +907,8 @@ __attribute__((noinline)) void stripFaces(Ctx &x, const SrStripFace *sf, unsigne
         const int32_t sum = vz[0] + vz[1] + vz[2] + vz[3];
         const bool fade = zmax > x.fadeZ;
         x.fogged += fade;
-        if (fl & 0x80) {
-            const uint32_t fc = gpuColour(sf->flat);
+        if ((fl & 0x80) || zmin > x.flatZ) {
+            const uint32_t fc = gpuColour((fl & 0x80) ? sf->flat : vt[0].rgb);
             q[1] = 0x2c000000u | (fade ? fadeGte(fc, sum >> 2, x.fog0, x.fogK) : fc);
             q[2] = vxy[0];
             q[3] = t[0];
@@ -1002,6 +1006,36 @@ __attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned 
         const volatile int32_t *const vz = zz;
         const bool fade = zmax > x.fadeZ;
         x.fogged += fade;
+        if (zmin > x.flatZ) { /* reserve step: flat-textured, the first corner's colour */
+            uint32_t fc = gpuColour(vt[s0].rgb);
+            if (fade) fc = fadeGte(fc, vz[s0], x.fog0, x.fogK);
+            if (quad) {
+                q[1] = 0x2c000000u | fc;
+                q[2] = vxy[s0];
+                q[3] = t[0];
+                q[4] = vxy[s1];
+                q[5] = t[1];
+                q[6] = vxy[s3];
+                q[7] = t[2] >> 16;
+                q[8] = vxy[s2];
+                q[9] = t[2] & 0xffff;
+                linkAt(x.ot, q, 9, bucketOf(x, vz[s0] + vz[s1] + vz[s2] + vz[s3]));
+                q += 10;
+            } else {
+                q[1] = 0x24000000u | fc;
+                q[2] = vxy[s0];
+                q[3] = t[0];
+                q[4] = vxy[s1];
+                q[5] = t[1];
+                q[6] = vxy[s2];
+                q[7] = t[2] & 0xffff;
+                linkAt(x.ot, q, 7, bucketOf(x, vz[s0] + vz[s1] + 2 * vz[s2]));
+                q += 8;
+            }
+            x.flat++;
+            x.faces++;
+            continue;
+        }
         uint32_t c0 = gpuColour(vt[s0].rgb), c1 = gpuColour(vt[s1].rgb), c2 = gpuColour(vt[s2].rgb);
         if (quad) {
             uint32_t c3 = gpuColour(vt[s3].rgb);
@@ -1723,6 +1757,10 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.fogK = (256 << 12) / (x.fog1 - x.fog0 > 0 ? x.fog1 - x.fog0 : 1);
     x.fadeZ = x.fade >= 2 ? x.fog0 : 0x7fffffff;
     x.outZ = x.fade >= 3 ? x.fog0 : 0x7fffffff;
+    x.flatZ = 0x7fffffff;
+#if SR_TEST || SR_PERF
+    if (g_srFlatPct > 0 && g_srFlatPct < 100) x.flatZ = x.far4 / 100 * (int32_t)g_srFlatPct;
+#endif
     x.bandZ = (x.fog0 + x.fog1) / 2;
     x.hr = m_horizon & 0xff;
     x.hg = (m_horizon >> 8) & 0xff;

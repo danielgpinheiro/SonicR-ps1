@@ -1,8 +1,39 @@
-# P05 report — world renderer bench on Resort Island (draft, filled per work package)
+# P05 report — world renderer bench on Resort Island
 
-Status: in progress (WP1–WP8 done; WP9 measurement and speed work under way). Gate G2 at the end.
+Status: WP1–WP10 done; **gate G2 presented, waiting for the user's answer**.
 Scope: `source/ps1/render/world.*`, `tools/ps1/world_poses.sh`; brief
 `PS1/docs/ports/sonic-r/execution/p05-world-renderer.md`.
+
+## Gate G2 in one table
+
+DuckStation (SCPH-101, the timing of record), lap 1 of Resort Island along the oracle's camera (983 frames),
+PERF build, CPU lines of the frame build (a 30 fps frame is 526 lines) and the GPU's own time:
+
+| Configuration | CPU median / 95th / worst | GPU median / 95th / worst |
+|---|---|---|
+| WP8 state (first complete renderer) | 674 / 839 / 924 | 173 / 211 / 227 |
+| **after WP9, far 60 % (plan D18)** | **411 / 558 / 594** | 180 / 219 / 231 |
+| + ladder step 1: faces past 40 % of the far distance flat-textured | 405 / 550 / 578 | 165 / 197 / 212 |
+| ladder step 5: far 50 % | 359 / 481 / 520 | 157 / 190 / 204 |
+| far 50 % + flat past 40 % | 355 / 476 / 508 | 147 / 176 / 187 |
+
+Budget line (`PS1/docs/3d/00-hardware/budgets.md` §2, P02's estimates; an allocation, not a measurement): the
+game's simulation about 130 lines, fixed costs 9, the five racers 7 lines at the median and about 55 at the 95th
+percentile (P02: 96 / 610 primitives at the lean figures), HUD and sound about 10; no CD streaming during a race
+(CD-DA music). **The world's share is therefore about 365 lines at the median and 320 at the 95th percentile.**
+The GPU is not the limit (at most 231 of 526 lines). The CPU is: at the game's level 2 (60 %) the median is 46
+lines over and the 95th percentile 238 over; at 50 % the median fits (−10) and the 95th percentile is 156 over.
+
+Pictures (scratch, deleted after viewing) at the 20 poses: the track, decorations, grid, sky and water as the P04
+preview and the oracle show them, no holes at the near plane, decorations in front of and behind the track; the
+same with the pieces. Dropped objects 0 in every run, buffer peak 14,485 of 24,576 words, stack guard intact.
+
+## WP1–WP7 — the renderer
+
+Design and paths: `renderer.md`. Verified at the 20 poses of `tests/ps1/poses/course1.csv`
+(`tools/ps1/world_poses.sh --shots`) against the P04 preview and the oracle outlines: same content. Low-camera
+poses show no holes (clip path: near-plane clip and midpoint splits), decorations sort against the track with
+the road bias, the grid stays behind the track. Water: eight rows of strips with the ripple and the gradient.
 
 ## WP8 — distance fade (plan D8)
 
@@ -29,7 +60,7 @@ Recommendation: **variant 2**, set as the default (`kFadeDefault`). Variant 3 st
 alpha fade would need STP copies of the far palettes and semi-transparent far faces; that is a P09 option and
 costs VRAM CLUT rows.
 
-## WP9 — measurement and speed (in progress)
+## WP9 — measurement and speed
 
 Lap sweep: lap 1 of course 1 along the oracle's camera (983 frames, `tools/ps1/world_sweep.sh`), far 60 %, fade
 variant 2, PERF build (the GPU's work waited out before the frame is built, so CPU and GPU are measured apart). A
@@ -79,9 +110,29 @@ Tried and kept out:
 - **A lean loop for objects wholly inside every limit.** Only 11 % of the faces qualify, because track parts are long strips; it is kept for those faces.
 - **Slimmer arguments for the rare calls.** No change.
 
-Pack format 4: a texture reference is three GP0 words (`asset-format.md`).
+Pack format 4: a texture reference is three GP0 words (`asset-format.md`); format 5 adds the decoration pieces.
 
-## Open notes for the final report
+Sections at the end of WP9 (lines, median / 95th): faces 173 / 263, ground grid 114 / 158 (block tests 19,
+corners 25, tiles 54, backdrop 15), objects and transforms 71 / 92, clip path 51 / 81.
+
+Not done in P05, listed for the gate: the face loops in assembly (the lean figures of `budgets.md` §3 are 25 / 120
+clocks per face tested / drawn; these loops are 2–3 times that), merged far grid rows (the game's LOD textures,
+VRAM), a cheaper clip path. `gpu_time.py` was not needed: DuckStation's GPU time is at most 44 % of the frame; the
+captured chain is priced in P08 when the racers add their primitives. The primitive buffers stay at 24,576 words
+(lap peak 14,485 for the world) until the racers draw. `run.sh`'s 30 Hz gate stays off: the frame does not fit
+yet.
+
+## WP10 — reserve ladder (G1's order)
+
+| Step | Taken in P05 | CPU / GPU effect (lap median) | Look |
+|---|---|---|---|
+| 1. flat-textured faces | the converter's flag from the start (13–45 % of the faces); by distance as a switch (`g_srFlatPct`) | past 40 % of far: −6 CPU / −15 GPU lines | the far rock's shading flattens slightly; nothing else visible |
+| 2. simpler far racers | not measurable here: no racers in the bench | — | P08 |
+| 3. merged far grid rows | not built: needs the game's LOD tile textures (VRAM) | the whole grid costs 79 lines (tests, corners, tiles) | — |
+| 4. water rows 8 → 6 | not taken: the backdrop costs 15 lines in all | at most a few lines | — |
+| 5. far 50 % | measured (`world_sweep.sh --far 50`) | −52 CPU / −23 GPU lines; 95th −77 | the far rock fades sooner; the start gate area thins out in the distance |
+
+## Open notes (for P06–P09)
 
 - TMAP fixes the game applies at init (`s_islandMapFix`) are not applied by the bench; the game code applies them in P06.
 - Grid tiles are drawn affine and always sort behind the track. Decorations sunk below y = 0 would show the grid through them.

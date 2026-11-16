@@ -3,7 +3,9 @@
 # at 30 Hz, on the measurement build; per-frame CPU (build lines) and GPU tail -> OUT/lap.csv and a summary
 # (median / 95th / worst). The table g_srLap is read from the RAM dump taken at the end of the run.
 #
-#   tools/ps1/world_sweep.sh [--emu redux|ds] [--out DIR] [--far PCT] [--fade N] [--exp N] [--no-build]
+#   tools/ps1/world_sweep.sh [--emu redux|ds] [--out DIR] [--far PCT] [--fade N] [--flat PCT] [--exp N] [--no-build]
+#
+# --flat PCT: reserve step 1 (G1 ladder), faces wholly past PCT % of the far distance drawn flat-textured.
 #
 # redux: PCSX-Redux headless (pictures-grade timing: ~2 cycles an instruction, no RAM latency).
 # ds:    the windowless DuckStation host on the retail BIOS (the timing of record; tools/ps1/ds_boot.sh).
@@ -13,6 +15,7 @@ EMU=redux
 OUT=
 FAR=
 FADE=
+FLAT=
 EXP=0
 NOBUILD=0
 while [ $# -gt 0 ]; do
@@ -22,6 +25,7 @@ while [ $# -gt 0 ]; do
     --far) FAR=${2:?}; shift 2 ;;
     --fade) FADE=${2:?}; shift 2 ;;
     --exp) EXP=${2:?}; shift 2 ;;
+    --flat) FLAT=${2:?}; shift 2 ;;
     --no-build) NOBUILD=1; shift ;;
     *) echo "world_sweep.sh: unknown option $1" >&2; exit 4 ;;
     esac
@@ -39,6 +43,7 @@ POKES=(--poke "g_srPose=65535@$T0")
 [ -n "$FAR" ] && POKES+=(--poke "g_srFarPct=$FAR@1")
 [ -n "$FADE" ] && POKES+=(--poke "g_srWorldFade=$FADE@1")
 [ "$EXP" != 0 ] && POKES+=(--poke "g_srExp=$EXP@1")
+[ -n "$FLAT" ] && POKES+=(--poke "g_srFlatPct=$FLAT@1")
 if [ "$EMU" = redux ]; then
     tools/ps1/headless.sh --kind perf --no-build --frames "$((END + 1))" --capture "$END" --ramdump "${POKES[@]}" \
         --timeout 900 --watch "g_srLapCount" --out "$OUT/run" >"$OUT/run.txt" 2>&1
@@ -46,8 +51,9 @@ if [ "$EMU" = redux ]; then
     RAM=$(ls "$OUT"/run/shot*.ram 2>/dev/null | head -1)
 else
     # the DuckStation host takes no pokes: a copy of the path flagged to start at boot, on a disc made for this run
-    [ -z "$FAR$FADE" ] || { echo "world_sweep.sh: --far / --fade need --emu redux" >&2; exit 4; }
-    python3 -c "import sys;d=bytearray(open('build/ps1data/CAM1.BIN','rb').read());d[12]|=1;d[13]=int(sys.argv[2]);open(sys.argv[1],'wb').write(d)" "$OUT/cam_auto.bin" "$EXP"
+    # header word 3: bit 0 start at boot, byte 1 experiment, byte 2 far percent, byte 3 fade variant (0 = default);
+    # byte 10 (the course word's third byte): --flat
+    python3 -c "import sys;d=bytearray(open('build/ps1data/CAM1.BIN','rb').read());d[12]|=1;d[13]=int(sys.argv[2]);d[14]=int(sys.argv[3] or 0);d[15]=int(sys.argv[4] or 0);d[10]=int(sys.argv[5] or 0);open(sys.argv[1],'wb').write(d)" "$OUT/cam_auto.bin" "$EXP" "$FAR" "$FADE" "$FLAT"
     CAM_SRC=$OUT/cam_auto.bin tools/ps1/mkdisc.sh perf >"$OUT/disc.log" 2>&1 || { echo "world_sweep.sh: mkdisc failed"; exit 2; }
     tools/ps1/ds_boot.sh --kind perf --no-build --fastboot --keep --frames "$((3 * N + 900))" >"$OUT/run.txt" 2>&1
     ST=0

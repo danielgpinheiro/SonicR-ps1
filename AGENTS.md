@@ -29,7 +29,8 @@ model, audio, file I/O and saves are PS1-native. The race is not drawn through t
 | `source/sdl/oracle/` | the host oracle's own files (headless platform, mixer stand-in, traces, autopilot); only built with `ORACLE=1` |
 | `tools/ps1/` | host tools: manifest, data check, oracle wrapper / gate / trace reader / race recorder, the converter `srconv/`, the harness |
 | `tools/gdbw`, `tools/gdbrelay.py` | GDB wrapper for PCSX-Redux (gdb 18 cannot attach directly); used by `tools/ps1/gdb_run.sh` |
-| `docs/ps1/` | pins, phase reports, `asset-format.md` (the packs), harness, oracle fields |
+| `source/ps1/render/` | the world renderer (P05): `renderer.md` |
+| `docs/ps1/` | pins, phase reports, `asset-format.md` (the packs), `renderer.md`, harness, oracle fields |
 | `tests/ps1/` | input logs, pose lists, synthetic fixtures |
 | `build/` | ignored: objects, converted data, discs, run output |
 
@@ -128,6 +129,6 @@ tools/ps1/perf.sh                          # measurement build: counters per fra
 tools/ps1/ds_boot.sh                       # retail BIOS in the windowless DuckStation host
 tools/ps1/world_poses.sh [--shots]         # P05 world bench: the 20 poses of course 1, counters per pose (pictures: scratch only)
 python3 -I tools/ps1/campath.py            # the oracle's camera over lap 1 -> build/ps1data/CAM1.BIN (goes on the disc)
-tools/ps1/world_sweep.sh --emu ds          # P05 lap sweep, timing of record (DuckStation host): CPU / GPU per frame, median / 95th / worst
+tools/ps1/world_sweep.sh --emu ds [--far 50] [--flat 40]   # P05 lap sweep, timing of record (DuckStation host): CPU / GPU per frame, median / 95th / worst
 tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb   # a GDB batch script, no window
 ```

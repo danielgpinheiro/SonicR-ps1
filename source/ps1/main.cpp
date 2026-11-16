@@ -27,6 +27,10 @@
 #if SR_PERF
 extern volatile uint32_t g_srExp;
 #endif
+#if SR_TEST || SR_PERF
+extern volatile uint32_t g_srWorldFade;
+extern volatile uint32_t g_srFlatPct;
+#endif
 #include "gen/srpack.h"
 #include "pack.hh"
 #include "platform/arena.hh"
@@ -221,6 +225,11 @@ psyqo::Coroutine<> SrApp::boot() {
                     if (flags & 1) g_srPose = kPoseLap; /* start-at-boot copy (world_sweep.sh --emu ds: no pokes there) */
 #if SR_PERF
                     g_srExp = (flags >> 8) & 0xff;      /* ... and its experiment number (--exp) */
+#endif
+#if SR_TEST || SR_PERF
+                    if ((flags >> 16) & 0xff) g_srFarPct = (flags >> 16) & 0xff;     /* --far */
+                    if ((flags >> 24) & 0xff) g_srWorldFade = (flags >> 24) & 0xff; /* --fade */
+                    g_srFlatPct = buf[10];                                          /* --flat (course word, byte 2) */
 #endif
                 }
             }
