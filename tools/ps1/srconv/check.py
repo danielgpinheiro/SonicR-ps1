@@ -226,7 +226,7 @@ def vram(out, show):
     for cid in sorted(C.COURSES):
         lay = json.load(open(os.path.join(out, f"layout_{cid}.json")))
         for vi, rects in enumerate(lay["rects"]):
-            rs = [("framebuffer A", 0, 0, 320, 240), ("framebuffer B", 0, 240, 320, 240),
+            rs = [("framebuffer A", *T.FRAMEBUFFERS[0]), ("framebuffer B", *T.FRAMEBUFFERS[1]),
                   ("sky", T.SKY_XY[0], T.SKY_XY[1], 128, 256), ("sky CLUT", T.SKY_CLUT[0], T.SKY_CLUT[1], 256, 1),
                   ("system", *T.SYSTEM_RECT)]
             rs += [("upload", *r) for r in rects]
@@ -250,7 +250,7 @@ def vram(out, show):
                 grid = [["." for _ in range(32)] for _ in range(16)]
                 for name, x, y, w, h in rs:
                     ch = {"f": "F", "s": "S", "u": "T"}[name[0]]
-                    if name == "upload" and y >= 480:
+                    if name == "upload" and x == 0 and w == 320:
                         ch = "c"
                     for yy in range(y // 32, (y + h + 31) // 32):
                         for xx in range(x // 32, (x + w + 31) // 32):

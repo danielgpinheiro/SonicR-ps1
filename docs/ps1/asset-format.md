@@ -58,8 +58,8 @@ reference, every upload rectangle inside VRAM and outside the framebuffers and t
 
 | Area | Where | What |
 |---|---|---|
-| Framebuffers | (0,0) and (0,240), 320×240 | |
-| CLUT strip | (0,480) 320×31 | texture pack: 16-colour CLUTs (blocks, ground tiles) and the 8-bit pages' 256-colour CLUTs |
+| Framebuffers | (0,0) and (0,256), 320×240 | psyqo's double buffer (the second one covers rows 256–495) |
+| CLUT strip | (0,240) 320×16 + (0,496) 320×15 | texture pack, two uploads: 16-colour CLUTs (blocks, ground tiles) and the 8-bit pages' 256-colour CLUTs; strip row r is VRAM row 240 + r (r < 16) or 480 + r. Until P05 the strip was (0,480) 320×31, under the second framebuffer |
 | Sky CLUT | (0,511) 256×1 | sky pack |
 | Slots | 64×256 at x = 320 + 64c, y = 0 / 256 | 22 one-page slots |
 | Atlas pages | from slot (320,0) on: 4-bit = one slot, 8-bit = two of one row | course textures, 32×32 cells merged into blocks of up to 2×2 cells |

@@ -1,8 +1,10 @@
 """srconv: textures and the VRAM layout of a course (P04-A).
 
 VRAM (1024x512 halfwords), fixed for every course and variant:
-  (0,0) (0,240)      framebuffers 320x240
-  (0,480) 320x31     CLUT strip of the texture pack (rows 480-510)
+  (0,0) (0,256)      framebuffers 320x240 (psyqo's: the second one at y = 256, rows 256-495)
+  (0,240) 320x16     CLUT strip of the texture pack, rows 0-15 (VRAM rows 240-255) ...
+  (0,496) 320x15     ... and rows 16-30 (VRAM rows 496-510): the two free bands left of x = 320 (P05: the strip
+                     was at rows 480-510 until the console showed psyqo's second buffer drawing over 480-495)
   (0,511) 256x1      sky CLUT (sky pack)
   slots              64x256 at x = 320 + 64c (c = 0..10), y = 0 / 256
     row 1, c 9-10    sky: one 8-bit page (four 256x64 panels)
@@ -30,7 +32,9 @@ OK_MEAN, OK_P99 = texcensus.OK_MEAN, texcensus.OK_P99
 SLOT_X = [320 + 64 * c for c in range(11)]
 SKY_XY = (SLOT_X[9], 256)
 TILE_XY = [(SLOT_X[7], 256), (SLOT_X[8], 256)]
-CLUT_Y0, CLUT_ROWS = 480, 31
+CLUT_YS = list(range(240, 256)) + list(range(496, 511))  # strip row r -> VRAM row
+CLUT_ROWS = len(CLUT_YS)
+FRAMEBUFFERS = ((0, 0, 320, 240), (0, 256, 320, 240))
 SKY_CLUT = (0, 511)
 SYSTEM_RECT = (SLOT_X[10], 0, 64, 256)
 ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(10)] + [(SLOT_X[c], 256) for c in range(7)]
@@ -176,11 +180,11 @@ def layout(data, c):
     row = 0
     for pg in pages:
         if pg["depth"] == 8:
-            pg["clut"] = (0, CLUT_Y0 + row)
+            pg["clut"] = (0, CLUT_YS[row])
             row += 1
     small = []          # free 16-entry positions
     for r in range(CLUT_ROWS):
-        y = CLUT_Y0 + r
+        y = CLUT_YS[r]
         x0 = 256 if r < row else 0
         small += [(x, y) for x in range(x0, 320, 16)]
     clut = [None] * len(blks)
@@ -248,7 +252,7 @@ def tex_uploads(data, c, lay, vi):
     clut_strip = [0] * (320 * CLUT_ROWS)
 
     def put_clut(xy, words):
-        o = (xy[1] - CLUT_Y0) * 320 + xy[0]
+        o = CLUT_YS.index(xy[1]) * 320 + xy[0]
         clut_strip[o:o + len(words)] = words
     for pi, pg in enumerate(lay["pages"]):
         texels = [0] * (256 * 256)
@@ -303,7 +307,8 @@ def tex_uploads(data, c, lay, vi):
                         bits |= 1 << i
                 mask += bits.to_bytes(4, "little")
         keymask = bytes(mask)
-    ups.append((0, CLUT_Y0, 320, CLUT_ROWS, clut_strip))
+    ups.append((0, CLUT_YS[0], 320, 16, clut_strip[:320 * 16]))
+    ups.append((0, CLUT_YS[16], 320, CLUT_ROWS - 16, clut_strip[320 * 16:]))
     return ups, keymask, errs
 
 

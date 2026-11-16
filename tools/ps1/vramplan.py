@@ -4,8 +4,8 @@
 usage: vramplan.py [--check] [--map] [--scenario conservative|lean] build/texcensus.json
 
 VRAM is 1024x512 16-bit pixels. Layout:
-  framebuffers  (0,0) and (0,240), 320x240 each
-  CLUTs         (0,480) 320x32: 16-entry CLUTs 20 per row; 256-entry CLUTs one per row; what does not
+  framebuffers  (0,0) and (0,256), 320x240 each (psyqo's double buffer)
+  CLUTs         (0,240) 320x16 + (0,496) 320x16: 16-entry CLUTs 20 per row; 256-entry CLUTs one per row; what does not
                 fit (one CLUT per cell is an upper bound) takes one texture slot
   texture slots 22 slots of 64x256 pixels from x=320 (11 columns x 2 rows). One slot = one 4-bit
                 256x256 texture page (64 cells of 32x32) or half of an 8-bit one.
@@ -46,8 +46,8 @@ def plan(course, vname, v, shared, lean):
         items.append(("ground tiles", v["tiles"]["cells"]))
     for s, r in shared.items():
         items.append((s.split(".")[0].lower(), {k: r["cells"][k] for k in ("exact", "ok", "8bit")}))
-    rects = [("framebuffer A", 0, 0, 320, 240), ("framebuffer B", 0, 240, 320, 240),
-             ("CLUTs", 0, 480, 320, 32)]
+    rects = [("framebuffer A", 0, 0, 320, 240), ("framebuffer B", 0, 256, 320, 240),
+             ("CLUTs", 0, 240, 320, 16), ("CLUTs", 0, 496, 320, 16)]
     slot, c16, c256, rows = 0, 0, 0, []
     cells4 = cells8 = 0
     for name, cells in items:
