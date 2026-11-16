@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 1
+VERSION = 2  # 2: track part vertices are world positions (P05)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -34,7 +34,7 @@ RECORDS = {
                    "flags bit0: vertex colours are replaced at load (Radiant Emerald)"),
     "Part": ("<iiiHHHHHHHH", ["ox", "oy", "oz", "radius", "vfirst", "vcount", "ffirst", "fcount", "sfirst",
                               "scount", "reserved"],
-             "track part; origin in game axes (z negated); index order = the file's (the logic indexes parts)"),
+             "track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts)"),
     "Vertex": ("<hhhH", ["x", "y", "z", "rgb"],
                "local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3)"),
     "StripFace": ("<HBBH", ["tref", "flags", "reserved", "flat"],

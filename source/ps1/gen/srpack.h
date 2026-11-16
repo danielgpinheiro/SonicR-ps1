@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 1
+#define SRPK_VERSION 2
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -49,7 +49,7 @@ struct SrCourseInfo {
 };
 static_assert(sizeof(struct SrCourseInfo) == 22, "SrCourseInfo");
 
-/* track part; origin in game axes (z negated); index order = the file's (the logic indexes parts) */
+/* track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts) */
 struct SrPart {
     int32_t ox;
     int32_t oy;

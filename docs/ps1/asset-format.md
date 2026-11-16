@@ -37,7 +37,9 @@ reference, every upload rectangle inside VRAM and outside the framebuffers and t
 ## Conventions
 
 - **Axes**: game axes with z negated (the source's `-Z` storage), positions as the game stores them, so the logic
-  reads its values unchanged. Part and decoration vertices are local to the part origin / decoration pivot.
+  reads its values unchanged. Track part vertices are world positions (version 2, P05: one GTE translation for
+  every part, so a vertex two parts share is computed identically; the part origin is only the cull centre);
+  decoration vertices are local to the decoration pivot.
 - **Colour**: 15-bit `r | g << 5 | b << 10`, from the 8-bit value clamped and shifted right by 3 (the game's own
   rule). In textures key green (`IS_COLOR_KEY_RGB5`: r 0, g 31, b 0) is CLUT index 0 = `0x0000` (transparent);
   opaque black is `0x8000`.

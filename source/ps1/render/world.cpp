@@ -8,8 +8,9 @@
  *   cy = (m01 dx + m11 dy + m21 dz) >> 12
  *   cz = (m02 dx + m12 dy + m22 dz) >> 12
  *   screen = 160 + 256 cx / cz, 120 - 256 cy / cz        (320x240)
- * On the GTE: rotation = those rows times 4 with the y row negated (screen y grows down), translation per object
- * R (origin - camera) computed on the CPU in 32 bits, vertices local 16-bit, H = 256, offset (160, 120). The factor
+ * On the GTE: rotation = those rows times 4 with the y row negated (screen y grows down), translation
+ * R (origin - camera) computed on the CPU in 32 bits, H = 256, offset (160, 120); track part vertices are world
+ * positions (one translation for every part, origin 0), decoration vertices local to the pivot. The factor
  * 4 keeps the GTE's divide from saturating until 32 world units from the eye (SZ < H / 2 = 128); SZ, the far test
  * and the ordering-table depth are in those quarter units.
  *
@@ -57,6 +58,10 @@ volatile uint32_t g_srWorldLines[5];
     } while (0)
 #endif
 
+#if SR_TEST
+volatile uint32_t g_srWorldTint; /* poked by the harness */
+#endif
+
 namespace sr {
 
 namespace {
@@ -67,15 +72,28 @@ using psyqo::GTE::Unsafe;
 constexpr int32_t kNearSz = 128;    /* H / 2: nearer, the GTE's projection saturates; also the clip plane */
 constexpr unsigned kMaxVerts = 320; /* a decoration has up to 315 vertices (Resort Island) */
 constexpr unsigned kOtShift = 6;    /* sum of four SZ -> bucket: 4 * 4 * depth / 64 = depth / 4 */
+/* The PC game depth-tests; the ordering table sorts faces by their mean depth. Track parts (road, walls, banks) go
+ * kRoadBias further back, so what stands on the road (decorations now, racers and rings later) sorts in front of
+ * the road face under it. 512 = 32 world units = 8 buckets (a sum of four SZ is 16 x the world depth). */
+constexpr int32_t kRoadBias = 512;
 constexpr int kScreenW = 320, kScreenH = 240;
 
-/* Clip path. Faces nearer than kAffineZ whose screen span exceeds kAffineSpan and whose depth varies by more than
- * half are split for perspective (the GPU maps textures affinely); at most kMaxDepth levels (64 pieces). */
-constexpr int32_t kClipZ = kNearSz;  /* quarter units: 32 world units */
-constexpr int32_t kAffineZ = 2400;   /* quarter units: 600 world units */
-constexpr int kAffineSpan = 96;      /* pixels, width + height */
-constexpr unsigned kAffineDepth = 2; /* perspective splits stop here; size and near splits go to kMaxDepth */
-constexpr unsigned kMaxDepth = 3;
+/* Clip path. Every split is decided per edge, from the edge's two ends only, so two faces sharing an edge always
+ * split it the same way and meet on the same vertices: no T-junctions, no cracks between neighbours.
+ * An edge splits when
+ *   - both ends are in front of the near plane and it is longer on screen than the GPU allows a primitive to be
+ *     (kEdgeMaxW / kEdgeMaxH: any two corners of a piece then stay within 1023 x 511), or it is nearer than
+ *     kAffineZ, longer than kEdgeSpan pixels and its depth varies by more than half (the GPU maps textures
+ *     affinely: perspective);
+ *   - one end is behind the near plane and it is longer than kNearSplit in camera space (the piece that is
+ *     finally clipped stays small enough to draw).
+ * kMaxDepth bounds the recursion (a cap the edge rules reach only on degenerate input). */
+constexpr int32_t kClipZ = kNearSz;    /* quarter units: 32 world units */
+constexpr int32_t kAffineZ = 2400;     /* quarter units: 600 world units */
+constexpr int kEdgeSpan = 64;          /* pixels, |dx| + |dy| */
+constexpr int kEdgeMaxW = 511, kEdgeMaxH = 255;
+constexpr int32_t kNearSplit = 256;    /* quarter units, |dx| + |dy| + |dz|: 64 world units */
+constexpr unsigned kMaxDepth = 7;
 
 enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
 
@@ -138,8 +156,11 @@ struct Ctx {
     unsigned otLast;
     uint32_t *prims;
     unsigned used, words;
+    int32_t bias; /* added to every face's depth sum: kRoadBias for track parts, 0 for decorations */
     unsigned faces, flat, back, far, near, big, split, slowPrims, clipDrop, cells;
     const SrVertex *verts; /* the current object's vertices (colours; the clip path reloads its corners) */
+    const int32_t *rot; /* the GTE's rotation now: the view (rows x 4, 4.12), or view x L for a rotating decoration */
+    int32_t tr[3];      /* the GTE's translation now (quarter units) */
 };
 
 /* The game's object test (render_track_sdl.c: past the far distance, behind the eye, projected sphere off the
@@ -160,11 +181,14 @@ bool objectVisible(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t 
 }
 
 /* GTE translation for an object whose vertices are relative to `origin`: (R d) >> 12 times 4 (quarter units). */
-void translate(const Camera &c, int32_t ox, int32_t oy, int32_t oz) {
+void translate(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t *tr) {
     const int32_t dx = ox - c.x, dy = oy - c.y, dz = oz - c.z;
-    psyqo::GTE::write<Register::TRX, Unsafe>((uint32_t)((c.m[0] * dx + c.m[2] * dz) >> 10));
-    psyqo::GTE::write<Register::TRY, Unsafe>((uint32_t)((-(c.m[3] * dx + c.m[4] * dy + c.m[5] * dz)) >> 10));
-    psyqo::GTE::write<Register::TRZ, Unsafe>((uint32_t)((c.m[6] * dx + c.m[7] * dy + c.m[8] * dz) >> 10));
+    tr[0] = (c.m[0] * dx + c.m[2] * dz) >> 10;
+    tr[1] = (-(c.m[3] * dx + c.m[4] * dy + c.m[5] * dz)) >> 10;
+    tr[2] = (c.m[6] * dx + c.m[7] * dy + c.m[8] * dz) >> 10;
+    psyqo::GTE::write<Register::TRX, Unsafe>((uint32_t)tr[0]);
+    psyqo::GTE::write<Register::TRY, Unsafe>((uint32_t)tr[1]);
+    psyqo::GTE::write<Register::TRZ, Unsafe>((uint32_t)tr[2]);
 }
 
 /* GTE rotation from nine 4.12 entries, rows x, y, z. */
@@ -196,7 +220,7 @@ void composeEuler(int32_t *out, const int32_t *v, int yaw, int pitch, int roll) 
 }
 
 inline void link(Ctx &x, uint32_t *q, unsigned words, int32_t z) {
-    z >>= kOtShift;
+    z = (z + x.bias) >> kOtShift;
     if (z < 1) z = 1;
     if (z > (int32_t)x.otLast) z = x.otLast;
     q[0] = (words << 24) | (x.ot[z].head & 0xffffff);
@@ -227,32 +251,29 @@ inline bool tooBig(const Bbox &b) { return b.maxx - b.minx >= 1024 || b.maxy - b
 /* A vertex of the clip path: camera space in quarter units (the GTE's rows), texture and colour times 16. */
 struct CV {
     int32_t x, y, z, u, v, r, g, b;
+    uint32_t sxy; /* screen position once projected (an original corner: the GTE's SXY), or 0 */
 };
 
-/* Camera-space position of a local vertex: RTPS with the object's matrix, MAC1-3 (32 bits, unsaturated). */
-inline void cvLoad(CV &o, const SrVertex &v, uint32_t col, uint32_t uvw) {
-    int32_t m1, m2, m3;
-    __asm__ volatile(
-        "lwc2 $0, 0(%3)\n\t"
-        "lwc2 $1, 4(%3)\n\t"
-        "nop\n\t"
-        "nop\n\t"
-        "cop2 0x0180001\n\t"
-        "mfc2 %0, $25\n\t"
-        "mfc2 %1, $26\n\t"
-        "mfc2 %2, $27\n\t"
-        "nop\n\t"
-        : "=r"(m1), "=r"(m2), "=r"(m3)
-        : "r"(&v)
-        : "memory");
-    o.x = m1;
-    o.y = m2;
-    o.z = m3;
+/* Camera-space position of a vertex: RTPS's own arithmetic on the CPU, (TR << 12 + R . v) >> 12 unsaturated, so a
+ * corner of the clip path is bit for bit the corner its fast-path neighbour got from the GTE. (Track parts are
+ * world positions under one translation, P05: a vertex two parts share is the same there too.) */
+inline void cvLoad(const Ctx &x, CV &o, const SrVertex &v, uint32_t col, uint32_t uvw) {
+    const int32_t *r = x.rot;
+    int32_t out[3];
+    for (unsigned i = 0; i < 3; i++) {
+        const int64_t s = ((int64_t)x.tr[i] << 12) + (int64_t)r[3 * i] * v.x + (int64_t)r[3 * i + 1] * v.y +
+                          (int64_t)r[3 * i + 2] * v.z;
+        out[i] = (int32_t)(s >> 12);
+    }
+    o.x = out[0];
+    o.y = out[1];
+    o.z = out[2];
     o.u = (uvw & 0xff) << 4;
     o.v = ((uvw >> 8) & 0xff) << 4;
     o.r = (col & 0xff) << 4;
     o.g = ((col >> 8) & 0xff) << 4;
     o.b = ((col >> 16) & 0xff) << 4;
+    o.sxy = 0;
 }
 
 inline void cvMid(CV &o, const CV &a, const CV &b) {
@@ -264,6 +285,7 @@ inline void cvMid(CV &o, const CV &a, const CV &b) {
     o.r = (a.r + b.r) >> 1;
     o.g = (a.g + b.g) >> 1;
     o.b = (a.b + b.b) >> 1;
+    o.sxy = 0;
 }
 
 /* The point of a-b on the near plane (a in front, b behind). */
@@ -277,13 +299,20 @@ inline void cvClip(CV &o, const CV &a, const CV &b) {
     o.r = a.r + (((b.r - a.r) * t) >> 12);
     o.g = a.g + (((b.g - a.g) * t) >> 12);
     o.b = a.b + (((b.b - a.b) * t) >> 12);
+    o.sxy = 0;
 }
 
 inline int32_t clamp16(int32_t v) { return v < -32768 ? -32768 : v > 32767 ? 32767 : v; }
-inline uint32_t project(const CV &c) {
-    const int32_t px = clamp16(kScreenW / 2 + (c.x * 256) / c.z);
-    const int32_t py = clamp16(kScreenH / 2 + (c.y * 256) / c.z); /* the y row is already negated */
-    return (uint32_t)(px & 0xffff) | ((uint32_t)py << 16);
+/* The GTE's projection done on the CPU without its 16-bit limits: the reciprocal rounded as RTPS rounds it
+ * (H * 2^16 / SZ, to nearest), the product floored by the arithmetic shift, as SX / SY are. A shared edge of a
+ * fast-path face and a split one then meets on the same pixels (truncating toward zero left one-pixel cracks). */
+inline uint32_t project(CV &c) {
+    if (c.sxy) return c.sxy;
+    const int64_t q = ((((uint32_t)256 << 17) / (uint32_t)c.z) + 1) >> 1;
+    const int32_t px = clamp16((int32_t)(((int64_t)c.x * q + ((int64_t)(kScreenW / 2) << 16)) >> 16));
+    const int32_t py = clamp16((int32_t)(((int64_t)c.y * q + ((int64_t)(kScreenH / 2) << 16)) >> 16)); /* y row negated */
+    c.sxy = (uint32_t)(px & 0xffff) | ((uint32_t)py << 16);
+    return c.sxy;
 }
 inline uint32_t cvColour(const CV &c) { return (c.r >> 4) | ((c.g >> 4) << 8) | ((c.b >> 4) << 16); }
 inline uint32_t cvUv(const CV &c) { return (c.u >> 4) | ((c.v >> 4) << 8); }
@@ -307,7 +336,7 @@ struct Face {
 };
 
 /* Emit a projected polygon of 3 to 5 vertices in cyclic order (quad: GPU order 0, 1, 3, 2; five: quad + tri). */
-void emitPoly(Ctx &x, const Face &f, const CV *const *p, const uint32_t *xy, unsigned n) {
+void emitPoly(Ctx &x, const Face &f, CV *const *p, const uint32_t *xy, unsigned n) {
     if ((f.flags & 2) == 0 && cross(xy[0], xy[1], xy[2]) < 0) {
         if (n < 4 || (f.flags & 1) == 0 || cross(xy[0], xy[2], xy[3]) < 0) return;
     }
@@ -315,7 +344,12 @@ void emitPoly(Ctx &x, const Face &f, const CV *const *p, const uint32_t *xy, uns
         x.clipDrop++;
         return;
     }
+#if SR_TEST
+    /* test build: g_srWorldTint = 1 draws the clip path's primitives flat red (which faces took it) */
+    auto colour = [&](unsigned k) { return g_srWorldTint == 1 ? 0x0000c0u : f.flat ? f.flat : cvColour(*p[k]); };
+#else
     auto colour = [&](unsigned k) { return f.flat ? f.flat : cvColour(*p[k]); };
+#endif
     auto tri = [&](unsigned a, unsigned b, unsigned c) {
         uint32_t *q = x.prims + x.used;
         q[1] = 0x34000000u | colour(a);
@@ -354,10 +388,90 @@ void emitPoly(Ctx &x, const Face &f, const CV *const *p, const uint32_t *xy, uns
     if (n == 5) tri(0, 3, 4);
 }
 
-void slowCell(Ctx &x, const Face &f, const CV *const *p, unsigned n, unsigned depth);
+inline int iabs(int v) { return v < 0 ? -v : v; }
 
-void split(Ctx &x, const Face &f, const CV *const *p, unsigned n, unsigned depth) {
+/* The screen half of the edge rule; the fast path asks it too, with the GTE's own SXY and SZ. */
+inline bool screenSplit(uint32_t a, int32_t za, uint32_t b, int32_t zb) {
+    const int dx = iabs(sx(a) - sx(b)), dy = iabs(sy(a) - sy(b));
+    if (dx > kEdgeMaxW || dy > kEdgeMaxH) return true;
+    const int32_t zmin = za < zb ? za : zb, zd = za < zb ? zb - za : za - zb;
+    return zmin < kAffineZ && dx + dy > kEdgeSpan && 2 * zd > zmin;
+}
+
+inline bool edgeSplit(CV &a, CV &b) {
+    const bool na = a.z < kClipZ, nb = b.z < kClipZ;
+    if (na || nb) {
+        if (na && nb) return false; /* wholly behind the near plane: clipped away with its piece */
+        return iabs(a.x - b.x) + iabs(a.y - b.y) + iabs(a.z - b.z) > kNearSplit;
+    }
+    return screenSplit(project(a), a.z, project(b), b.z);
+}
+
+void cell(Ctx &x, const Face &f, CV *const *p, unsigned n, unsigned depth);
+
+/* A leaf: clip against the near plane if it crosses it (Sutherland-Hodgman, one plane), project, emit. */
+void leaf(Ctx &x, const Face &f, CV *const *p, unsigned n, bool nearAny) {
+    uint32_t xy[5];
+    if (!nearAny) {
+        for (unsigned k = 0; k < n; k++) xy[k] = project(*p[k]);
+        const Bbox b = bbox(xy, n);
+        if (offScreen(b)) return;
+        if (tooBig(b)) {
+            x.clipDrop++;
+            return;
+        }
+        emitPoly(x, f, p, xy, n);
+        return;
+    }
+    CV o[5];
+    CV *op[5];
+    unsigned m = 0;
+    for (unsigned k = 0; k < n; k++) {
+        CV &a = *p[k], &b = *p[k + 1 == n ? 0 : k + 1];
+        const bool ina = a.z >= kClipZ, inb = b.z >= kClipZ;
+        if (ina) op[m++] = &a;
+        if (ina != inb) {
+            cvClip(o[m], ina ? a : b, ina ? b : a);
+            op[m] = &o[m];
+            m++;
+        }
+    }
+    if (m < 3) return;
+    for (unsigned k = 0; k < m; k++) xy[k] = project(*op[k]);
+    const Bbox b = bbox(xy, m);
+    if (offScreen(b)) return;
+    if (tooBig(b)) {
+        x.clipDrop++;
+        return;
+    }
+    emitPoly(x, f, op, xy, m);
+}
+
+void cell(Ctx &x, const Face &f, CV *const *p, unsigned n, unsigned depth) {
+    x.cells++;
+    uint32_t all = ~0u, any = 0;
+    for (unsigned k = 0; k < n; k++) {
+        const uint32_t o = frustum(*p[k]);
+        all &= o;
+        any |= o;
+    }
+    if (all) return;
+    bool e[4] = {};
+    unsigned ns = 0;
+    if (depth < kMaxDepth)
+        for (unsigned k = 0; k < n; k++) ns += e[k] = edgeSplit(*p[k], *p[k + 1 == n ? 0 : k + 1]);
+    if (ns == 0) {
+        leaf(x, f, p, n, any & kNear);
+        return;
+    }
     if (n == 4) {
+        if (ns < 4) {
+            /* some edges split: two triangles over the diagonal 0-2 (decided by its own ends like any edge) */
+            CV *t0[3] = {p[0], p[1], p[2]}, *t1[3] = {p[0], p[2], p[3]};
+            cell(x, f, t0, 3, depth);
+            cell(x, f, t1, 3, depth);
+            return;
+        }
         /* cyclic p0 p1 p2 p3: edge midpoints m01 m12 m23 m30 and the centre */
         CV m[5];
         cvMid(m[0], *p[0], *p[1]);
@@ -365,87 +479,48 @@ void split(Ctx &x, const Face &f, const CV *const *p, unsigned n, unsigned depth
         cvMid(m[2], *p[2], *p[3]);
         cvMid(m[3], *p[3], *p[0]);
         cvMid(m[4], m[0], m[2]);
-        const CV *c0[4] = {p[0], &m[0], &m[4], &m[3]}, *c1[4] = {&m[0], p[1], &m[1], &m[4]},
-                 *c2[4] = {&m[4], &m[1], p[2], &m[2]}, *c3[4] = {&m[3], &m[4], &m[2], p[3]};
-        slowCell(x, f, c0, 4, depth + 1);
-        slowCell(x, f, c1, 4, depth + 1);
-        slowCell(x, f, c2, 4, depth + 1);
-        slowCell(x, f, c3, 4, depth + 1);
-    } else {
+        CV *c0[4] = {p[0], &m[0], &m[4], &m[3]}, *c1[4] = {&m[0], p[1], &m[1], &m[4]},
+           *c2[4] = {&m[4], &m[1], p[2], &m[2]}, *c3[4] = {&m[3], &m[4], &m[2], p[3]};
+        cell(x, f, c0, 4, depth + 1);
+        cell(x, f, c1, 4, depth + 1);
+        cell(x, f, c2, 4, depth + 1);
+        cell(x, f, c3, 4, depth + 1);
+        return;
+    }
+    if (ns == 3) {
         CV m[3];
         cvMid(m[0], *p[0], *p[1]);
         cvMid(m[1], *p[1], *p[2]);
         cvMid(m[2], *p[2], *p[0]);
-        const CV *c0[3] = {p[0], &m[0], &m[2]}, *c1[3] = {&m[0], p[1], &m[1]}, *c2[3] = {&m[2], &m[1], p[2]},
-                 *c3[3] = {&m[0], &m[1], &m[2]};
-        slowCell(x, f, c0, 3, depth + 1);
-        slowCell(x, f, c1, 3, depth + 1);
-        slowCell(x, f, c2, 3, depth + 1);
-        slowCell(x, f, c3, 3, depth + 1);
-    }
-}
-
-void slowCell(Ctx &x, const Face &f, const CV *const *p, unsigned n, unsigned depth) {
-    x.cells++;
-    uint32_t all = ~0u, any = 0;
-    int32_t minz = p[0]->z, maxz = minz;
-    for (unsigned k = 0; k < n; k++) {
-        const uint32_t o = frustum(*p[k]);
-        all &= o;
-        any |= o;
-        if (p[k]->z < minz) minz = p[k]->z;
-        if (p[k]->z > maxz) maxz = p[k]->z;
-    }
-    if (all) return;
-    uint32_t xy[5];
-    if ((any & kNear) == 0) {
-        for (unsigned k = 0; k < n; k++) xy[k] = project(*p[k]);
-        const Bbox b = bbox(xy, n);
-        if (offScreen(b)) return;
-        const bool big = tooBig(b);
-        const bool persp = depth < kAffineDepth && minz < kAffineZ &&
-                           (b.maxx - b.minx) + (b.maxy - b.miny) > kAffineSpan && 2 * (maxz - minz) > minz;
-        if ((big || persp) && depth < kMaxDepth) {
-            split(x, f, p, n, depth);
-            return;
-        }
-        if (big) {
-            x.clipDrop++;
-            return;
-        }
-        emitPoly(x, f, p, xy, n);
+        CV *c0[3] = {p[0], &m[0], &m[2]}, *c1[3] = {&m[0], p[1], &m[1]}, *c2[3] = {&m[2], &m[1], p[2]},
+           *c3[3] = {&m[0], &m[1], &m[2]};
+        cell(x, f, c0, 3, depth + 1);
+        cell(x, f, c1, 3, depth + 1);
+        cell(x, f, c2, 3, depth + 1);
+        cell(x, f, c3, 3, depth + 1);
         return;
     }
-    /* crosses the near plane: split while the piece is still coarse, then clip (Sutherland-Hodgman, one plane) */
-    if (depth < kAffineDepth) {
-        split(x, f, p, n, depth);
+    if (ns == 1) {
+        /* edge k split at m: (pk, m, pk+2) and (m, pk+1, pk+2) */
+        const unsigned k = e[0] ? 0 : e[1] ? 1 : 2;
+        CV *a = p[k], *b = p[(k + 1) % 3], *c = p[(k + 2) % 3];
+        CV m;
+        cvMid(m, *a, *b);
+        CV *c0[3] = {a, &m, c}, *c1[3] = {&m, b, c};
+        cell(x, f, c0, 3, depth + 1);
+        cell(x, f, c1, 3, depth + 1);
         return;
     }
-    CV o[5];
-    const CV *op[5];
-    unsigned m = 0;
-    for (unsigned k = 0; k < n; k++) {
-        const CV &a = *p[k], &b = *p[k + 1 == n ? 0 : k + 1];
-        const bool ina = a.z >= kClipZ, inb = b.z >= kClipZ;
-        if (ina) {
-            op[m] = &a;
-            m++;
-        }
-        if (ina != inb) {
-            cvClip(o[m], ina ? a : b, ina ? b : a);
-            op[m] = &o[m];
-            m++;
-        }
-    }
-    for (unsigned k = 0; k < m; k++) xy[k] = project(*op[k]);
-    const Bbox b = bbox(xy, m);
-    if (offScreen(b)) return;
-    if (tooBig(b)) {
-        if (depth < kMaxDepth) split(x, f, p, n, depth);
-        else x.clipDrop++;
-        return;
-    }
-    emitPoly(x, f, op, xy, m);
+    /* two edges split; a-b is the whole one, m1 on b-c, m2 on c-a: (a, b, m1), (a, m1, m2), (m2, m1, c) */
+    const unsigned k = !e[0] ? 0 : !e[1] ? 1 : 2;
+    CV *a = p[k], *b = p[(k + 1) % 3], *c = p[(k + 2) % 3];
+    CV m1, m2;
+    cvMid(m1, *b, *c);
+    cvMid(m2, *c, *a);
+    CV *c0[3] = {a, b, &m1}, *c1[3] = {a, &m1, &m2}, *c2[3] = {&m2, &m1, c};
+    cell(x, f, c0, 3, depth + 1);
+    cell(x, f, c1, 3, depth + 1);
+    cell(x, f, c2, 3, depth + 1);
 }
 
 /* Entry from face(): corners from the object's local vertices (the GTE still holds its matrix). */
@@ -457,9 +532,15 @@ __attribute__((noinline)) void slowFace(Ctx &x, bool quad, const unsigned *s, ui
     const Face f = {flags, flat, (uint32_t)t.clut << 16, (uint32_t)t.tpage << 16};
     const unsigned n = quad ? 4 : 3;
     CV c[4];
-    const CV *p[4] = {&c[0], &c[1], &c[2], &c[3]};
-    for (unsigned k = 0; k < n; k++) cvLoad(c[k], x.verts[s[k]], gpuColour(x.verts[s[k]].rgb), uv(t, k));
-    slowCell(x, f, p, n, 0);
+    CV *p[4] = {&c[0], &c[1], &c[2], &c[3]};
+    for (unsigned k = 0; k < n; k++) {
+        cvLoad(x, c[k], x.verts[s[k]], gpuColour(x.verts[s[k]].rgb), uv(t, k));
+        /* and its screen position: the GTE's own SXY when exact (in front of the divide limit, not saturated) */
+        const uint32_t g = s_xy[s[k]];
+        const int32_t gx = (int16_t)(g & 0xffff), gy = (int16_t)(g >> 16);
+        if (c[k].z > kClipZ && gx > -1024 && gx < 1023 && gy > -1024 && gy < 1023) c[k].sxy = g;
+    }
+    cell(x, f, p, n, 0);
 #if SR_PERF
     x.slowLines += (uint16_t)(sr::lines() - t0);
 #endif
@@ -487,6 +568,13 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
         slowFace(x, quad, s, flat, flags, t);
         return;
     }
+#if SR_TEST
+    if (g_srWorldTint == 2) { /* test: every face through the clip path */
+        const unsigned s[4] = {s0, s1, s2, s3};
+        slowFace(x, quad, s, flat, flags, t);
+        return;
+    }
+#endif
     const uint32_t a = s_xy[s0], b = s_xy[s1], c = s_xy[s2], d = s_xy[s3];
     /* runtime flags = pack flags * 2 | quad: bit 1 (pack bit 0) retry, bit 2 (pack bit 1) no cull */
     if ((flags & 2) == 0 && cross(a, b, c) < 0) {
@@ -498,10 +586,12 @@ __attribute__((always_inline)) inline void face(Ctx &x, bool quad, unsigned s0, 
     const uint32_t v[4] = {a, b, c, d};
     const Bbox bb = bbox(v, 4);
     if (offScreen(bb)) return;
-    const bool big = tooBig(bb);
-    if (big ||
-        (zmin < kAffineZ && (bb.maxx - bb.minx) + (bb.maxy - bb.miny) > kAffineSpan && 2 * (zmax - zmin) > zmin)) {
-        if (big) x.big++;
+    /* the clip path's edge rule, asked only when it can answer yes (near, or wider than an edge may be) */
+    const bool wide = bb.maxx - bb.minx > kEdgeMaxW || bb.maxy - bb.miny > kEdgeMaxH;
+    if ((wide || zmin < kAffineZ) &&
+        (screenSplit(a, z0, b, z1) || screenSplit(b, z1, c, z2) || screenSplit(c, z2, d, z3) ||
+         screenSplit(d, z3, a, z0))) {
+        if (wide) x.big++;
         else x.split++;
         const unsigned s[4] = {s0, s1, s2, s3};
         slowFace(x, quad, s, flat, flags, t);
@@ -610,6 +700,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.otLast = buckets - 1;
     x.prims = prims;
     x.words = words;
+    x.rot = view;
     unsigned objects = 0, drawn = 0, dropped = 0, rotated = 0;
 #if SR_PERF
     uint32_t lap[4] = {};
@@ -617,6 +708,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     uint16_t mark = start;
 #endif
 
+    /* track parts: world-position vertices under one translation (the part origin is the cull centre) */
+    translate(cam, 0, 0, 0, x.tr);
+    x.bias = kRoadBias;
     const unsigned nparts = m_info->nparts;
     for (unsigned i = 0; i < nparts; i++) {
         const SrPart &p = m_parts[i];
@@ -628,7 +722,6 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
             continue;
         }
         drawn++;
-        translate(cam, p.ox, p.oy, p.oz);
         x.verts = m_pv + p.vfirst;
         SR_LAP(0);
         transform(x.verts, p.vcount);
@@ -640,6 +733,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         SR_LAP(2);
     }
 
+    x.bias = 0;
     const unsigned ndecs = m_info->ndecs;
     for (unsigned i = 0; i < ndecs && m_decos; i++) {
         const SrDeco &d = m_decos[i];
@@ -656,11 +750,12 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
             continue;
         }
         drawn++;
-        translate(cam, d.kx, d.ky, d.kz); /* vertices are relative to the pivot */
+        translate(cam, d.kx, d.ky, d.kz, x.tr); /* vertices are relative to the pivot */
+        int32_t r[9];
         if (rotating) {
-            int32_t r[9];
             composeEuler(r, view, d.rx, d.ry, d.rz);
             setRotation(r);
+            x.rot = r;
             rotated++;
         }
         x.verts = m_dv + d.vfirst;
@@ -673,7 +768,10 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
             face(x, df->flags & 0x80, df->i0 | ((h & 1u) << 8), df->i1 | ((h & 2u) << 7), df->i2 | ((h & 4u) << 6),
                  df->i3 | ((h & 8u) << 5), 0, df->flags & 0x7f, m_tref[df->tref]);
         }
-        if (rotating) setRotation(view);
+        if (rotating) {
+            setRotation(view);
+            x.rot = view;
+        }
         SR_LAP(2);
     }
 

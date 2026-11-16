@@ -103,7 +103,7 @@ def run(data, out):
                 break
             for k, vx in enumerate(p["verts"]):
                 w = pv[q["vfirst"] + k]
-                if (w["x"], w["y"], -w["z"]) != vx[:3] or to15(w["rgb"]) != tuple(min(255, x) >> 3 for x in vx[3:]):
+                if (w["x"] - q["ox"], w["y"] - q["oy"], -(w["z"] - q["oz"])) != vx[:3] or to15(w["rgb"]) != tuple(min(255, x) >> 3 for x in vx[3:]):
                     bad.append(f"part vertex {k}")
                     break
         mode2 = set(C.MODE2.get(cid, ()))

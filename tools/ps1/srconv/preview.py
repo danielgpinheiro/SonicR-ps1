@@ -65,7 +65,7 @@ def faces_world(c):
     for p in c["PART"]:
         if p["radius"] == 0xFFFF:
             continue
-        verts = [(p["ox"] + v["x"], p["oy"] + v["y"], p["oz"] + v["z"]) for v in pv[p["vfirst"]:p["vfirst"] + p["vcount"]]]
+        verts = [(v["x"], v["y"], v["z"]) for v in pv[p["vfirst"]:p["vfirst"] + p["vcount"]]]  # world positions
         cols = [rgb(v["rgb"]) for v in pv[p["vfirst"]:p["vfirst"] + p["vcount"]]]
         for f in range(p["fcount"]):
             sf = c["PFAC"][p["ffirst"] + f]

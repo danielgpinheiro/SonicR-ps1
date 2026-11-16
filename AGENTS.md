@@ -126,5 +126,6 @@ make -C source/ps1 test                    # headless: boot tests, pad, stop pat
 tools/ps1/run.sh --kind release            # boot check with a verdict (add --bios ../../data/bios/SCPH101.BIN)
 tools/ps1/perf.sh                          # measurement build: counters per frame -> build/ps1/perf/perf.csv
 tools/ps1/ds_boot.sh                       # retail BIOS in the windowless DuckStation host
+tools/ps1/world_poses.sh [--shots]         # P05 world bench: the 20 poses of course 1, counters per pose (pictures: scratch only)
 tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb   # a GDB batch script, no window
 ```

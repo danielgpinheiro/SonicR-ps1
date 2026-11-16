@@ -64,8 +64,11 @@ def course_pack(c, lay):
         parts.append({"ox": ox, "oy": oy, "oz": -oz, "radius": p["flags"] & 0xFFFF, "vfirst": len(pv),
                       "vcount": len(p["verts"]), "ffirst": len(pf), "fcount": len(p["faces"]),
                       "sfirst": p["sfirst"], "scount": p["scount"]})
+        # world positions: every part then shares one GTE translation, so a vertex two parts share is computed
+        # identically in both (per-part translations round on their own: cracks along the seams, P05)
         for x, y, z, r, g, b in p["verts"]:
-            pv.append({"x": x, "y": y, "z": s16(-z, "part z"), "rgb": rgb15(r, g, b)})
+            pv.append({"x": s16(ox + x, "part x"), "y": s16(oy + y, "part y"), "z": s16(-(oz + z), "part z"),
+                       "rgb": rgb15(r, g, b)})
         for f in p["faces"]:
             cols = [[clamp8(ch) for ch in p["verts"][i][3:6]] for i in f["vi"]]
             isflat = c["id"] != 5 and all(max(col[k] for col in cols) - min(col[k] for col in cols) <= FLAT_SPREAD
