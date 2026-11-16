@@ -13,8 +13,10 @@
 
 /* Animation */
 int g_animFrameCounter;
+#ifndef SONICR_PS1 /* no reader (P06 WP3) */
 int g_animOffsetTableX[256];
 int g_animOffsetTableY[256];
+#endif
 int g_collectAnimTimer;
 
 /* Physics / race */
@@ -134,7 +136,7 @@ int __attribute__((aligned(32))) g_limbMetaTable[768];       /* 0x007133A0 — 1
 uint32_t __attribute__((aligned(32))) g_objectStructStorage[4096 * 17];    /* 0x00712D44 — 4K objects × 68 bytes (17 ints) = 272 KB */
 SrcVertex __attribute__((aligned(32))) g_vertexArrayStorage[32768];        /* 0x0072A5D8 — 32K vertices × 64 bytes = 2 MB */
 uint32_t __attribute__((aligned(32))) g_ringSpawnStorage[4096 * 4];        /* heap in binary — 4K rings × 16 bytes (4 ints) = 64 KB */
-uint32_t __attribute__((aligned(32))) g_splineWaypointStorage[4096 * 3];   /* heap in binary — 4K waypoints × 12 bytes (3 ints) = 48 KB */
+uint32_t __attribute__((aligned(32))) g_splineWaypointStorage[SR_SPLINE_STORAGE_WORDS];   /* heap in binary — 4K waypoints × 12 bytes (3 ints) = 48 KB */
 
 /* Static storage for polygon/face data — max ~16K polys (1917 model + ~14K track).
  * Original BSS address 0x00712D4C. g_polygonArrayBase points here. */
@@ -207,7 +209,9 @@ int g_emeraldSineOffZ;          /* 0x00712D70 — emerald track sine phase Z */
 /* Collectibles / items */
 void *g_triggeredObjectPtr;
 char g_balloonArray[0x2C * 0x11];  /* stride 0x2C, 17 entries — see WARNING in track_anim_init.c re: 64-bit pointers */
+#ifndef SONICR_PS1 /* no reader (P06 WP3) */
 int g_itemBoxArray[0x20 * 8];
+#endif
 unsigned char g_itemAnimTable[100] = { /* 0x00501590 — ROM animation response table (byte array)
     * 5 race positions × 20 random slots. Index = (racePos-1)*20 + randByte/13.
     * 1st place biased toward anim 2-3 (happy), 5th toward 1/4/6 (disappointed). */
@@ -219,7 +223,7 @@ unsigned char g_itemAnimTable[100] = { /* 0x00501590 — ROM animation response 
 };
 int g_p1CollectionCount;
 int g_p2CollectionCount;
-unsigned short g_randomRingBuffer[16384]; /* 0x0092498C — full 16K random table (32768 bytes);
+unsigned short g_randomRingBuffer[SR_RANDOM_TABLE_SHORTS]; /* 0x0092498C — full 16K random table (32768 bytes);
                                           * ring spawn logic uses first 513 shorts. */
 unsigned short *g_ringSpawnReadPtr;     /* 0x00901CD0 — circular read pointer into g_randomRingBuffer */
 int g_randomRingIdx;
@@ -619,6 +623,7 @@ unsigned char g_sceneryTpageA[34 * 0x30];  /* 0x00509668 — 34 entries, stride 
 unsigned char g_sceneryTpageB[14 * 0x30];  /* 0x00509CC8 — 14 entries, stride 0x30 */
 
 /* Vertex lighting tables */
+#ifndef SONICR_PS1 /* read only by the desktop renderer (render_helpers.c; P06 WP3) */
 int g_lightingDepthTable[188 * 16] = {   /* 0x0050A294 — per-vertex depth values, stride 0x40 = 16 ints */
     4094, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -179, 820, 299, 0, 157,
     4092, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, -479, 820, 299, 3, 161,
@@ -810,10 +815,13 @@ int g_lightingDepthTable[188 * 16] = {   /* 0x0050A294 — per-vertex depth valu
     0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 2, 1, 0, 0, 0
 
 };
+#endif
 /* 0x006725CC — per-vertex RGB for env-mapped model 0 (title "R", 188 verts).
   * Sized to match the binary. Trophy models 1..6 don't read this table —
   * SubmitEnvMapVertex uses a constant gray (0xffe0e0e0) for modelIdx != 0. */
+#ifndef SONICR_PS1 /* read only by the desktop renderer (P06 WP3) */
 int g_lightingRamp8bit[188 * 3];      /* 0x006725CC — 0-255 RGB, 188 entries */
+#endif
 /* Depth vertex color ramps */
 int g_lightingRamp13bit[188*3];           /* 0x00671CFC — 13-bit fixed-point RGB, 188 entries */
 
@@ -891,7 +899,9 @@ int g_terCollectibleCount;      /* 0x006DA5DC — number of collectible entries 
 short *g_terrainShadeBuf;           /* 0x008FB618 — fog-shaded parallax pixel buffer */
 int g_terrainShadeValid;            /* 0x008FB61C — 1 if shade buffer allocated OK */
 int g_parallaxWidthDouble;          /* 0x008FB624 — g_parallaxWidth * 2 */
+#ifndef SONICR_PS1 /* no reader (P06 WP3) */
 float g_fogPerspTable[256];         /* 0x00674EEC — fog perspective table (1 per row) */
+#endif
 
 /* Display configuration */
 int g_dispClipLeft;                 /* 0x006E9870 */
@@ -993,8 +1003,10 @@ unsigned short g_introInputMasked;  /* 0x00902210 — masked intro input (curren
 unsigned short g_introInputPrev;    /* 0x00902212 — masked intro input (previous frame) */
 
 /* Software renderer palette / blend tables */
+#ifndef SONICR_PS1 /* the desktop 8-bit palette path (P06 WP3) */
 unsigned char g_paletteRGB[1024];       /* 0x006D8FB8 — 256 entries × 4 bytes (R,G,B,pad) */
 unsigned char g_rgb555Remap[32768];     /* 0x006D97B8 — RGB555→palette remap */
+#endif
 unsigned char *g_blendTablePtr;         /* 0x006D97CC — 65536-byte additive blend output */
 unsigned char *g_fogBlendTablePtr;      /* 0x006D97BC — 131072-byte fog/lighting ramp */
 
@@ -1158,7 +1170,9 @@ int g_trailBufA[20];                    /* 0x0090E320 — 5 entries × 4 ints (e
 int g_trailBufB[20];                    /* 0x0090E370 — 5 entries × 4 ints (ends at 0x90E3C0) */
 
 /* Engine sound / ghost sprite */
+#ifndef SONICR_PS1 /* read only by the desktop renderer (P06 WP3) */
 short g_ghostSpriteData[32768];         /* 0x00910BC4 */
+#endif
 
 /* Joystick/gamepad config structure at 0x675300 */
 char g_joystickNameBuf[282];            /* 0x00675300 — template: name + config */

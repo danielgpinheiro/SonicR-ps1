@@ -12,7 +12,9 @@
 #include <math.h>
 
 /* Static buffer for GRD file loading — largest is MROBOT.GRD at 44832 bytes */
+#ifndef SONICR_PS1
 static uint32_t __attribute__((aligned(32))) s_grdStorage[11208];
+#endif
 #include "sonicr_paths.h"
 
 /* Forward declarations */
@@ -131,7 +133,15 @@ static void LoadCharacterGouraud(int charIdx)
     int vertexCount = g_modelMeta[charIdx].vertexCount;
 
     /* Read entire GRD file */
+#ifdef SONICR_PS1
+    /* P06 WP3: staged in the last quarter of the model's own slice of g_charLightingTable (vertexCount * 96 ints)
+     * instead of a 44 KiB buffer; the forward widening below writes int i over bytes 4i..4i+3, always before the
+     * byte 3 * byteCount + i' (i' > i) it still has to read, so the result is the same. */
+    unsigned char *grd = (unsigned char *)(g_charLightingTable + g_modelMeta[charIdx].vertexStart * 0x60) +
+                         3 * (g_modelMeta[charIdx].vertexCount * 96);
+#else
     unsigned char *grd = (unsigned char *)s_grdStorage;
+#endif
     fRead(grd, 1, vertexCount * 24/* 96 */, fp);
     fRead(grd + (vertexCount * 24), 1, vertexCount * 24/* 96 */, fp);
     fRead(grd + (vertexCount * 48), 1, vertexCount * 24/* 96 */, fp);

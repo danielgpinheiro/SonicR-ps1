@@ -14,6 +14,22 @@
 #define SR_TRACK_FACES 1
 #endif
 
+/* Pool sizes (P06 WP3, docs/ps1/memory-model.md; peaks from tools/ps1/twin/peaks.sh over every input log).
+ * - SR_ANIM_REG_ENTRIES: g_animRegTable, the track faces' texture-animation records; none without SR_TRACK_FACES.
+ * - SR_SPLINE_STORAGE_WORDS: g_splineWaypointStorage, where g_splineWaypoints points until a course is loaded; the
+ *   course's waypoints live in its pack (LoadTrack3Pack), and nothing reads the placeholder (peak 0).
+ * - SR_RANDOM_TABLE_SHORTS: g_randomRingBuffer = InitRandomTables' two byte tables (0x800 + 0x100 bytes, the ring
+ *   of 513 shorts reads the first 1,026 of them); the PC's 32 KiB is unused past 0x900 bytes (peak 2,304). */
+#ifdef SONICR_PS1
+#define SR_ANIM_REG_ENTRIES 1
+#define SR_SPLINE_STORAGE_WORDS 3
+#define SR_RANDOM_TABLE_SHORTS 0x480
+#else
+#define SR_ANIM_REG_ENTRIES 1024
+#define SR_SPLINE_STORAGE_WORDS (4096 * 3)
+#define SR_RANDOM_TABLE_SHORTS 16384
+#endif
+
 #ifdef _WIN32
 /* On Windows we only need the core Win32 + multimedia headers — windows.h
  * gives us BOOL/HWND/DWORD/LPRECT/etc., mmsystem.h provides timeGetTime.

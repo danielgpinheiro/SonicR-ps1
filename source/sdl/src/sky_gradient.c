@@ -79,6 +79,9 @@ void GenerateSkyGradientTpage(void)
      * Binary writes to two regions: surface+0xF000 (8bpp dest) and
      * surface+0x1E000 (16bpp dest). Row stride: 0x100 (8bpp) or 0x200 (16bpp). */
     unsigned char *dst8 = surface + 0xF000;
+#ifdef SONICR_PS1
+    (void)dst8; /* only the 8-bit branch reads it */
+#endif
     unsigned short *dst16 = (unsigned short *)(surface + 0x1E000);
 
     int bpp = g_bitsPerPixel;
@@ -125,12 +128,14 @@ void GenerateSkyGradientTpage(void)
                     *dst16 = pixel;
                     dst16 += 256;
                 }
+#ifndef SONICR_PS1 /* no 8-bit display mode on the console (P06 WP3: g_rgb555Remap is a desktop table) */
                 else {
                     /* 8bpp: remap through RGB555 palette table */
                     int rgb555 = (r5 << 10) | (g5 << 5) | b5;
                     *dst8 = g_rgb555Remap[rgb555];
                     dst8 += 256;  /* binary: stride 0x100 */
                 }
+#endif
 
                 pixR += colStepR;
                 pixG += colStepG;

@@ -23,6 +23,7 @@ const int s_balloonModelNormal[52] = {
 };
 
 /* s_balloonModelVtx — 0x508940 — 52 vertices × 16 ints (read-write) */
+#ifndef SONICR_PS1 /* read only by the desktop renderer; the console draws the balloon from its pack (P09) */
 int s_balloonModelVtx[52 * 16] = {
     0, 0, 106496, 106496, 79872, -1, -36, -1, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 139264, 139264, 104448, -9, -24, -15, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -77,6 +78,7 @@ int s_balloonModelVtx[52 * 16] = {
     0, 0, 693589, 696320, 534528, 1, -36, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 693589, 696320, 534528, -1, -36, 0, 0, 0, 0, 0, 0, 0, 0, 0,
 };
+#endif
 
 /* s_balloonModelPoly — 0x509640 — 34 quads × 12 ints (read-write) */
 int s_balloonModelPoly[34 * 12] = {

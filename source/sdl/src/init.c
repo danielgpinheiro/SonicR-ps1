@@ -327,7 +327,7 @@ void LoadGameState(void)
     memset(g_objectStructStorage, 0, sizeof(uint32_t) * 4096 * 17);
     memset(g_vertexArrayStorage, 0, sizeof(SrcVertex) * 32768);
     memset(g_ringSpawnStorage, 0, sizeof(uint32_t) * 4096 * 4);
-    memset(g_splineWaypointStorage, 0, sizeof(uint32_t) * 4096 * 3);
+    memset(g_splineWaypointStorage, 0, sizeof(uint32_t) * SR_SPLINE_STORAGE_WORDS);
     g_objectStructArray = g_objectStructStorage;
     g_vertexArrayBase   = g_vertexArrayStorage;
     g_polygonArrayBase  = g_polygonStorage;

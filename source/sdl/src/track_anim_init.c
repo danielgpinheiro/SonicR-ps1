@@ -102,7 +102,7 @@ extern unsigned short g_randomRingBuffer[];  /* canonical: globals_extra.c */
 
 int g_animRegCount;             /* 0x00676FE8 */
 int g_animRegGeomCount;        /* 0x00676FEC */
-intptr_t g_animRegTable[1024 * 10]; /* 0x00676FF0 — 40 bytes per entry (10 ints on 32-bit) */
+intptr_t g_animRegTable[SR_ANIM_REG_ENTRIES * 10]; /* 0x00676FF0 — 40 bytes per entry (10 ints on 32-bit) */
 
 /* Water animation control structs — 3 structs, each 5 ints (20 bytes).
  * Field layout per struct:
