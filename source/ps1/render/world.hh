@@ -42,6 +42,7 @@ enum WorldWord : unsigned {
     kWdBandRows,   /* ... screen rows under the semi-transparent band */
     kWdFade,       /* ... the variant drawn (1 cull at the fog end, 2 + colours, 3 + band) */
     kWdEasy,       /* faces drawn by the lean loops (objects wholly inside every limit, WP9) */
+    kWdImpostors,  /* whole decorations drawn as their impostor (P05d) */
     kWdCount
 };
 
@@ -72,6 +73,7 @@ class World {
     unsigned drawGrid(const Camera &cam, WorldCtx &w);
     unsigned drawBackdrop(const Camera &cam, WorldCtx &w);
     void drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const SrDeco &d);
+    bool drawImpostor(const Camera &cam, WorldCtx &w, const SrDeco &d, unsigned i, int32_t impZ, int32_t hyst);
     void buildCells();
     /* object k's cull sphere (centre, radius; radius 0xFFFF = hidden): the part's origin, a static decoration's
      * position, a rotating one's pivot (as draw() tests them) */
@@ -91,6 +93,11 @@ class World {
     const SrTexRef *m_gtrf = nullptr;
     const uint8_t *m_tmap = nullptr;
     const SrGridLod *m_glod = nullptr; /* the ground LOD page (pack 6): far blocks as one quad; null = every tile */
+    /* impostors (P05d): the page, the records, the views, one byte per decoration (0xFF none); null = none */
+    const SrImpInfo *m_impi = nullptr;
+    const SrImpostor *m_impo = nullptr;
+    const SrImpView *m_impv = nullptr;
+    const uint8_t *m_impx = nullptr;
     uint32_t m_gridBlocks[32] = {};     /* bit b of word r: 4 x 4-tile block (r, b) holds a tile that is drawn */
     /* Coarse object cells (P05b): the parts and decorations by the cell of their cull centre on an 8 x 8 grid over
      * the course, each cell bounded by a sphere that holds its objects' spheres for objectVisible's tests. A cell
@@ -98,6 +105,7 @@ class World {
      * course has no object; a course pack holds at most kMaxCellObjects). Index k < nparts is part k, else decoration k - nparts. */
     static constexpr unsigned kCells = 8, kMaxCellObjects = 1024;
     bool m_cellsOn = false;
+    uint32_t m_impOn[kMaxCellObjects / 32] = {}; /* decoration k drawn as its impostor last time (hysteresis) */
     unsigned m_objects = 0;             /* parts and decorations not hidden (the `objects` counter) */
     uint16_t m_cellStart[kCells * kCells + 1] = {};
     uint16_t m_cellIdx[kMaxCellObjects] = {};

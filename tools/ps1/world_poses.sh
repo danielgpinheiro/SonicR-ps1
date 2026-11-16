@@ -46,7 +46,7 @@ python3 - "$OUT.txt" "$OUT/poses.csv" "$T0" "$N" <<'PY'
 import re, sys
 names = ["objects", "drawn", "faces", "flat", "back", "far", "near", "big", "dropped", "words", "words_most", "pose",
          "split", "slow_prims", "clip_drop", "cells", "rotated", "grid_blocks", "grid_tiles",
-         "grid_slow", "grid_cells", "horizon", "scroll", "back_prims", "fogged", "band_rows", "fade", "easy"]
+         "grid_slow", "grid_cells", "horizon", "scroll", "back_prims", "fogged", "band_rows", "fade", "easy", "impostors"]
 t0, n = int(sys.argv[3]), int(sys.argv[4])
 rows = {}
 for l in open(sys.argv[1], errors="replace"):

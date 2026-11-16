@@ -127,6 +127,8 @@ volatile uint32_t g_srWorldFade;
 volatile uint32_t g_srFlatPct; /* reserve step 1 (G1 ladder): faces past this share of the far distance drawn flat; 0 = off */
 volatile uint32_t g_srLodPct;  /* P05b: ground blocks wholly past this share of the far distance drawn from the LOD page;
                                   0 = the default (kLodPct), 100 or more = off */
+volatile uint32_t g_srImpPct;  /* P05d: whole decorations with an impostor past this share of the far distance (and past
+                                  their own size limit) drawn as one quad; 0 = the default (kImpPct), 100 or more = off */
 #endif
 #endif
 
@@ -167,6 +169,9 @@ constexpr unsigned kMaxDepth = 7;
  * band (3) costs 2 % more and draws a rectangle edge across the sky; 1 (cull only) shows the pop. P09 tunes the tone. */
 constexpr unsigned kFadeDefault = 2;
 constexpr unsigned kLodPct = 40; /* P05b: ground blocks wholly past 40 % of the far distance come from the LOD page */
+/* P05d: impostors off by default until the look is approved (gate G2); the pictures are drawn for 40 % */
+constexpr unsigned kImpPct = 100;
+constexpr unsigned kImpHystPct = 5; /* back to the mesh this much nearer than the switch (no flicker at the switch) */
 
 enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
 
@@ -270,6 +275,7 @@ struct Ctx {
     const uint32_t *xy;      /* s_xy and s_z for the assembly loops */
     const int32_t *z;
     uint32_t tmp[4];         /* hot.S: a face's vertex offsets while its corners are in registers */
+    unsigned impostors;      /* whole decorations drawn as their impostor (P05d); last: hot.S never reads it */
 #if SR_PERF
     uint32_t slowLines;
 #endif
@@ -1531,6 +1537,20 @@ bool World::bind(const uint8_t *pack) {
     m_gtrf = reinterpret_cast<const SrTexRef *>(sec(SRPK_ID('G', 'T', 'R', 'F')));
     m_tmap = sec(SRPK_ID('T', 'M', 'A', 'P'));
     m_glod = reinterpret_cast<const SrGridLod *>(sec(SRPK_ID('G', 'L', 'O', 'D')));
+    m_impi = reinterpret_cast<const SrImpInfo *>(sec(SRPK_ID('I', 'M', 'P', 'I')));
+    m_impo = reinterpret_cast<const SrImpostor *>(sec(SRPK_ID('I', 'M', 'P', 'O')));
+    m_impv = reinterpret_cast<const SrImpView *>(sec(SRPK_ID('I', 'M', 'P', 'V')));
+    m_impx = sec(SRPK_ID('I', 'M', 'P', 'X'));
+    if (!m_impi || !m_impo || !m_impv || !m_impx || !m_decos || !m_impi->count) m_impx = nullptr;
+#if SR_TEST
+    for (unsigned k = 0; m_impx && k < m_impi->count; k++) { /* drawImpostor indexes views with k & (nviews - 1) */
+        const SrImpostor &im = m_impo[k];
+        const unsigned n = im.nviews;
+        if ((n != 1 && n != 4 && n != 8) || im.deco >= m_info->ndecs || m_impx[im.deco] != k || !im.depth)
+            sr::stop("world: impostor record");
+    }
+#endif
+    for (unsigned k = 0; k < kMaxCellObjects / 32; k++) m_impOn[k] = 0;
     if (!m_gvis || !m_gtrf || !m_tmap) m_grid = nullptr;
     for (unsigned r = 0; r < 32; r++) {
         m_gridBlocks[r] = 0;
@@ -2220,6 +2240,74 @@ void World::drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const
     }
 }
 
+/* A far whole decoration as its impostor (P05d, plan D22): true when the decoration is done (drawn as one quad, or
+ * wholly past the fog end, or off the screen), false when its mesh must be drawn. Past max(its size limit zx, the
+ * frame's switch depth `impZ`) it switches to the picture; once switched it keeps it until `hyst` nearer. The quad:
+ * the cull centre projected as the faces are (x = 160 + 256 cx / cz, y = 120 - 256 cy / cz), the view of the eye's
+ * yaw sector (8 around the decoration, the converter's rule in impostor.py `sector`), a texel D / cz pixels; one
+ * flat 2Ch packet in the neutral colour (the picture holds the vertex colours), faded as the faces are, at the
+ * centre's depth. */
+bool World::drawImpostor(const Camera &cam, WorldCtx &w, const SrDeco &d, unsigned i, int32_t impZ, int32_t hyst) {
+    Ctx &x = w.c;
+    const SrImpostor &im = m_impo[m_impx[i]];
+    const int16_t *m = cam.m;
+    const int32_t dx = d.px - cam.x, dy = d.py - cam.y, dz = d.pz - cam.z;
+    const int32_t cz = (m[6] * dx + m[7] * dy + m[8] * dz) >> 12;
+    const int32_t zs = (int32_t)im.zx > impZ ? (int32_t)im.zx : impZ;
+    const uint32_t bit = 1u << (i & 31);
+    const bool was = m_impOn[i >> 5] & bit;
+    if (cz < (was ? zs - hyst : zs)) {
+        m_impOn[i >> 5] &= ~bit;
+        return false;
+    }
+    m_impOn[i >> 5] |= bit;
+    if (4 * cz > x.fog1) { /* past the fog end: every face of it would be skipped */
+        x.far++;
+        return true;
+    }
+    const int32_t cx = (m[0] * dx + m[2] * dz) >> 12;
+    const int32_t cy = (m[3] * dx + m[4] * dy + m[5] * dz) >> 12;
+    /* the eye's sector: the nearest of 8 directions, boundaries at tan 22.5 degrees (106 / 256) */
+    const int32_t ex = -dx, ez = -dz;
+    const int32_t ax = ex < 0 ? -ex : ex, az = ez < 0 ? -ez : ez;
+    unsigned k;
+    if (256 * ax <= 106 * az) k = ez > 0 ? 0 : 4;
+    else if (256 * az <= 106 * ax) k = ex > 0 ? 2 : 6;
+    else if (ex > 0) k = ez > 0 ? 1 : 3;
+    else k = ez > 0 ? 7 : 5;
+    const SrImpView &v = m_impv[im.vfirst + (k & (im.nviews - 1u))];
+    const int32_t sx = 160 + 256 * cx / cz, sy = 120 - 256 * cy / cz;
+    const int32_t s = ((int32_t)im.depth << 12) / cz; /* pixels a texel, 4.12 */
+    const int32_t x0 = sx + ((v.ox * s) >> 12), y0 = sy + ((v.oy * s) >> 12);
+    int32_t x1 = sx + (((v.ox + v.w) * s) >> 12), y1 = sy + (((v.oy + v.h) * s) >> 12);
+    if (x1 <= x0) x1 = x0 + 1;
+    if (y1 <= y0) y1 = y0 + 1;
+    if (x1 <= 0 || x0 >= kScreenW || y1 <= 0 || y0 >= kScreenH) return true;
+    if (x.used + 10 > x.words) return true;
+    uint32_t c = 0x808080;
+    if (4 * cz > x.fadeZ) {
+        c = fadeGte(c, 4 * cz, x.fog0, x.fogK);
+        x.fogged++;
+    }
+    const uint32_t u0 = v.u, u1 = v.u + v.w - 1, v0 = (uint32_t)v.v << 8, v1 = (uint32_t)(v.v + v.h - 1) << 8;
+    uint32_t *q = x.prims + x.used;
+    q[1] = 0x2c000000u | c;
+    q[2] = xy(x0, y0);
+    q[3] = u0 | v0 | ((uint32_t)im.clut << 16);
+    q[4] = xy(x1, y0);
+    q[5] = u1 | v0 | ((uint32_t)m_impi->tpage << 16);
+    q[6] = xy(x0, y1);
+    q[7] = u0 | v1;
+    q[8] = xy(x1, y1);
+    q[9] = u1 | v1;
+    link(x, q, 9, 16 * cz); /* the sum of four corners' SZ, as the faces' buckets */
+    x.used += 10;
+    x.faces++;
+    x.flat++;
+    x.impostors++;
+    return true;
+}
+
 unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsigned buckets, uint32_t *prims,
                      unsigned words) {
     /* GTE: rotation (rows x, -y, z of the view matrix, times 4), projection */
@@ -2370,6 +2458,14 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
 
     x.bias = 0;
     const unsigned ndecs = m_info->ndecs;
+    /* impostors (P05d): past impPct of the far distance; never with the band variant (its faded faces take the
+     * general path) */
+    unsigned impPct = kImpPct;
+#if SR_TEST || SR_PERF
+    if (g_srImpPct) impPct = g_srImpPct;
+#endif
+    const bool imp = m_impx && impPct < 100 && x.fade < 3;
+    const int32_t impZ = cam.far8 * (int32_t)impPct / 100, impHyst = cam.far8 * (int32_t)kImpHystPct / 100;
     for (unsigned i = m_decos ? next(nparts, nall) - nparts : 0; i < ndecs && m_decos;
          i = next(nparts + i + 1, nall) - nparts) {
         const SrDeco &d = m_decos[i];
@@ -2380,6 +2476,15 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         if (x.used + nf * 13u > words || (d.vcount > kMaxVerts && !d.ccount)) {
             dropped++;
             continue;
+        }
+        if (imp && m_impx[i] != 0xff) {
+            SR_LAP(0);
+            const bool done = drawImpostor(cam, w, d, i, impZ, impHyst);
+            SR_LAP(2);
+            if (done) {
+                drawn++;
+                continue;
+            }
         }
         drawn++;
         translate(cam, d.kx, d.ky, d.kz, x.tr); /* vertices are relative to the pivot */
@@ -2465,6 +2570,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     g_srWorld[kWdBandRows] = bandRows;
     g_srWorld[kWdFade] = x.fade;
     g_srWorld[kWdEasy] = x.easy;
+    g_srWorld[kWdImpostors] = x.impostors;
     g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + dropped;
     g_srWorld[kWdWords] = x.used;
     if (x.used > g_srWorld[kWdWordsMost]) g_srWorld[kWdWordsMost] = x.used;
