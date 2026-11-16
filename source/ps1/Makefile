@@ -5,7 +5,10 @@
 #   make -C source/ps1 PERF=1             measurement build (GPU tail, counters on screen): build/ps1/perf/
 #   make -C source/ps1 disc [TEST=1|PERF=1]   + game.bin / game.cue beside the EXE (tools/ps1/mkdisc.sh)
 #   make -C source/ps1 dist               the release disc, checked, in build/ps1/dist/
-#   make -C source/ps1 test               TEST build, headless: boot words, pad, stop path (tools/ps1/selftest.sh)
+#   make -C source/ps1 test               TEST build, headless: boot words, pad, stop path (tools/ps1/selftest.sh),
+#                                         then the host checks of `twin`
+#   make -C source/ps1 twin               host only (seconds): the twin against the oracle on every input log
+#                                         (tools/ps1/twin_suite.sh --build) and the integer maths (twin/mathcheck.sh)
 #   make -C source/ps1 clean [TEST=1|PERF=1]
 #
 # Every kind builds in its own directory, so a test build can never be mistaken for the release one. psyqo's
@@ -26,7 +29,7 @@ endif
 ROOT := $(abspath $(CURDIR)/../..)
 OUT := $(ROOT)/build/ps1/$(KIND)
 
-.PHONY: all disc dist test clean
+.PHONY: all disc dist test twin clean
 
 all:
 	@mkdir -p $(OUT)/platform $(OUT)/render
@@ -46,6 +49,11 @@ dist:
 
 test:
 	@$(ROOT)/tools/ps1/selftest.sh
+	@$(MAKE) --no-print-directory twin
+
+twin:
+	@$(ROOT)/tools/ps1/twin_suite.sh --build
+	@$(ROOT)/tools/ps1/twin/mathcheck.sh 1
 
 clean:
 	rm -rf $(OUT)/platform $(OUT)/render $(OUT)/*.o $(OUT)/*.dep $(OUT)/sonicr.elf $(OUT)/sonicr.ps-exe $(OUT)/sonicr.map \
