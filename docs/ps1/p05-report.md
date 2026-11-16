@@ -1,7 +1,8 @@
 # P05 report — world renderer bench on Resort Island
 
-Status: WP1–WP10 done; G2 answered 2026-11-16 ("speed work, keep 60 %"); **P05b speed work done (WP1–WP5 of its
-plan), gate G2 presented again with the new numbers, waiting for the user's answer** (section P05b below).
+Status: WP1–WP10 done; G2 answered 2026-11-16 ("speed work, keep 60 %"); P05b speed work done; G2 answered again
+("more speed work, 60 %"); **P05c done (GTA III / Driver 2 / LOD techniques measured, one exact step kept), gate G2
+presented a third time, waiting for the user's answer** (section P05c below).
 Scope: `source/ps1/render/world.*`, `tools/ps1/world_poses.sh`; brief
 `PS1/docs/ports/sonic-r/execution/p05-world-renderer.md`.
 
@@ -19,8 +20,12 @@ PERF build, CPU lines of the frame build (a 30 fps frame is 526 lines) and the G
 | far 50 % + flat past 40 % | 355 / 476 / 508 | 147 / 176 / 187 |
 | **P05b, far 60 % (the user's choice)** | **318 / 426 / 457** | 174 / 213 / 223 |
 | P05b, far 50 % (reference) | 279 / 379 / 404 | 155 / 187 / 200 |
+| **P05c, far 60 %** | **308 / 412 / 558** | 174 / 213 / 223 |
+| P05c, far 50 % | 268 / 366 / 530 | 155 / 187 / 200 |
+| P05c, far 50 % + flat past 50 % | 260 / 353 / 526 | 145 / 173 / 186 |
 
-(P05b worst: the lap's frames 1–982; frame 0 carries the course bind, 571 / 540 lines, a load-time cost.)
+(P05b worst: the lap's frames 1–982; frame 0 carries the course bind, 571 / 540 lines, a load-time cost. P05c worst:
+frame 0 included.)
 
 Budget line (`PS1/docs/3d/00-hardware/budgets.md` §2, P02's estimates; an allocation, not a measurement): the
 game's simulation about 130 lines, fixed costs 9, the five racers 7 lines at the median and about 55 at the 95th
@@ -186,6 +191,62 @@ What further steps would cost (the first two rows are measured; the rest are gue
 | face loops: SXY / SZ kept in registers across a strip (pairs of faces share two corners) | 15–25 | work only; assembly rewrite of the strip loop |
 | decorations: a lower-detail model past a distance (converter-made, like the pieces) | 20–40 | far decorations simplified (D17 allows a simpler look, never removal) |
 | 20 fps when a frame is over budget | – | changes the plan's 30 fps lock: the user's call |
+
+## P05c — GTA III, Driver 2 and LOD techniques at 60 % (second G2 answer, 2026-11-16)
+
+The user asked for more speed work at 60 % and to look at the GTA III port, the Driver 2 decompilation and LOD work.
+Plan: profile and estimate first (WP0), then the steps the estimates support. Each was measured on the DuckStation
+lap; what is kept is identical to the C reference (`world_ab.sh`) and was committed and pushed.
+
+### What the research says, and what the measurements answered
+
+| Technique (source) | Measured on Sonic R's data | Outcome |
+|---|---|---|
+| PVS: a visibility set per world cell (Driver 2's cell walk, GTA III F2.2; `PS1/docs/ports/gta3/38` §2) | Host estimate `tools/ps1/occl` (depth buffer over the lap's camera path): objects wholly hidden behind other geometry hold 13.1 % of the in-view faces on Resort Island, 16.7 % on Radical City, 19.2 % on Regal Ruin (19.8 % in Resort Island's slowest frames). But a per-cell set is the union over the whole cell in every direction: with cells of 256 / 512 / 1,024 units (3 × 3 × 2 samples per cell, 360° each) it removes only **3.2 / 3.0 / 2.7 %** of the in-view faces, for 22 / 11 / 5.6 KB (Resort Island), and those sets are not yet conservative (small objects missed at the sampling resolution) | not adopted |
+| Lower-detail decoration models (Driver 2's LOD models, GTA III's LOD switch; `PS1/docs/3d/20-techniques/06-lod.md`) | 67 % of the in-view decoration faces lie in pieces wholly past 40 % of far, the right target. But the models are already coarse: a decoration face's longest edge is 186 world units at the median (Regal Ruin 121), about 24 pixels at 40 % of far. Vertex clustering (`tools/ps1/srconv/lod.py`) keeps **100 %** of the faces at a 2-pixel error, 97 % at 8 pixels, 80 % at 16 pixels | not adopted: nothing to remove without a visible change |
+| Impostors for far decorations (GTA III F2B: build-time views, one quad) | Whole decorations past 40 % of far: about 126 faces in 8 decorations a frame on Resort Island, 201 in 13 on Regal Ruin. One quad each would save about 18–28 lines (estimated from the loops' cost per face and vertex) | not built: a look change and a large step; an option for G2 |
+| Per-face RTPT + NCLIP, 4th corner only for front faces (Driver 2 `PlotBuildingModel`) | Decorations share vertices (1.67 a face); our vertex pass costs about 27 cycles a vertex against 3 RAM vertex loads + RTPT + NCLIP a face for Driver 2's way | not adopted |
+| Frustum planes on the GTE (Driver 2 `FrustrumCheck16`) | GTA III measured it as not worth it; our sphere tests already run on the GTE (P05b `cullBits`) | not adopted |
+| Quad pairing (GTA III) | decorations are already 90 % quads | does not apply |
+| Ground subdivision by distance (Driver 2) | done in P05b (ground LOD page) | — |
+
+### Steps
+
+| Step (port commit) | What | Lap CPU median / 95th / worst |
+|---|---|---|
+| start (end of P05b) | | 318 / 426 / 457 |
+| faces nearer than the perspective limit stay in assembly (`4de5224`) | They went to the C `faceOut` before the back-face test (every face nearer than 600 units, about 38,000 cycles a frame). Now the back-face test, the screen test and the clip path's edge rule (`EDGE` in `hot.S`) run in the loops; only faces at the near plane and real splits reach C. Counters and pictures identical at the 20 poses | **308 / 412 / 558** (worst: frame 0, the bind) |
+| clip-path projection by one 32 × 32 multiply (`d6e1c38`) | was 64 × 64 | no measurable change |
+| tile mask per ground block (2 KB) | skip undrawn tiles without RAM loads | 306 / 411: reverted (2 KB of RAM for about 1 line) |
+| ground rows in segments of 8 blocks | one sphere test per segment | 306 / 413: reverted (the row window already holds few blocks that fail) |
+| strip loop carries the shared edge (planned) | estimated from the counters: about 28 cycles a consecutive Gouraud strip face, about 2 lines | not done |
+
+The heavy frames are one stretch of the lap (frames 737–831). Their mean sections: faces 197, objects and transforms
+84, grid and backdrop 87 (tiles 43), clip path 51 (`lap.csv` now carries the sections per frame).
+
+### Where it stands
+
+At 60 % the 95th percentile is **412 lines, 92 over the world's share of 320**; the median (308) fits. The
+look-preserving work has converged: each remaining exact step is worth 1–3 lines, and the clip path in assembly
+perhaps 15–25 at the 95th percentile (60 lines there now, about 30 faces a frame at 2,900 cycles each).
+
+Measured options (DuckStation lap, CPU median / 95th):
+
+| Option | Lap | Look |
+|---|---|---|
+| far 60 % (now) | 308 / 412 | — |
+| + faces past 70 % of far flat-textured | 300 / 400 | the far fade band loses its shading |
+| + faces past 50 % flat-textured | 297 / 398 | the far half loses its shading |
+| + ground LOD at 30 % instead of 40 % | 304 / 406 | coarser far ground |
+| far 50 % | 268 / 366 | the far rock fades sooner |
+| far 50 % + flat past 70 % | 262 / 355 | both |
+| far 50 % + flat past 50 % | 260 / 353 | both |
+| impostors past 40 % (estimate, not built) | about −18 to −28 | far trees and small decorations as camera-facing cards |
+| 20 fps when a frame is over budget | – | changes the plan's 30 fps lock (D2): the user's call |
+
+No measured combination reaches 320 at the 95th percentile at 60 %; at 50 % with flat far faces it is 33 over.
+
+Checks at the end: `world_ab.sh` identical, dropped objects 0, buffer peak 13,315 words.
 
 ## Open notes (for P06–P09)
 

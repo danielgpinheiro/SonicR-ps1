@@ -83,7 +83,7 @@ def export(out, cid, path):
             if d["ccount"] else [(0, nf)]
         for f0, n in groups:
             o = len(objs)
-            objs.append((1, rot))
+            objs.append((1 if d["ccount"] else 2, rot))  # 1 a piece of a large decoration, 2 a whole one
             for f in c["DFAC"][d["ffirst"] + f0:d["ffirst"] + f0 + n]:
                 idx = [f[f"i{k}"] | ((f["hi"] >> k) & 1) << 8 for k in range(4)]
                 nv = 4 if f["flags"] & 0x80 else 3

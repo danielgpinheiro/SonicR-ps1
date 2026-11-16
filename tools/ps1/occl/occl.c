@@ -168,7 +168,7 @@ int main(int argc, char **argv) {
     int nfr = 0, cap = cnt / step + 2;
     int *pctF = malloc(cap * sizeof(int)), *hidF = malloc(cap * sizeof(int)), *hidD = malloc(cap * sizeof(int));
     int *pctO = malloc(cap * sizeof(int));
-    static long lodF[4];
+    static long lodF[4], impF[4], impO[4];
     long sumF = 0, sumH = 0, sumO = 0, sumHO = 0, sumHD = 0, sumDF = 0;
     float (*scr)[4][3] = malloc(nf * sizeof(*scr));
     uint8_t *pr = malloc(nf);
@@ -239,7 +239,10 @@ int main(int argc, char **argv) {
         for (int b = 0; b < 4; b++) { /* decoration faces in objects wholly past 30 / 40 / 50 / 60 % of far */
             static const int pc[4] = {30, 40, 50, 60};
             for (uint32_t o = 0; o < no; o++)
-                if ((state[o] & 1) && obj[o][0] && g_objMinZ[o] * 100 > far * pc[b]) lodF[b] += drawnF[o];
+                if ((state[o] & 1) && obj[o][0] && g_objMinZ[o] * 100 > far * pc[b]) {
+                    lodF[b] += drawnF[o];
+                    if (obj[o][0] == 2) { impF[b] += drawnF[o]; impO[b]++; }
+                }
         }
         if (pvs) {
             const uint8_t *cv = cellVis + (size_t)cellOfCam[k] * no;
@@ -285,6 +288,9 @@ int main(int argc, char **argv) {
            (double)lodF[0] / nfr, (double)lodF[1] / nfr, (double)lodF[2] / nfr, (double)lodF[3] / nfr, (double)sumDF / nfr);
     if (pvs) printf("pvs: faces in view the cell's set removes: %.1f %% (frames with >= 1000 faces in view: %.1f %%)\n",
                     100.0 * pvsF / sumF, heavyF ? 100.0 * pvsHeavyF / heavyF : 0.0);
+    printf("of them in whole decorations (impostor candidates): %.0f / %.0f / %.0f / %.0f faces in %.1f / %.1f / %.1f / %.1f decorations\n",
+           (double)impF[0] / nfr, (double)impF[1] / nfr, (double)impF[2] / nfr, (double)impF[3] / nfr,
+           (double)impO[0] / nfr, (double)impO[1] / nfr, (double)impO[2] / nfr, (double)impO[3] / nfr);
     printf("hidden faces per frame: median %d, 95th %d\n", hidF[nfr / 2], hidF[nfr * 95 / 100]);
     return 0;
 }
