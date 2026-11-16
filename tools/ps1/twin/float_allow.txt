@@ -1,0 +1,14 @@
+# P06 (plan D25, docs/ps1/float-sites.md): the functions of the twin's file set (the shared code the console links)
+# that may still call soft float or libm. Everything else must have none: tools/ps1/check_link.sh --twin fails on a
+# float call in a function not listed here. One line per function: file function | why it is allowed | replaced by
+title_render InitUVLUT | boot setup of the desktop renderer's float UV table | P09/P11 renderer (integer UVs)
+title_render EnvMapComputeVertexUV | env-mapped podium / title model drawing | P11 front-end renderer
+title_render BuildEnvMapRenderVertex | env-mapped podium / title model drawing | P11 front-end renderer
+title_render RenderEnvMappedModel3D | env-mapped podium / title model drawing | P11 front-end renderer
+title_render RenderTitleLogo | title screen drawing | P11 front-end renderer
+logo_render RenderLogoQuads | menu logo drawing | P11 front-end renderer
+screen_misc DrawPixText | desktop text drawing (pixel font) | P11 front-end renderer
+screen_misc NetworkScreen | network lobby: no network on the PS1, unreachable there | removed with the front-end overlay (P11)
+adx Adx_Open | desktop ADX music decoder (header parse) | P10 audio (CD-DA, SPU)
+fade_overlay RenderFadeOverlay | screen fade drawing (the fade state, UpdateFade, has no float) | P09 renderer
+fade_overlay RenderIrisQuad | iris wipe drawing | P09 renderer

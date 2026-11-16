@@ -7,6 +7,7 @@
 # usage: tools/ps1/check_link.sh [--twin] [--keep]   report on stdout; objects deleted unless --keep
 #   --twin (P06): the host twin's file set (make -C source/sdl PS1SIM=1 twin-files) with -DSONICR_PS1, the shared
 #   code the console links; objects in build/sizecheck_twin (tools/ps1/twin/meminv.py reads them with --keep).
+#   It fails when a function outside tools/ps1/twin/float_allow.txt calls soft float (tools/ps1/twin/floatcheck.py).
 here="$(cd "$(dirname "$0")" && pwd)"
 cd "$here/../.." || exit 2
 [ -d source/sdl/src ] || { echo "check_link.sh: not in the port repository" >&2; exit 2; }
@@ -44,5 +45,9 @@ for f in $files; do
 done
 python3 tools/ps1/sizecheck/report.py $out
 st=$?
+# P06 WP5: in the twin's file set, soft float only in the functions of tools/ps1/twin/float_allow.txt
+if [ $twin = 1 ]; then
+  python3 -I tools/ps1/twin/floatcheck.py $out tools/ps1/twin/float_allow.txt || st=1
+fi
 [ $keep = 1 ] || rm -rf $out
 exit $st
