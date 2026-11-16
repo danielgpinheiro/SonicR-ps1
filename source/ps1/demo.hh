@@ -88,5 +88,5 @@ extern volatile uint32_t g_srLap[kLapFrames];
 #if SR_PERF
 /* ... and the world's sections per frame (g_srWorldLines): [i][0] = faces | clip << 16, [i][1] = object tests +
  * transforms | grid and backdrop << 16 */
-extern volatile uint32_t g_srLapSec[kLapFrames][2];
+extern volatile uint32_t g_srLapSec[kLapFrames][3];
 #endif

@@ -34,7 +34,8 @@ volatile uint32_t g_srLapCount = 0;
 volatile uint32_t g_srLap[kLapFrames];
 #endif
 #if SR_PERF
-volatile uint32_t g_srLapSec[kLapFrames][2];
+volatile uint32_t g_srLapSec[kLapFrames][3];
+extern volatile uint32_t g_srGridLines[3];
 extern volatile uint32_t g_srWorldLines[6];
 #endif
 volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
@@ -274,6 +275,8 @@ void DemoScene::frame() {
 #if SR_PERF
         g_srLapSec[g_srLapCount][0] = (g_srWorldLines[2] & 0xffff) | (g_srWorldLines[3] << 16);
         g_srLapSec[g_srLapCount][1] = ((g_srWorldLines[0] + g_srWorldLines[1]) & 0xffff) | (g_srWorldLines[5] << 16);
+        g_srLapSec[g_srLapCount][2] = (g_srGridLines[0] & 0x3ff) | ((g_srGridLines[1] & 0x3ff) << 10) |
+                                      ((g_srGridLines[2] & 0x3ff) << 20);
 #endif
         g_srLapCount = g_srLapCount + 1;
         m_lapRecord = true;

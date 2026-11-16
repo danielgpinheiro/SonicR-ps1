@@ -68,7 +68,7 @@ data = open(ram, "rb").read()
 def word(a): return struct.unpack_from("<I", data, (a & 0x1fffff))[0]
 n = word(syms["g_srLapCount"])
 rows = [word(syms["g_srLap"] + 4 * i) for i in range(n)]
-sec = [(word(syms["g_srLapSec"] + 8 * i), word(syms["g_srLapSec"] + 8 * i + 4)) for i in range(n)] if "g_srLapSec" in syms else []
+sec = [tuple(word(syms["g_srLapSec"] + 12 * i + 4 * k) for k in range(3)) for i in range(n)] if "g_srLapSec" in syms else []
 cpu = [r & 0xffff for r in rows]
 gpu = [r >> 16 for r in rows]
 with open(out, "w") as f:
@@ -79,8 +79,11 @@ def stat(v):
     return f"{s[len(s)//2]} / {s[min(len(s)-1, len(s)*95//100)]} / {s[-1]}" if s else "-"
 over = sum(1 for c, g in zip(cpu, gpu) if c + g > 526)
 if sec:
-    parts = {"faces": [a & 0xffff for a, b in sec], "clip": [a >> 16 for a, b in sec],
-             "objects+transforms": [b & 0xffff for a, b in sec], "grid+backdrop": [b >> 16 for a, b in sec]}
+    parts = {"faces": [a & 0xffff for a, b, c in sec], "clip": [a >> 16 for a, b, c in sec],
+             "objects+transforms": [b & 0xffff for a, b, c in sec], "grid+backdrop": [b >> 16 for a, b, c in sec],
+             "grid tests": [c & 0x3ff for a, b, c in sec], "grid corners": [(c >> 10) & 0x3ff for a, b, c in sec],
+             "grid tiles": [(c >> 20) & 0x3ff for a, b, c in sec],
+             "backdrop": [(b >> 16) - (c & 0x3ff) - ((c >> 10) & 0x3ff) - ((c >> 20) & 0x3ff) for a, b, c in sec]}
     print("world_sweep.sh: sections median / 95th / worst: " + "; ".join(f"{k} {stat(v)}" for k, v in parts.items()))
 print(f"world_sweep.sh: {n} frames; build lines median / 95th / worst {stat(cpu)}; GPU tail {stat(gpu)}; "
       f"frames over 526 lines (CPU + tail) {over} -> {out}")

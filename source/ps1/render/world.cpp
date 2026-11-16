@@ -1048,6 +1048,73 @@ __attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned 
     x.used = q - x.prims;
 }
 
+/* Hot loop for one 4 x 4 block of ground tiles (corners j * 5 + i on the scratchpad): flat-textured, double-sided,
+ * affine, into the farthest bucket. Same decisions as face(); the near plane and faces too large for the GPU go to
+ * faceOut. */
+__attribute__((noinline)) void gridTiles(Ctx &x, const uint8_t *tm, const uint8_t *gvis, const SrTexRef *gtrf,
+                                         uint32_t colour) {
+    uint32_t *q = x.prims + x.used;
+    psyqo::Fragments::ChainEntry *const last = x.ot + x.otLast;
+    unsigned n = 0;
+    for (unsigned j = 0; j < 4; j++, tm += 256)
+        for (unsigned i = 0; i < 4; i++) {
+            const unsigned tile = tm[i];
+            if (tile >= 120 || !gvis[tile]) continue;
+            const unsigned a = j * 5 + i;
+            const volatile int32_t *const vz = s_z + a;
+            const int32_t z0 = vz[0], z1 = vz[1], z2 = vz[6], z3 = vz[5];
+            int32_t zmax = z0 > z1 ? z0 : z1, zmin = z0 < z1 ? z0 : z1;
+            const int32_t zmax2 = z2 > z3 ? z2 : z3, zmin2 = z2 < z3 ? z2 : z3;
+            if (zmax2 > zmax) zmax = zmax2;
+            if (zmin2 < zmin) zmin = zmin2;
+            if (zmax > x.far4 || zmin > x.fog1) {
+                x.far++;
+                continue;
+            }
+            const volatile uint32_t *const vxy = s_xy + a;
+            if (zmin < kNearSz || zmax > x.outZ) {
+                x.used = q - x.prims;
+                const unsigned before = x.faces;
+                faceOut(x, true, a | ((a + 1) << 16), (a + 6) | ((a + 5) << 16), colour, 2, gtrf[tile]);
+                x.gridTiles += x.faces - before;
+                q = x.prims + x.used;
+                continue;
+            }
+            const unsigned st = screenTest(vxy[0], vxy[1], vxy[6], vxy[5]);
+            if (st == kOffScreen) continue;
+            if (st == kTooWide) {
+                x.used = q - x.prims;
+                const unsigned before = x.faces;
+                faceOut(x, true, a | ((a + 1) << 16), (a + 6) | ((a + 5) << 16), colour, 2, gtrf[tile]);
+                x.gridTiles += x.faces - before;
+                q = x.prims + x.used;
+                continue;
+            }
+            const uint32_t *t = tw(gtrf[tile]);
+            uint32_t c = colour;
+            if (zmax > x.fadeZ) {
+                c = fadeGte(c, (vz[0] + vz[1] + vz[5] + vz[6]) >> 2, x.fog0, x.fogK);
+                x.fogged++;
+            }
+            q[1] = 0x2c000000u | c;
+            q[2] = vxy[0];
+            q[3] = t[0];
+            q[4] = vxy[1];
+            q[5] = t[1];
+            q[6] = vxy[5];
+            q[7] = t[2] >> 16;
+            q[8] = vxy[6];
+            q[9] = t[2] & 0xffff;
+            linkAt(last, q, 9, 0);
+            q += 10;
+            n++;
+        }
+    x.used = q - x.prims;
+    x.faces += n;
+    x.flat += n;
+    x.gridTiles += n;
+}
+
 /* ---- lean path (WP9) ---------------------------------------------------------------------------------- */
 
 /* An object whose bounding sphere (radius `r`, the cull centre) lies wholly beyond the perspective-split depth,
@@ -1368,15 +1435,7 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
                 SR_GLAP(2);
                 continue;
             }
-            for (unsigned j = 0; j < 4; j++, tm += 256)
-                for (unsigned i = 0; i < 4; i++) {
-                    const unsigned tile = tm[i];
-                    if (tile >= 120 || !m_gvis[tile]) continue;
-                    const unsigned a = j * 5 + i;
-                    const unsigned before = x.faces;
-                    face(x, true, a, a + 1, a + 6, a + 5, colour, 2, m_gtrf[tile]);
-                    x.gridTiles += x.faces - before;
-                }
+            gridTiles(x, tm, m_gvis, m_gtrf, colour);
             SR_GLAP(2);
         }
     }

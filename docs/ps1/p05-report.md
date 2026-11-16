@@ -42,6 +42,7 @@ variant 2, PERF build (the GPU's work waited out before the frame is built, so C
 | frame context on the scratchpad; lean loop for grid blocks inside every limit | 554 / 698 / 739 | 178 / 218 / 230 |
 | fade on the GTE (DPCS); hot strip / decoration loops (no inlined general face, limits read from the scratchpad context) | 534 / 665 / 724 | 178 / 217 / 230 |
 | hot loops re-read the scratchpad instead of keeping values live (the stack spills went 111 → 29 words); branchless off-screen test | 512 / 633 / 682 | 178 / 217 / 230 |
+| hot loop for ground tiles (grid tiles 72 → 54 lines) | 499 / 612 / 656 | 178 / 218 / 231 |
 
 Sections at that point (median lines): faces 263, ground grid and backdrop 138, object tests and transforms 87,
 clip path 57. PCSX-Redux gives about the same totals but charges no less for the scratchpad, so only DuckStation
@@ -56,6 +57,7 @@ lap with DuckStation's instruction-cache model on (`DS_SETTINGS="-setting CPU/Re
 
 Tried and kept out:
 
+- **Branchless depth tests (sign bits of limit − z, ORed / ANDed) in the hot loops.** Slower: 516 against 499.
 - **The back-face test on the GTE (NCLIP) in the hot loops.** No change (515 against 512): the multiplies were
   not the cost. It is kept, being no slower and shorter.
 
