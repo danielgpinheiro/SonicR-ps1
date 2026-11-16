@@ -8,6 +8,7 @@
 # - The oracle's traces are cached in build/twin/ref/<SHA-1 of the oracle binary>/ (a later run only reruns the twin);
 #   the oracle itself is never changed by P06 (tools/ps1/oracle_gate.sh proves it repeatable).
 # - Tolerances: tools/ps1/trace_tol.txt (empty = exact; plan D25 forbids one on a race-result field).
+# - The twin reads the course packs from $SONICR_PS1DATA (default build/ps1data, `srconv.py all`).
 # - --build rebuilds the oracle and the twin first. Run output is deleted at the end unless --keep.
 # Exit 0 when every log passes.
 set -uo pipefail
@@ -35,6 +36,9 @@ TWIN=build/twin/sonicr_twin
 for b in $ORACLE $TWIN; do [ -x $b ] || { echo "twin_suite.sh: $b missing (--build)"; exit 2; }; done
 tools/ps1/check_data.sh "${SONICR_DATA:-../SonicR_Data}" >/dev/null || { echo "twin_suite.sh: game data not intact"; exit 2; }
 export ORACLE_SKIP_CHECK=1
+# the twin reads the course packs srconv wrote (python3 -I tools/ps1/srconv/srconv.py all)
+export SONICR_PS1DATA="${SONICR_PS1DATA:-$PWD/build/ps1data}"
+[ -f "$SONICR_PS1DATA/CRS1.PAK" ] || { echo "twin_suite.sh: no packs in $SONICR_PS1DATA (srconv.py all)"; exit 2; }
 REF=build/twin/ref/$(shasum "$ORACLE" | cut -c1-12)
 mkdir -p "$REF"
 

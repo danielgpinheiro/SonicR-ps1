@@ -14,12 +14,14 @@
 
 #include <stdint.h>
 
+#include "memplan.h"
+
 namespace sr {
 
 enum ArenaKind : unsigned { kArResident, kArCourse, kArScreen, kArCount };
 enum ArenaStat : unsigned { kAsBytes, kAsUsed, kAsMost, kAsFailed, kAsCount };
 
-constexpr uint32_t kArenaBytes[kArCount] = {64 * 1024, 512 * 1024, 96 * 1024};
+constexpr uint32_t kArenaBytes[kArCount] = {SR_ARENA_RESIDENT_BYTES, SR_ARENA_COURSE_BYTES, SR_ARENA_SCREEN_BYTES};
 
 class Arena {
   public:

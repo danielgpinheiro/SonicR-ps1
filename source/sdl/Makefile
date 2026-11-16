@@ -149,7 +149,7 @@ ifeq ($(PS1SIM),1)
   ORACLE_SRC = $(filter-out oracle/png_out.c oracle/census.c,$(wildcard oracle/*.c)) $(TWIN_NULLS) \
                $(filter-out twin/null_%,$(wildcard twin/*.c))
   ORACLE_OBJS = $(patsubst %.c, $(BUILDDIR)/%.o, $(ORACLE_SRC))
-  ORACLE_CFLAGS = -DSONICR_ORACLE -DSONICR_PS1 -DSONICR_TWIN -Ioracle -Itwin -ffp-contract=off
+  ORACLE_CFLAGS = -DSONICR_ORACLE -DSONICR_PS1 -DSONICR_TWIN -Ioracle -Itwin -I../ps1 -ffp-contract=off
   SDL_CFLAGS = -Ioracle/shim
   MATCHMAKER_CFLAGS =
   MATCHMAKER_LIBS =

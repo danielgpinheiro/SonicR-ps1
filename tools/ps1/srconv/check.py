@@ -83,6 +83,8 @@ def run(data, out):
             bad.append("TERR differs from the .TER file")
         if c["map"] is not None and s["TMAP"] != c["map"]:
             bad.append("TMAP differs from the .MAP file")
+        if info["nsrcdv"] != sum(len(d["verts"]) for d in c["decs"]):
+            bad.append("INFO nsrcdv differs from the file's decoration vertices")
         g = C.grid_params(cid)
         if (g is None) != ("GRID" not in s):
             bad.append("grid sections present / absent")

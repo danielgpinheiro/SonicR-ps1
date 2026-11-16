@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 7  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d)
+VERSION = 8  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -30,8 +30,8 @@ RECORDS = {
     "SectionEntry": ("<4sII", ["id", "offset", "size"], "12 bytes"),
     # --- course pack ---
     "CourseInfo": ("<BBHHHHHHHHHH", ["course", "flags", "nparts", "ndecs", "npvtx", "npfac", "ndvtx", "ndfac",
-                                     "ntref", "nsubs", "nblocks", "reserved"],
-                   "flags bit0: vertex colours are replaced at load (Radiant Emerald)"),
+                                     "ntref", "nsubs", "nblocks", "nsrcdv"],
+                   "flags bit0: vertex colours are replaced at load (Radiant Emerald); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald)"),
     "Part": ("<iiiHHHHHHHH", ["ox", "oy", "oz", "radius", "vfirst", "vcount", "ffirst", "fcount", "sfirst",
                               "scount", "reserved"],
              "track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts)"),

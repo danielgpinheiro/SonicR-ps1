@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 7
+#define SRPK_VERSION 8
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -32,7 +32,7 @@ struct SrSectionEntry {
 };
 static_assert(sizeof(struct SrSectionEntry) == 12, "SrSectionEntry");
 
-/* flags bit0: vertex colours are replaced at load (Radiant Emerald) */
+/* flags bit0: vertex colours are replaced at load (Radiant Emerald); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald) */
 struct SrCourseInfo {
     uint8_t course;
     uint8_t flags;
@@ -45,7 +45,7 @@ struct SrCourseInfo {
     uint16_t ntref;
     uint16_t nsubs;
     uint16_t nblocks;
-    uint16_t reserved;
+    uint16_t nsrcdv;
 };
 static_assert(sizeof(struct SrCourseInfo) == 22, "SrCourseInfo");
 

@@ -165,7 +165,8 @@ def course_pack(c, lay, extra=()):
     subs = F.pack_many("Sub", [{"x": x, "z": z, "ny": ny} for x, z, ny in c["subs"]])
     info = F.pack_rec("CourseInfo", course=c["id"], flags=1 if c["id"] == 5 else 0, nparts=len(parts),
                       ndecs=len(decs), npvtx=len(pv), npfac=len(pf), ndvtx=len(dv), ndfac=len(df),
-                      ntref=len(trefs), nsubs=len(c["subs"]), nblocks=len(lay["blocks"]))
+                      ntref=len(trefs), nsubs=len(c["subs"]), nblocks=len(lay["blocks"]),
+                      nsrcdv=sum(len(d["verts"]) for d in c["decs"]))
     secs = [("INFO", info), ("PART", F.pack_many("Part", parts)), ("PVTX", F.pack_many("Vertex", pv)),
             ("PFAC", F.pack_many("StripFace", pf)), ("DECO", F.pack_many("Deco", decs)),
             ("DVTX", F.pack_many("Vertex", dv)), ("DFAC", F.pack_many("DecoFace", df)),

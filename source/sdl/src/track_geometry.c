@@ -21,6 +21,7 @@
 #include "sonicr_functions.h"
 #include "sonicr_paths.h"
 #include <stdio.h>
+#include "sr_pack.h"
 
 /* Externs for globals set by LoadTrack3 */
 static int g_subEntryWriteIdx;  /* running index into g_ringSpawnArray, reset per load */
@@ -72,8 +73,12 @@ static int UVByte(unsigned char b) {
     return v;
 }
 
-/* LoadTrack3 - 0x00426DB8 */
+/* LoadTrack3 - 0x00426DB8 (the file loader; under SONICR_PS1 only the front end's scenes use it) */
+#ifdef SONICR_PS1
+static void LoadTrack3File(void)
+#else
 void LoadTrack3(void)
+#endif
 {
     g_doubleSidedCount = 0;
     g_objectCount = 0;
@@ -492,6 +497,152 @@ void LoadTrack3(void)
     /* bsphere is now loaded from the BIN file's 4th Dword per object (low 16 bits) */
 }
 
+#ifdef SONICR_PS1
+/* LoadTrack3 from the course pack (P06 WP2; docs/ps1/asset-format.md "How the game's logic reads a course pack"):
+ * the object structs, the sub-entries and the seven position sections hold what the file loader above leaves, the
+ * position data in place in the pack. The vertex and face records are the renderer's and are not copied into the
+ * game's stores (g_vertexArrayBase, g_polygonArrayBase hold the racers only): the running counters stay at the
+ * racers' counts (TintTrackGourauds, RegisterAnimPolygons loop up to them), and an object struct's vertex / face
+ * start (+0x38 / +0x30) is its first record in the pack (PVTX / PFAC for a part, DVTX / DFAC for a decoration). */
+static void LoadTrack3Pack(void)
+{
+    g_doubleSidedCount = 0;
+    g_objectCount = 0;
+    g_subEntryWriteIdx = 0;
+    g_vertexIndexRunning = g_modelVertexCount;
+    g_polygonIndexRunning = g_modelPolygonCount;
+    g_ringCount = 0;
+    g_objectVertexCount = 0;
+    g_objectPolygonCount = 0;
+    g_sceneryCount = 0;
+    g_sceneryVertexCount = 0;
+    g_sceneryPolygonCount = 0;
+    g_totalPositions = 0;
+
+    sr_courseLoad(g_trackId);   /* stops on a bad pack */
+    const struct SrCourseInfo *info = (const struct SrCourseInfo *)sr_courseSection(SR_SEC('I', 'N', 'F', 'O'), NULL);
+    const struct SrPart *parts = (const struct SrPart *)sr_courseSection(SR_SEC('P', 'A', 'R', 'T'), NULL);
+    const struct SrStripFace *pfac = (const struct SrStripFace *)sr_courseSection(SR_SEC('P', 'F', 'A', 'C'), NULL);
+    const struct SrDeco *decs = (const struct SrDeco *)sr_courseSection(SR_SEC('D', 'E', 'C', 'O'), NULL);
+    const struct SrSub *subs = (const struct SrSub *)sr_courseSection(SR_SEC('S', 'U', 'B', 'S'), NULL);
+    int *objPtr = (int *)g_objectStructArray;
+
+    /* Radiant Emerald: the file loader replaces every vertex colour with three Random() draws (the renderer makes
+     * its own colours from the pack's flag); the draws are kept so the random sequence is the game's. */
+    if (g_trackId == TRACK_RADIANT_EMERALD) {
+        int draws = 3 * ((int)info->npvtx + (int)info->nsrcdv);
+        for (int i = 0; i < draws; i++) {
+            (void)Random();
+        }
+    }
+
+    /* TRACK PARTS */
+    g_objectCount = info->nparts;
+    for (int partIdx = 0; partIdx < (int)info->nparts; partIdx++) {
+        const struct SrPart *p = &parts[partIdx];
+        objPtr[0] = p->ox;
+        objPtr[1] = p->oy;
+        objPtr[2] = p->oz;
+        *(short *)((char *)objPtr + 0x2E) = 0;
+        *(unsigned short *)((char *)objPtr + 0x2C) = p->radius;
+        *(unsigned short *)(objPtr + 0x0E) = p->vfirst;
+        *(unsigned short *)(objPtr + 0x0C) = p->ffirst;
+        *(unsigned short *)((char *)objPtr + 0x3A) = p->vcount;
+        *(unsigned short *)((char *)objPtr + 0x32) = p->fcount;
+        for (int f = 0; f < (int)p->fcount; f++) {
+            if (pfac[p->ffirst + f].flags & 1) {   /* the file's flags bit 0 = the game's +0x2E bit 1 */
+                g_doubleSidedCount++;
+            }
+        }
+        *(unsigned short *)((char *)objPtr + 0x34) = (unsigned short)g_subEntryWriteIdx;
+        *(unsigned short *)((char *)objPtr + 0x36) = p->scount;
+        for (int k = 0; k < (int)p->scount; k++) {
+            const struct SrSub *e = &subs[p->sfirst + k];
+            if (g_ringSpawnArray != NULL && g_subEntryWriteIdx < 1024) {
+                int *entry = (int *)((char *)g_ringSpawnArray + g_subEntryWriteIdx * 16);
+                entry[0] = e->x;
+                entry[1] = e->z;
+                entry[2] = e->ny;
+                entry[3] = 0;
+            }
+            g_subEntryWriteIdx++;
+        }
+        g_objectVertexCount += p->vcount;
+        g_objectPolygonCount += p->fcount;
+        g_ringCount += p->scount;
+        objPtr += 17;
+    }
+
+    /* DECORATIONS */
+    g_sceneryCount = info->ndecs;
+    for (int dIdx = 0; dIdx < (int)info->ndecs; dIdx++) {
+        const struct SrDeco *d = &decs[dIdx];
+        int nf = (int)d->ntris + (int)d->nquads;
+        objPtr[0] = d->px;
+        objPtr[1] = d->py;
+        objPtr[2] = d->pz;
+        *(short *)((char *)objPtr + 0x2E) = 1;
+        *(unsigned short *)((char *)objPtr + 0x2C) = d->radius;
+        objPtr[8] = d->kx;
+        objPtr[9] = d->ky;
+        objPtr[10] = d->kz;
+        *(unsigned short *)((char *)objPtr + 0x18) = (unsigned short)d->rx;
+        *(unsigned short *)((char *)objPtr + 0x1A) = (unsigned short)d->ry;
+        *(unsigned short *)((char *)objPtr + 0x1C) = (unsigned short)d->rz;
+        *(unsigned short *)(objPtr + 0x0E) = d->vfirst;
+        *(unsigned short *)(objPtr + 0x0C) = d->ffirst;
+        *(unsigned short *)((char *)objPtr + 0x32) = (unsigned short)nf;
+        *(unsigned short *)((char *)objPtr + 0x3A) = d->vcount;
+        g_sceneryVertexCount += d->vcount;
+        g_sceneryPolygonCount += nf;
+        objPtr += 17;
+    }
+
+    /* 7 POSITION DATA SECTIONS, in place: 7 counts, then the int triples back to back */
+    int *cnt = (int *)sr_courseSection(SR_SEC('P', 'O', 'S', 'N'), NULL);
+    int *posPtr = cnt + 7;
+    s_positionDataBase = posPtr;
+    g_posDataCount1 = cnt[0];
+    posPtr += 3 * cnt[0];
+    g_introSplineBase = posPtr;
+    g_posDataCount2 = cnt[1];
+    posPtr += 3 * cnt[1];
+    g_trackBoundaryWaypoints = posPtr;
+    s_trackBoundary = posPtr;
+    g_posDataCount3 = cnt[2];
+    posPtr += 3 * cnt[2];
+    g_splineWaypoints = posPtr;
+    g_posDataCount4 = cnt[3];
+    posPtr += 3 * cnt[3];
+    g_podiumCenter = posPtr;
+    g_posDataCount5 = cnt[4];
+    posPtr += 3 * cnt[4];
+    s_replayCamera = posPtr;
+    g_waypointTablePtr = posPtr;
+    g_posDataCount6 = cnt[5];
+    g_numWaypoints = cnt[5];
+    posPtr += 3 * cnt[5];
+    g_gateWaypointPtr = posPtr;
+    s_section7Ptr = posPtr;
+    g_posDataCount7 = cnt[6];
+
+    g_totalPositions = g_posDataCount1 + g_posDataCount2 + g_posDataCount3 +
+                       g_posDataCount4 + g_posDataCount5 + g_posDataCount6 +
+                       g_posDataCount7;
+    g_fileHandle = NULL;
+    g_totalObjects = g_objectCount + g_sceneryCount;
+}
+
+void LoadTrack3(void)
+{
+    if (g_trackId >= TRACK_RESORT_ISLAND && g_trackId <= TRACK_RADIANT_EMERALD) {
+        LoadTrack3Pack();
+    } else {
+        LoadTrack3File();   /* the front end's scenes (TITLES3, OPTION3): P11 */
+    }
+}
+#endif
+
 /* =====================================================================
  * InitTrackObjectModes — 0x0047256C — 2554 bytes
  * Per-track: marks specific decoration objects as mode 2 (rotatable),
@@ -588,6 +739,7 @@ void InitTrackObjectModes(void)
             }
         }
 
+#ifndef SONICR_PS1   /* the pack carries the pitch and the decorations' local vertices (asset-format.md) */
         /* REGAL RUIN object UV rotation — binary 0x4729C6 `cmp trackId,4`
          * = Ruin in binary convention; objects 0x31D/0x3EE are Ruin-track anim objects) */
         if (g_trackId == TRACK_REGAL_RUIN) {                                          /* 0x4729C4 */
@@ -689,6 +841,7 @@ void InitTrackObjectModes(void)
                 v->posZ = -(rz - pivotZ);                       /* 0x472D6B-0x472D75: negate */
             }
         }
+#endif
 
     next_obj: (void)0;
     }

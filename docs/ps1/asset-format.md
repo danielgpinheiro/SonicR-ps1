@@ -1,6 +1,6 @@
-# Asset format — the packs `srconv` writes (format version 6)
+# Asset format — the packs `srconv` writes (format version 8)
 
-Date: 2026-11-15 (P04-A); format 6 (ground LOD page) 2026-11-16, P05b. Single definition: `tools/ps1/srconv/formats.py`; the console's header
+Date: 2026-11-15 (P04-A); format 6 (ground LOD page) 2026-11-16, P05b; 7 (impostors) P05d; 8 (`CourseInfo.nsrcdv`) 2026-11-16, P06. Single definition: `tools/ps1/srconv/formats.py`; the console's header
 `source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
 to a record changes `VERSION` there, the header and this document in the same commit. The console's reader is
 `source/ps1/pack.{hh,cpp}`.
@@ -56,6 +56,20 @@ reference, every upload rectangle inside VRAM and outside the framebuffers and t
   and `SUBS` (the values `LoadTrackPositions` stores). Section 7 of the position data is one entry short in every
   course file: the game keeps the count (51) and reads undefined values past the end; the pack stores zeros there
   (the logic reads only its first entries, `g_gateWaypointPtr`).
+- **How the game's logic reads a course pack (P06, `SONICR_PS1`)**: the course loaders (`LoadTrack3`, `LoadTerrain`,
+  `ParseTerrainHeader`, `LoadAI`, the course `.MAP` through `LoadResource64K`) point the game's globals into the
+  pack in place instead of parsing files into worst-case arrays; the sign convention is the pack's (game axes, z
+  negated as the game stores it), so no value is negated again on the way. The object structs (0x44 bytes each)
+  are filled from `PART` / `DECO` with the values the game's loader leaves there: origin, mode (0 parts, 1
+  decorations; `InitTrackObjectModes` then sets mode 2), bounding radius, pivot, rotation (Regal Ruin's two
+  objects already carry the pitch `InitTrackObjectModes` subtracts, so the PS1 build skips that step), and the
+  vertex / face starts and counts of the pack (PVTX / PFAC for a part, DVTX / DFAC for a decoration: only the renderer
+  reads them). The track adds nothing to the game's vertex and face stores, which hold the racers only, so the running
+  counters stay at the racers' counts (with the pack's larger decoration counts `TintTrackGourauds` ran past the
+  2 MiB vertex store into the ring records: found by the twin, P06). Sub-entries go from `SUBS` to the 16-byte ring records `[X, Z, -Y, 0]`. Radiant Emerald draws three
+  `Random()` numbers per source vertex (`npvtx + nsrcdv`), as the game's loader does, so the random sequence is the
+  same. The vertex and face records themselves are the renderer's (`source/ps1/render`); the texture animation that
+  rewrites face UVs in the game (`SR_TRACK_FACES`, plan D26) is applied by the renderer in P09.
 
 ## VRAM (fixed for every course and variant)
 
@@ -100,7 +114,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `offset` | `uint32_t` |
 | `size` | `uint32_t` |
 
-**CourseInfo** (22 bytes) — flags bit0: vertex colours are replaced at load (Radiant Emerald)
+**CourseInfo** (22 bytes) — flags bit0: vertex colours are replaced at load (Radiant Emerald); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald)
 
 | Field | Type |
 |---|---|
@@ -115,7 +129,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `ntref` | `uint16_t` |
 | `nsubs` | `uint16_t` |
 | `nblocks` | `uint16_t` |
-| `reserved` | `uint16_t` |
+| `nsrcdv` | `uint16_t` |
 
 **Part** (28 bytes) — track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts)
 
