@@ -101,6 +101,9 @@ void SweepPlayerCollision(Player *pA, Player *pB);      /* 0x004201A0 — EAX=pA
 void ResolvePlayerCollision(Player *pA, Player *pB);    /* 0x004D56B8 — EAX=pA, EDX=pB */
 void CollisionResponse(int *obj1, int *obj2, int p3, int p4, int p5, int p6); /* 0x0041FFD0 */
 int  IsOnTrackSurface(float x, float z);                /* 0x0047B794 — returns 1 if on-track, 0 if off */
+#ifdef SONICR_PS1
+int  IsOnTrackSurfaceI(int vx, int vz, int shift);      /* the same with x = (float)vx * 2^-shift (P06 WP4) */
+#endif
 void UpdatePlayerPhysicsA(Player *player);              /* 0x004819B0 — EAX=player */
 void UpdatePlayerPhysicsB(Player *player);              /* 0x00481A2C — EAX=player */
 void UpdateHumanPlayerPhysics(Player *player, unsigned short inputState); /* 0x00485768 — EAX=player, param_2=input */

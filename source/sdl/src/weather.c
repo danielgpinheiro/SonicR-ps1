@@ -961,7 +961,11 @@ void SpawnOtherParticle(int viewportIdx)
     int rz = Random() / 16 - 0x400;
     int worldZ = rz + vpPtr[5] + (vpPtr[11] >> 2);
 
+#ifdef SONICR_PS1
+    if (IsOnTrackSurfaceI(worldX, worldZ, 0) == 1) {
+#else
     if (IsOnTrackSurface((float)worldX, (float)worldZ) == 1) {
+#endif
         return;
     }
 

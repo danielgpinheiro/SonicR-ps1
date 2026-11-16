@@ -16,6 +16,7 @@
 /* FORWARD DECL AND EXTERN FUNCTIONS */
 
 int IsOnTrackSurface(float x, float z);                                /* 0x0047B794 */
+int IsOnTrackSurfaceI(int vx, int vz, int shift);                      /* the PlayStation form */
 static void UpdateSlotMachineReels(void);                              /* 0x0047BF90 — forward decl */
 void TickAnimation(int animIndex);                                     /* 0x0047DE0C */
 void ApplyAnimationOffsets(void);                                      /* 0x0047DE8C */
@@ -917,8 +918,12 @@ static void UpdateFactoryParticles(void)         /* FUN_0047a310 */
             if (!(g_factoryObjState[idx] & 1)) {             /* 0x47a387: first time? */
                 g_factoryObjState[idx] |= 1;                 /* 0x47a391: mark visited */
                 /* Compute on-track flag via atan2 of object world pos */
+#ifdef SONICR_PS1
+                int onTrack = IsOnTrackSurfaceI(si[0x20/4], si[0x28/4], 0);
+#else
                 int onTrack = IsOnTrackSurface(             /* 0x47a3a9 */
                     (float)si[0x20/4], (float)si[0x28/4]);
+#endif
                 g_factoryObjAngle[idx] = 0x800;               /* 0x47a3bd */
                 g_factoryObjState[idx] |= (onTrack << 1);     /* 0x47a3bb */
             }

@@ -16,6 +16,7 @@
 
 /* Track surface check — returns 1 if on-track, 0 if off-track */
 extern int IsOnTrackSurface(float x, float z);  /* 0x47B794 */
+extern int IsOnTrackSurfaceI(int vx, int vz, int shift); /* the PlayStation form (ground_collision.c) */
 
 /* Character type table — maps charId to character class */
 extern int g_charTypeTable[];       /* 0x50157A — stride 2 */
@@ -288,10 +289,14 @@ void UpdatePlayerPhysicsA(Player *player)
     else {
         /* Convert player position to float for terrain lookup.
          * 0x52FB6D = 0x39800000 = 1.0f/4096.0f (fixed-point >> 12 scale). */
+#ifdef SONICR_PS1
+        int terrainResult = IsOnTrackSurfaceI(player->posX, player->posZ, 12); /* (float)pos * 2^-12 */
+#else
         float worldX = (float)player->posX * (1.0f / 4096.0f);
         float worldZ = (float)player->posZ * (1.0f / 4096.0f);
 
         int terrainResult = IsOnTrackSurface(worldX, worldZ);
+#endif
 
         if (terrainResult == 0) {
             /* Off-track — 0x4819fd: cmp dword ptr [0x94bcf4], 2 / jne.

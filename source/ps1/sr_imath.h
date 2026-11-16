@@ -32,6 +32,23 @@ int32_t sr_sqrtF(int64_t n);
 /* Floor of the square root of n. */
 uint32_t sr_isqrt64(uint64_t n);
 
+/* Exact binary32 arithmetic on integers (round to nearest, ties to even; normal numbers only), for the few float
+ * expressions of the logic that cannot be rewritten as integer maths (IsOnTrackSurface's grid transform). A value
+ * is m * 2^e with 2^23 <= |m| < 2^24, or m = 0. */
+typedef struct {
+    int32_t m;
+    int32_t e;
+} sr_f24;
+
+sr_f24 sr_fBits(uint32_t bits);       /* a float's bit pattern (no subnormals, no infinities) */
+sr_f24 sr_fInt(int64_t v);            /* (float)v */
+sr_f24 sr_fScale(sr_f24 a, int k);    /* a * 2^k, exact */
+sr_f24 sr_fMul(sr_f24 a, sr_f24 b);
+sr_f24 sr_fSub(sr_f24 a, sr_f24 b);
+sr_f24 sr_fDiv(sr_f24 a, sr_f24 b);   /* b != 0 */
+int32_t sr_fTrunc(sr_f24 a);          /* (int)a: toward zero, saturating as the oracle (arm64) */
+uint32_t sr_fToBits(sr_f24 a);        /* for checks */
+
 #ifdef __cplusplus
 }
 #endif

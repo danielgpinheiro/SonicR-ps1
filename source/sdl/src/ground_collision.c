@@ -16,6 +16,7 @@
 #include "sonicr_functions.h"
 #include "sr_pack.h"
 #include <math.h>
+#include <string.h>
 
 /* Terrain sub-table pointers (set by LoadTerrain / ParseTerrainHeader) */
 
@@ -766,6 +767,32 @@ found:
  * Stack params (Watcom): float x at [esp+0x24], float z at [esp+0x28].
  * Uses ret 8 (callee-cleans 2 float params).
  * ===================================================================== */
+#ifdef SONICR_PS1
+/* P06 WP4: the PlayStation form takes the integers the callers converted: x = (float)vx * 2^-shift (the same for
+ * z). The grid transform below is the original float expression evaluated exactly on integers (sr_f24,
+ * source/ps1/sr_imath.h; tools/ps1/twin/mathcheck.c compares it with the float code for every course's bounds). */
+static sr_f24 floatOf(const float *f)
+{
+    uint32_t u;
+    memcpy(&u, f, sizeof u);
+    return sr_fBits(u);
+}
+
+static int gridOf(int v, int shift, const float *scale, const float *offset)
+{
+    const sr_f24 bx = floatOf(&g_gridBaseScale);
+    const sr_f24 sc = floatOf(scale);
+    const sr_f24 sA = sr_fMul(sc, bx);                                                  /* scale * baseScale */
+    const sr_f24 dA = sr_fMul(sr_fMul(sr_fSub(floatOf(offset), sc), bx), sr_fBits(0x3C000000u)); /* * 1/128 */
+    const sr_f24 x = sr_fScale(sr_fInt(v), -shift);
+    return sr_fTrunc(sr_fScale(sr_fDiv(sr_fSub(x, sA), dA), 5));                       /* * 32.0, (int) */
+}
+
+int IsOnTrackSurfaceI(int vx, int vz, int shift)
+{
+    int gridX = gridOf(vx, shift, &g_gridScaleX, &g_gridOffsetX);
+    int gridZ = gridOf(vz, shift, &g_gridScaleZ, &g_gridOffsetZ);
+#else
 int IsOnTrackSurface(float x, float z)
 {
     /* Transform world X → grid X
@@ -787,6 +814,7 @@ int IsOnTrackSurface(float x, float z)
     gz *= GRID_TILE;
     int gridX = (int)gx;
     int gridZ = (int)gz;
+#endif
 
     /* Bounds check */
     if (gridX < 0 || gridZ < 0 || gridX > 0xFFF || gridZ > 0xFFF) {

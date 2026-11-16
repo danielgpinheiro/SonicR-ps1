@@ -176,7 +176,13 @@ endif
 #         -Wno-unused-parameter \
 
 
-CFLAGS = -I$(SRCDIR) -std=c11 -Os -g -Wall -Wextra -Werror \
+# The oracle and the twin track header dependencies (P06: a changed header must rebuild what includes it, or a
+# trace comparison runs on stale objects).
+ifneq ($(filter 1,$(ORACLE) $(PS1SIM)),)
+  DEPFLAGS = -MMD -MP
+endif
+
+CFLAGS = -I$(SRCDIR) -std=c11 -Os -g -Wall -Wextra -Werror $(DEPFLAGS) \
          $(SANITIZE) -fno-common \
          -Werror=pointer-to-int-cast -Werror=int-to-pointer-cast \
          -DSONICR_SDL -DSONICR_DEBUG_LOG \
@@ -232,6 +238,10 @@ $(BUILDDIR)/twin/%.o: twin/%.c
 
 $(BUILDDIR)/excluded:
 	mkdir -p $(BUILDDIR)/excluded
+
+ifneq ($(DEPFLAGS),)
+-include $(OBJS:.o=.d)
+endif
 
 clean:
 	rm -rf $(BUILDDIR)

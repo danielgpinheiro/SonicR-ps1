@@ -179,3 +179,124 @@ int32_t sr_sqrtF(int64_t n)
     const uint64_t r = mg > t * t + t ? t + 1 : t; /* round half up has no ties here */
     return (int32_t)(r >> g);
 }
+
+/* ---- exact binary32 on integers ---- */
+
+static int bitLen64(uint64_t v)
+{
+    int n = 0;
+    while (v) {
+        n++;
+        v >>= 1;
+    }
+    return n;
+}
+
+/* (-1)^neg * (mag + sticky) * 2^e, sticky = "something non-zero below the lowest bit of mag", rounded to 24 bits */
+static sr_f24 roundPack(int neg, uint64_t mag, int32_t e, int sticky)
+{
+    sr_f24 r = {0, 0};
+    if (mag == 0) return r;
+    const int n = bitLen64(mag);
+    if (n > 24) {
+        const int sh = n - 24;
+        const uint64_t rem = mag & ((1ull << sh) - 1), half = 1ull << (sh - 1);
+        uint64_t q = mag >> sh;
+        if (rem > half || (rem == half && (sticky || (q & 1)))) q++;
+        e += sh;
+        if (q == (1ull << 24)) {
+            q >>= 1;
+            e++;
+        }
+        mag = q;
+    } else if (n < 24) {
+        /* exact (sticky is never set with fewer than 24 bits: the callers keep enough) */
+        mag <<= 24 - n;
+        e -= 24 - n;
+    }
+    r.m = neg ? -(int32_t)mag : (int32_t)mag;
+    r.e = e;
+    return r;
+}
+
+sr_f24 sr_fBits(uint32_t bits)
+{
+    const int32_t ex = (int32_t)((bits >> 23) & 0xff);
+    sr_f24 r = {0, 0};
+    if (ex == 0) return r; /* zero (no subnormals here) */
+    const int32_t m = (int32_t)((bits & 0x7fffff) | 0x800000);
+    r.m = (bits >> 31) ? -m : m;
+    r.e = ex - 127 - 23;
+    return r;
+}
+
+uint32_t sr_fToBits(sr_f24 a)
+{
+    if (a.m == 0) return 0;
+    const uint32_t sign = a.m < 0 ? 0x80000000u : 0;
+    const uint32_t m = (uint32_t)(a.m < 0 ? -a.m : a.m);
+    return sign | ((uint32_t)(a.e + 23 + 127) << 23) | (m & 0x7fffff);
+}
+
+sr_f24 sr_fInt(int64_t v)
+{
+    return roundPack(v < 0, v < 0 ? 0ull - (uint64_t)v : (uint64_t)v, 0, 0);
+}
+
+sr_f24 sr_fScale(sr_f24 a, int k)
+{
+    if (a.m) a.e += k;
+    return a;
+}
+
+sr_f24 sr_fMul(sr_f24 a, sr_f24 b)
+{
+    if (!a.m || !b.m) {
+        sr_f24 z = {0, 0};
+        return z;
+    }
+    const uint64_t ma = (uint64_t)(a.m < 0 ? -a.m : a.m), mb = (uint64_t)(b.m < 0 ? -b.m : b.m);
+    return roundPack((a.m < 0) != (b.m < 0), ma * mb, a.e + b.e, 0);
+}
+
+sr_f24 sr_fSub(sr_f24 a, sr_f24 b)
+{
+    if (!b.m) return a;
+    b.m = -b.m;
+    if (!a.m) return b;
+    /* a + b with a the larger exponent */
+    if (a.e < b.e) {
+        const sr_f24 t = a;
+        a = b;
+        b = t;
+    }
+    const int32_t d = a.e - b.e;
+    if (d > 38) return a; /* |b| < 2^-14 ulp(a): the nearest float is a */
+    const int64_t va = (int64_t)a.m * ((int64_t)1 << d), vb = b.m;
+    const int64_t sum = va + vb;
+    return roundPack(sum < 0, sum < 0 ? 0ull - (uint64_t)sum : (uint64_t)sum, b.e, 0);
+}
+
+sr_f24 sr_fDiv(sr_f24 a, sr_f24 b)
+{
+    if (!a.m) return a;
+    const uint64_t ma = (uint64_t)(a.m < 0 ? -a.m : a.m), mb = (uint64_t)(b.m < 0 ? -b.m : b.m);
+    const uint64_t num = ma << 39; /* < 2^63 */
+    const uint64_t q = num / mb, rem = num % mb; /* q > 2^38: more than 24 bits */
+    return roundPack((a.m < 0) != (b.m < 0), q, a.e - b.e - 39, rem != 0);
+}
+
+int32_t sr_fTrunc(sr_f24 a)
+{
+    if (!a.m) return 0;
+    const int neg = a.m < 0;
+    const uint32_t m = (uint32_t)(neg ? -a.m : a.m);
+    uint32_t v;
+    if (a.e >= 0) {
+        if (a.e >= 8) return neg ? (int32_t)0x80000000u : 0x7fffffff; /* |a| >= 2^31 */
+        v = m << a.e;
+    } else {
+        v = a.e <= -24 ? 0 : m >> -a.e;
+    }
+    return neg ? -(int32_t)v : (int32_t)v;
+}
