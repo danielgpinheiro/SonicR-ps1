@@ -90,6 +90,7 @@ class World {
     const uint8_t *m_gvis = nullptr;
     const SrTexRef *m_gtrf = nullptr;
     const uint8_t *m_tmap = nullptr;
+    const SrGridLod *m_glod = nullptr; /* the ground LOD page (pack 6): far blocks as one quad; null = every tile */
     uint32_t m_gridBlocks[32] = {};     /* bit b of word r: 4 x 4-tile block (r, b) holds a tile that is drawn */
     /* Coarse object cells (P05b): the parts and decorations by the cell of their cull centre on an 8 x 8 grid over
      * the course, each cell bounded by a sphere that holds its objects' spheres for objectVisible's tests. A cell

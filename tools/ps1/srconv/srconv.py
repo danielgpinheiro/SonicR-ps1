@@ -181,6 +181,10 @@ def course_pack(c, lay):
                                         rgb=rgb15(0xE0, 0xE0, 0xE0), reserved=0)))
         secs.append(("GVIS", bytes(g["vis"][:120])))
         secs.append(("GTRF", F.pack_many("TexRef", [T.tile_texref(lay, t) for t in range(120)])))
+        if lay["lod"]:
+            (lx, ly), (cx, cy) = lay["lod"]["xy"], lay["lod"]["clut"]
+            secs.append(("GLOD", F.pack_rec("GridLod", tpage=T.tpage_word(lx, ly, 8), clut=T.clut_word(cx, cy),
+                                            x=lx, y=ly)))
     blob = F.build(F.KIND_COURSE, secs)
     stats = {"size": len(blob), "sections": {s: len(b) for s, b in secs}, "flat_faces": flat,
              "track_faces": len(pf), "strip_saving": len(pf) * (12 - F.size("StripFace")), "texrefs": len(trefs)}
@@ -257,7 +261,7 @@ def convert(cid, data, out, log):
                                          for p in lay["pages"]],
                 "blocks": [{"src": b, "depth": d, "at": w, "clut": cl} for b, d, w, cl in
                            zip(lay["blocks"], lay["depth"], lay["where"], lay["clut"])],
-                "tiles_clut": lay["tiles_clut"], "rects": rects, "stats": st}
+                "tiles_clut": lay["tiles_clut"], "rects": rects, "stats": st, "lod": lay["lod"]}
     with open(os.path.join(out, f"layout_{cid}.json"), "w") as fh:
         json.dump(lay_json, fh, indent=0, sort_keys=True)
     log(f"   {time.time() - t0:.0f} s")

@@ -1,6 +1,6 @@
-# Asset format — the packs `srconv` writes (format version 5)
+# Asset format — the packs `srconv` writes (format version 6)
 
-Date: 2026-11-15 (P04-A). Single definition: `tools/ps1/srconv/formats.py`; the console's header
+Date: 2026-11-15 (P04-A); format 6 (ground LOD page) 2026-11-16, P05b. Single definition: `tools/ps1/srconv/formats.py`; the console's header
 `source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
 to a record changes `VERSION` there, the header and this document in the same commit. The console's reader is
 `source/ps1/pack.{hh,cpp}`.
@@ -68,9 +68,11 @@ reference, every upload rectangle inside VRAM and outside the framebuffers and t
 | Atlas pages | from slot (320,0) on: 4-bit = one slot, 8-bit = two of one row | course textures, 32×32 cells merged into blocks of up to 2×2 cells |
 | Ground tiles | row 1, slots 7–8 (768,256) | two 4-bit pages, tile t at cell t % 64 (the game's layout), a CLUT per tile |
 | Sky | row 1, slots 9–10 (896,256) | one 8-bit page: the 832×64 half-resolution image as four 256×64 panels |
+| Ground LOD | the next two slots of one row after the atlas (P05b) | one 8-bit page, 2×2 texels a ground tile (the mean of each 16×16 quadrant without the key; transparent when under half opaque or the tile is not drawn), its 256-colour CLUT on the next strip row; far ground blocks are drawn from it as one quad (`docs/ps1/renderer.md`) |
 | System | row 0, slot 10 (960,0) 64×256 | the program's font (960,0) and the boot scene's texture (960,64); never a course page |
 
-`srconv.py vram --map` prints the map of every course and variant and checks overlaps (P04-A: 6–11 slots used;
+`srconv.py vram --map` prints the map of every course and variant and checks overlaps (P05b: 6–13 slots used, the
+LOD page included; P04-A: 6–11;
 with the system slot reserved, the shared sets of P04-B have at least 10 free slots: (768..959, 0) and
 (320..767, 256) in Regal Ruin, the fullest course).
 
@@ -222,6 +224,15 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `rgb` | `uint16_t` |
 | `reserved` | `uint16_t` |
 
+**GridLod** (8 bytes) — ground LOD page (P05b): texpage attribute (8-bit) and CLUT word; its VRAM position. Tile (column c, row r) is texels (2c .. 2c + 1, 2r .. 2r + 1); index 0 is transparent (tile not drawn)
+
+| Field | Type |
+|---|---|
+| `tpage` | `uint16_t` |
+| `clut` | `uint16_t` |
+| `x` | `uint16_t` |
+| `y` | `uint16_t` |
+
 **Sub** (12 bytes) — hidden-object sub-entry exactly as the game stores it: X, Z, -Y
 
 | Field | Type |
@@ -284,6 +295,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `GRID` | GridInfo | the ground grid (not on Radiant Emerald) |
 | `GVIS` | bytes | 120 bytes: tile t is drawn when byte t != 0 (the game's g_gridColorTable row) |
 | `GTRF` | TexRef | 120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT |
+| `GLOD` | GridLod | the ground LOD page: far blocks of 4 x 4 tiles drawn as one quad (the texture pack uploads it) |
 
 **Sections of a texture pack (kind 2)**
 

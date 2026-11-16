@@ -125,6 +125,8 @@ volatile uint32_t g_srExp; /* WP9 experiment: 1 no face loops, 2 return at once,
 volatile uint32_t g_srWorldFade;
 #if SR_TEST || SR_PERF
 volatile uint32_t g_srFlatPct; /* reserve step 1 (G1 ladder): faces past this share of the far distance drawn flat; 0 = off */
+volatile uint32_t g_srLodPct;  /* P05b: ground blocks wholly past this share of the far distance drawn from the LOD page;
+                                  0 = the default (kLodPct), 100 or more = off */
 #endif
 #endif
 
@@ -164,6 +166,7 @@ constexpr unsigned kMaxDepth = 7;
  * wholly past 0.9 culled (the game's rule). Measured on the 20 poses: 43 % of the drawn faces fade, +7 % CPU; the
  * band (3) costs 2 % more and draws a rectangle edge across the sky; 1 (cull only) shows the pop. P09 tunes the tone. */
 constexpr unsigned kFadeDefault = 2;
+constexpr unsigned kLodPct = 40; /* P05b: ground blocks wholly past 40 % of the far distance come from the LOD page */
 
 enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
 
@@ -1525,6 +1528,7 @@ bool World::bind(const uint8_t *pack) {
     m_gvis = sec(SRPK_ID('G', 'V', 'I', 'S'));
     m_gtrf = reinterpret_cast<const SrTexRef *>(sec(SRPK_ID('G', 'T', 'R', 'F')));
     m_tmap = sec(SRPK_ID('T', 'M', 'A', 'P'));
+    m_glod = reinterpret_cast<const SrGridLod *>(sec(SRPK_ID('G', 'L', 'O', 'D')));
     if (!m_gvis || !m_gtrf || !m_tmap) m_grid = nullptr;
     for (unsigned r = 0; r < 32; r++) {
         m_gridBlocks[r] = 0;
@@ -1548,6 +1552,50 @@ bool World::bind(const uint8_t *pack) {
         return false;
     }
     buildCells();
+    return true;
+}
+
+/* A far ground block (P05b, plan WP2: the Dreamcast port's LOD idea, render_grid_d3d.c) as one quad over its 4 x 4
+ * tiles, textured from the LOD page (2 x 2 texels a tile: texels 8 bc .. 8 bc + 7, 8 br .. 8 br + 7, inclusive as
+ * the tiles' references), corners in s_xy / s_z 0..3 = (x0, z0), (x1, z0), (x0, z1), (x1, z1). Skipped when wholly
+ * past the fog end or off the screen; false when the tiles must draw it (a corner near the eye or past the band
+ * depth, or too large for the GPU). Flat-textured in the grid colour, faded at the corners' mean depth. */
+bool lodBlock(Ctx &x, unsigned bc, unsigned br, uint32_t colour, uint32_t clut, uint32_t page) {
+    const int32_t z0 = s_z[0], z1 = s_z[1], z2 = s_z[2], z3 = s_z[3];
+    int32_t zmax = z0 > z1 ? z0 : z1, zmin = z0 < z1 ? z0 : z1;
+    const int32_t zmax2 = z2 > z3 ? z2 : z3, zmin2 = z2 < z3 ? z2 : z3;
+    if (zmax2 > zmax) zmax = zmax2;
+    if (zmin2 < zmin) zmin = zmin2;
+    if (zmin > x.fog1) {
+        x.far++;
+        return true;
+    }
+    if (zmin < kNearSz || zmax > x.outZ) return false;
+    const uint32_t *const xy = s_xy;
+    const unsigned st = screenTest(xy[0], xy[1], xy[3], xy[2]);
+    if (st == kOffScreen) return true;
+    if (st == kTooWide) return false;
+    uint32_t c = colour;
+    if (zmax > x.fadeZ) {
+        c = fadeGte(c, (z0 + z1 + z2 + z3) >> 2, x.fog0, x.fogK);
+        x.fogged++;
+    }
+    const uint32_t u0 = 8 * bc, u1 = u0 + 7, v0 = (8 * br) << 8, v1 = v0 + (7 << 8);
+    uint32_t *q = x.prims + x.used;
+    q[1] = 0x2c000000u | c;
+    q[2] = xy[0];
+    q[3] = u0 | v0 | clut;
+    q[4] = xy[1];
+    q[5] = u1 | v0 | page;
+    q[6] = xy[2];
+    q[7] = u0 | v1;
+    q[8] = xy[3];
+    q[9] = u1 | v1;
+    linkAt(x.ot + x.otLast, q, 9, 0);
+    x.used += 10;
+    x.faces++;
+    x.flat++;
+    x.gridTiles++;
     return true;
 }
 
@@ -1607,6 +1655,13 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
     const uint32_t colMask = (c1 - c0 == 31 ? ~0u : ((1u << (c1 - c0 + 1)) - 1)) << c0;
     /* objectVisible's tests per block with each row's y and z products computed once: a block adds only its own
      * x products (the same 32-bit sums, so the same decisions) */
+    unsigned lodPct = kLodPct;
+#if SR_TEST || SR_PERF
+    if (g_srLodPct) lodPct = g_srLodPct;
+#endif
+    const int32_t lodW = m_glod && lodPct < 100 ? cam.far8 * (int32_t)lodPct / 100 : 0x7fffffff;
+    static SrVertex lv[4 + 2];
+    const uint32_t lodClut = m_glod ? (uint32_t)m_glod->clut << 16 : 0, lodPage = m_glod ? (uint32_t)m_glod->tpage << 16 : 0;
     const int16_t *const cm = cull.m;
     const int32_t dy = -cull.y;
     const int32_t farR = cull.far8 + radius;
@@ -1642,6 +1697,20 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
                 continue;
             }
             blocks++;
+            if (bz - radius >= lodW) {
+                /* far: the block's four corners, one quad from the LOD page (or the tiles when it cannot) */
+                const int32_t xa = x0 >> 4, xb = (x0 + 4 * g.sx) >> 4, za = z0 >> 4, zb = (z0 + 4 * g.sz) >> 4;
+                lv[0] = {(int16_t)xa, 0, (int16_t)za, g.rgb};
+                lv[1] = {(int16_t)xb, 0, (int16_t)za, g.rgb};
+                lv[2] = {(int16_t)xa, 0, (int16_t)zb, g.rgb};
+                lv[3] = {(int16_t)xb, 0, (int16_t)zb, g.rgb};
+                transform(lv, 4);
+                if (lodBlock(x, bc, br, colour, lodClut, lodPage)) {
+                    SR_GLAP(2);
+                    continue;
+                }
+                x.verts = gv;
+            }
 #if WORLD_ASM
             /* built in registers and transformed at once (hot.S): the same records and SXY / SZ as below */
             s_xy = s_xySp;

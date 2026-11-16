@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 5  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9)
+VERSION = 6  # 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -63,6 +63,9 @@ RECORDS = {
                  "1/16 world units (game axes, the game's floats rounded); tile (row r, column c) spans x0 + c sx "
                  ".. + sx, z0 + r sz .. + sz at y = 0, its tile number TMAP[r * 256 + c], c and r < 128; rgb = the "
                  "game's grid colour (0xE0 grey, 15-bit)"),
+    "GridLod": ("<HHHH", ["tpage", "clut", "x", "y"],
+                "ground LOD page (P05b): texpage attribute (8-bit) and CLUT word; its VRAM position. Tile (column "
+                "c, row r) is texels (2c .. 2c + 1, 2r .. 2r + 1); index 0 is transparent (tile not drawn)"),
     "Sub": ("<iii", ["x", "z", "ny"], "hidden-object sub-entry exactly as the game stores it: X, Z, -Y"),
     # --- texture pack ---
     "TexInfo": ("<BBHHH", ["course", "variant", "nrects", "ntiles", "reserved"],
@@ -95,6 +98,8 @@ SECTIONS = {
         ("GRID", "GridInfo", "the ground grid (not on Radiant Emerald)"),
         ("GVIS", None, "120 bytes: tile t is drawn when byte t != 0 (the game's g_gridColorTable row)"),
         ("GTRF", "TexRef", "120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT"),
+        ("GLOD", "GridLod", "the ground LOD page: far blocks of 4 x 4 tiles drawn as one quad (the texture pack "
+                            "uploads it)"),
     ],
     KIND_TEX: [
         ("INFO", "TexInfo", "counts"),

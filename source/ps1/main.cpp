@@ -30,6 +30,7 @@ extern volatile uint32_t g_srExp;
 #if SR_TEST || SR_PERF
 extern volatile uint32_t g_srWorldFade;
 extern volatile uint32_t g_srFlatPct;
+extern volatile uint32_t g_srLodPct;
 #endif
 #include "gen/srpack.h"
 #include "pack.hh"
@@ -230,6 +231,7 @@ psyqo::Coroutine<> SrApp::boot() {
                     if ((flags >> 16) & 0xff) g_srFarPct = (flags >> 16) & 0xff;     /* --far */
                     if ((flags >> 24) & 0xff) g_srWorldFade = (flags >> 24) & 0xff; /* --fade */
                     g_srFlatPct = buf[10];                                          /* --flat (course word, byte 2) */
+                    if (buf[11]) g_srLodPct = buf[11];                              /* --lod (byte 3) */
 #endif
                 }
             }

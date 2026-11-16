@@ -11,7 +11,8 @@ VRAM (1024x512 halfwords), fixed for every course and variant:
     row 1, c 7-8     ground tiles: two 4-bit pages laid out as the game's (tile t at cell t % 64)
     row 0, c 10      system: the program's font at (960,0) 64x48 and the boot scene's test texture (960,64);
                      never a course page (main.cpp, demo.cpp place them there)
-    the rest         course atlas pages from slot 0: 4-bit = one slot, 8-bit = two slots of one row
+    the rest         course atlas pages from slot 0: 4-bit = one slot, 8-bit = two slots of one row, then the
+                     ground LOD page (P05b, courses with a grid): one 8-bit page, 2 x 2 texels a ground tile
   (P04-B adds the shared sets — racers, items, HUD — in the slots the course leaves free.)
 
 Colour: the game converts 24-bit texels to 15 bits by >> 3; so does the converter. Key green (r5 0, g5 31,
@@ -176,12 +177,25 @@ def layout(data, c):
             raise ValueError(f"{c['name']}: VRAM atlas slots exhausted")
         pg["xy"] = ATLAS_SLOTS[si]
         si += 2 if pg["depth"] == 8 else 1
-    # CLUTs: one 256-entry row per 8-bit page, then 16-entry CLUTs (one per 4-bit block, one per ground tile)
+    # the ground LOD page (P05b): the next 8-bit pair of slots after the atlas
+    lod = None
+    if c["map"] is not None:
+        if si + 1 < len(ATLAS_SLOTS) and ATLAS_SLOTS[si][1] != ATLAS_SLOTS[si + 1][1]:
+            si += 1
+        if si + 1 >= len(ATLAS_SLOTS):
+            raise ValueError(f"{c['name']}: VRAM slots exhausted at the ground LOD page")
+        lod = {"xy": ATLAS_SLOTS[si]}
+        si += 2
+    # CLUTs: one 256-entry row per 8-bit page (and the LOD page), then 16-entry CLUTs (one per 4-bit block, one
+    # per ground tile)
     row = 0
     for pg in pages:
         if pg["depth"] == 8:
             pg["clut"] = (0, CLUT_YS[row])
             row += 1
+    if lod:
+        lod["clut"] = (0, CLUT_YS[row])
+        row += 1
     small = []          # free 16-entry positions
     for r in range(CLUT_ROWS):
         y = CLUT_YS[r]
@@ -200,7 +214,7 @@ def layout(data, c):
     if k > len(small):
         raise ValueError(f"{c['name']}: CLUT strip full ({k} of {len(small)})")
     return {"blocks": blks, "depth": depth, "where": where, "pages": pages, "clut": clut, "stats": stats,
-            "tiles_clut": tiles_clut, "clut16_used": k, "clut16_free": len(small) - k}
+            "tiles_clut": tiles_clut, "clut16_used": k, "clut16_free": len(small) - k, "lod": lod}
 
 
 def fit(grid, w, h):
@@ -318,9 +332,49 @@ def tex_uploads(data, c, lay, vi):
                         bits |= 1 << i
                 mask += bits.to_bytes(4, "little")
         keymask = bytes(mask)
+        if lay["lod"]:
+            pal, texels, mean, p99 = lod_image(c, img)
+            errs.append(("ground LOD", 1, mean, p99))
+            put_clut(lay["lod"]["clut"], pal)
+            ups.append(lay["lod"]["xy"] + (128, 256, pack_texels(texels, 8)))
     ups.append((0, CLUT_YS[0], 320, 16, clut_strip[:320 * 16]))
     ups.append((0, CLUT_YS[16], 320, CLUT_ROWS - 16, clut_strip[320 * 16:]))
     return ups, keymask, errs
+
+
+def lod_image(c, img):
+    """The ground LOD image (P05b; the Dreamcast port's BuildGridLODTex, render_grid_d3d.c): 2 x 2 texels a ground
+    tile, tile (column x, row z) at texels (2x + qx, 2z + qy); a texel is the mean of quadrant (qx, qy) of the
+    tile's 32 x 32 texels without the key, or transparent when fewer than half are opaque or the tile is not
+    drawn (number >= 120 or hidden on this course). -> (256 CLUT words, 256 x 256 indices, mean, p99 error)."""
+    vis = C.grid_params(c["id"])["vis"]
+    quad = {}
+    for t in range(120):
+        tx, ty = t % 10, t // 10
+        px = img.rect(tx * 32, ty * 32, 32, 32)
+        for qy in range(2):
+            for qx in range(2):
+                acc, n = [0, 0, 0], 0
+                for j in range(16):
+                    for i in range(16):
+                        p = px[(qy * 16 + j) * 32 + qx * 16 + i]
+                        if p == KEY:
+                            continue
+                        for k in range(3):
+                            acc[k] += p[k]
+                        n += 1
+                quad[t, qx, qy] = KEY if n < 128 else tuple(a // n for a in acc)
+    tmap = c["map"]
+    cols = []
+    for z in range(128):
+        for qy in range(2):
+            for x in range(128):
+                t = tmap[z * 256 + x]
+                for qx in range(2):
+                    cols.append(quad[t, qx, qy] if t < 120 and vis[t] else KEY)
+    pal, idx, mean, p99, _hk = quantise(cols + [KEY], 256)  # one key texel more: index 0 is always the key
+    idx = idx[:-1]
+    return [word(pal[j], True, j) for j in range(len(pal))] + [0] * (256 - len(pal)), idx, mean, p99
 
 
 def place(texels, lay, i, idx):

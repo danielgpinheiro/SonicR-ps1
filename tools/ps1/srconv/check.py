@@ -306,8 +306,9 @@ def vram(out, show):
             p4 = sum(1 for p in lay["pages"] if p["depth"] == 4)
             p8 = len(lay["pages"]) - p4
             tiles = 2 if lay["tiles_clut"] else 0
-            used = p4 + 2 * p8 + tiles + 2
-            free = 512 - len(lay["tiles_clut"]) - sum(1 for b in lay["blocks"] if b["depth"] == 4) - 16 * p8
+            lod = 1 if lay.get("lod") else 0
+            used = p4 + 2 * p8 + tiles + 2 + 2 * lod
+            free = 512 - len(lay["tiles_clut"]) - sum(1 for b in lay["blocks"] if b["depth"] == 4) - 16 * (p8 + lod)
             print(f"| {cid} | {T.VARIANTS[vi]} | {p4} | {p8} | {used} | "
                   f"{len(lay['tiles_clut']) + sum(1 for b in lay['blocks'] if b['depth'] == 4)} / {free} | "
                   f"{'OK' if not bad else '; '.join(bad)} |")

@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 5
+#define SRPK_VERSION 6
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -157,6 +157,15 @@ struct SrGridInfo {
 };
 static_assert(sizeof(struct SrGridInfo) == 20, "SrGridInfo");
 
+/* ground LOD page (P05b): texpage attribute (8-bit) and CLUT word; its VRAM position. Tile (column c, row r) is texels (2c .. 2c + 1, 2r .. 2r + 1); index 0 is transparent (tile not drawn) */
+struct SrGridLod {
+    uint16_t tpage;
+    uint16_t clut;
+    uint16_t x;
+    uint16_t y;
+};
+static_assert(sizeof(struct SrGridLod) == 8, "SrGridLod");
+
 /* hidden-object sub-entry exactly as the game stores it: X, Z, -Y */
 struct SrSub {
     int32_t x;
@@ -199,8 +208,8 @@ struct SrSkyInfo {
 static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 
 /* Section ids of each kind in file order (a pack may leave one out, never reorder them). */
-#define SRPK_NSEC_COURSE 17
-static const uint32_t srpkSectionsCourse[17] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F')};
+#define SRPK_NSEC_COURSE 18
+static const uint32_t srpkSectionsCourse[18] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D')};
 #define SRPK_NSEC_TEX 4
 static const uint32_t srpkSectionsTex[4] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M')};
 #define SRPK_NSEC_SKY 2
