@@ -59,7 +59,13 @@ Mix_Chunk *Mix_LoadWAV(const char *file)
     uint64_t frames = dataLen / (channels * (bits / 8));
     Mix_Chunk *chunk = calloc(1, sizeof(*chunk));
     chunk->alen = (Uint32)(frames * 44100u / rate) * 4u;
+#ifdef SONICR_PS1_CONSOLE
+    /* P07 console: no mixer runs, and nothing but the audio-thread resampler (never called there) reads the
+     * silent samples, which would not fit in 2 MiB (176 KiB a second); alen is kept for the logged lengths */
+    chunk->abuf = NULL;
+#else
     chunk->abuf = calloc(1, chunk->alen ? chunk->alen : 4);
+#endif
     chunk->allocated = 1;
     chunk->volume = MIX_MAX_VOLUME;
     return chunk;

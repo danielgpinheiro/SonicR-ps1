@@ -128,7 +128,22 @@ void DemoScene::frame() {
     /* P07: one game frame on its fiber (fiber.hh); it comes back at its frame wait */
 #if SR_GAME
     if (g_srGame == 1) {
-        if (fiberResume() == kFiberDone) g_srGame = 2;
+        /* a CD wait (game/cdfile.cpp) comes back here at once: run the callbacks and resume until the game reaches
+         * its frame wait, or this frame's first vertical blank has passed */
+        FiberState st = fiberResume();
+        while (st == kFiberWaitingFile && gpu().getFrameCount() == flip) {
+            gpu().pumpCallbacks();
+            st = fiberResume();
+        }
+#if SR_TEST
+        /* gametest runs its ticks back to back (the oracle's virtual clock paces the game, not the vertical blank):
+         * game frames until this frame's two vertical blanks have passed */
+        while ((st == kFiberWaitingFile || st == kFiberYielded) && gpu().getFrameCount() - flip < 2) {
+            gpu().pumpCallbacks();
+            st = fiberResume();
+        }
+#endif
+        if (st == kFiberDone) g_srGame = 2;
         if (fiberGuardBroken()) stop("game stack overflow");
     }
 #endif

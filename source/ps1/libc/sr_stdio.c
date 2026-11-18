@@ -21,7 +21,9 @@ struct sr_file {
     void *h;
     long pos, size;
     unsigned char write, eof, err, used;
+    char name[20]; /* the path's tail, for the message when the table is full */
 };
+void sr_consoleStop(const char *why); /* game/platform_ps1.c: red screen, never returns */
 
 #define SR_MAX_FILES 8
 #define SR_MAX_DEVICES 4
@@ -52,7 +54,12 @@ FILE *fopen(const char *path, const char *mode)
             break;
         }
     }
-    if (!f) return NULL;
+    if (!f) { /* a full table is a leak or a limit, never "file not found" */
+        static char msg[SR_MAX_FILES * 22 + 40];
+        int n = snprintf(msg, sizeof(msg), "stdio: no free FILE for %s; open:", path);
+        for (int i = 0; i < SR_MAX_FILES && n < (int)sizeof(msg) - 22; i++) n += snprintf(msg + n, sizeof(msg) - n, " %s", s_files[i].name);
+        sr_consoleStop(msg);
+    }
     for (int d = 0; d < s_ndevs; d++) {
         long size = 0;
         if (write && !s_devs[d]->write) continue;
@@ -65,6 +72,8 @@ FILE *fopen(const char *path, const char *mode)
             f->size = size;
             f->write = (unsigned char)write;
             f->used = 1;
+            size_t len = strlen(path);
+            strncpy(f->name, len >= sizeof(f->name) ? path + len - (sizeof(f->name) - 1) : path, sizeof(f->name) - 1);
             return f;
         }
     }

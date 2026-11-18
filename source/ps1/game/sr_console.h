@@ -14,6 +14,7 @@ uint16_t sr_consolePadBits(void);                      /* pad 1 as the game's PA
 void sr_consoleYield(void);                            /* end of a game frame: back to the psyqo frame loop */
 void sr_consoleFileWait(void);                         /* the CD device waits: back to the frame loop until it answers */
 int sr_game_main(int argc, char *argv[]);              /* main.c under SONICR_PS1_CONSOLE */
+int sr_testMain(int argc, char *argv[]);               /* gametest: the run from the disc's SRTEST (testmode.c) */
 #ifdef __cplusplus
 }
 #endif

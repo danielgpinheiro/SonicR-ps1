@@ -326,6 +326,12 @@ void RenderEnvMappedModel3D(int xOff, int yOff, int zBase, int rotA,
     if (g_tpageStateArray[g_tpageParallax2] != 4) {
         return;
     }
+#ifdef SR_NODRAW
+    /* P07 console (D27): drawing only. The body saves and restores the viewport globals it changes and keeps
+     * nothing else (its scratch is local), so it is left out; the NODRAW twin suite proves the trace unchanged.
+     * In soft double on the R3000A it cost about five vertical blanks a title-screen tick. */
+    return;
+#endif
 
     /* 0x46876a-0x4687a0: save 5 viewport globals.
      * g_projScaleX (0x6e98ec, saved to ebp-0xf0) is preserved even though

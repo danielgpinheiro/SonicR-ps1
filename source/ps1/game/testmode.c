@@ -1,0 +1,224 @@
+/*
+ * gametest (P07 WP4): the oracle's input-log runs on the console, and their trace as CRCs.
+ *
+ * The disc's SRTEST directory (tools/ps1/ps1_trace.sh) carries one run: RUN.TXT (the oracle's run file, as
+ * tools/ps1/oracle.sh writes it, with game=. and out=OUT), INPUT.TXT (the input script, when the log has one),
+ * ARGS.TXT (the game's command line: --unlock or nothing) and RING.TXT (optional: the first trace row the ring
+ * keeps), PROF.TXT (optional: arms the PC sampler, game/pc_sampler.cpp). sr_testMain reads them, then runs the game's main() exactly as the twin does: the oracle layer is linked
+ * unchanged (oracle.c, trace.c, platform_oracle.c), so the trace rows are the same bytes.
+ *
+ * Its outputs (OUT/...) go to a write device here instead of files:
+ *   OUT/t.bin      the trace: header CRC, then a running CRC-32 over the rows, kept every kTraceStep rows
+ *                  (g_srTraceCk), and a ring of kRingRows full rows from g_srTrace[kTrRingAt] on (g_srTraceRing)
+ *   OUT/sound.log  the sound log: a running CRC-32 over its bytes, kept at every kSoundStep frames (the CRC of the
+ *                  lines of the frames before; g_srSoundCk)
+ *   anything else  counted and dropped (oracle.log, menu.log)
+ * tools/ps1/trace.py ck computes the same numbers from the oracle's trace and sound log.
+ * The run ends in exit() (oracle_exit): g_srTrace[kTrDone] = 0x100 | status; the game's fiber then only yields.
+ */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pack_core.h"
+#include "game/sr_console.h"
+
+enum { kTraceStep = 8, kTraceCks = 1100, kSoundStep = 256, kSoundCks = 80, kRingRows = 8, kRingBytes = 1536 };
+enum {
+    kTrDone,      /* 0x100 | exit status once the run has ended */
+    kTrHeaderCrc, /* CRC-32 of the trace header text */
+    kTrRowBytes,  /* bytes per row (from the header) */
+    kTrRows,      /* rows written */
+    kTrCrc,       /* running CRC of every row */
+    kTrRingAt,    /* first row of the ring (RING.TXT) */
+    kTrRingRows,  /* rows in the ring */
+    kTrSoundBytes,
+    kTrSoundLines,
+    kTrSoundCrc,
+    kTrDropped,   /* bytes written to other OUT/ files */
+    kTrCount
+};
+volatile uint32_t g_srTrace[kTrCount];
+volatile uint32_t g_srTraceCk[kTraceCks]; /* [k] = running row CRC after rows 0 .. (k+1)*kTraceStep - 1 */
+volatile uint32_t g_srSoundCk[kSoundCks]; /* [k] = sound CRC of the lines of frames < (k+1)*kSoundStep */
+uint8_t g_srTraceRing[kRingRows][kRingBytes];
+
+/* ---- the sink device ---- */
+enum { kSinkTrace = 1, kSinkSound, kSinkOther };
+static struct {
+    uint8_t hdr[12];
+    unsigned hdrHave, textLen, textHave;
+    uint32_t textCrc;
+    unsigned rowHave;
+    uint32_t rowCrc;
+    int parsing; /* the header text is being read: parse the field sizes as it comes */
+    char field[16];
+    unsigned fieldLen;
+} s_tr;
+static struct {
+    uint32_t crc;
+    long lineFrame; /* frame number of the line being written (-1: at a line start) */
+    unsigned nextCk;
+    int inNumber;
+} s_snd = {0, -1, 0, 0};
+
+static void *sinkOpen(const char *path, int write, long *size)
+{
+    (void)size;
+    if (!write || strncmp(path, "OUT/", 4) != 0) return NULL;
+    if (!strcmp(path + 4, "t.bin")) return (void *)(uintptr_t)kSinkTrace;
+    if (!strcmp(path + 4, "sound.log")) return (void *)(uintptr_t)kSinkSound;
+    return (void *)(uintptr_t)kSinkOther;
+}
+
+static void headerField(void)
+{
+    /* "name:u32" etc.: the row size is the sum of the types */
+    s_tr.field[s_tr.fieldLen] = 0;
+    char *t = strchr(s_tr.field, ':');
+    if (t) g_srTrace[kTrRowBytes] += (t[2] == '3') ? 4 : 2;
+    s_tr.fieldLen = 0;
+}
+
+static void traceRowByte(const uint8_t *p, unsigned n)
+{
+    while (n) {
+        const unsigned rowBytes = g_srTrace[kTrRowBytes];
+        unsigned take = rowBytes - s_tr.rowHave;
+        if (take > n) take = n;
+        const uint32_t row = g_srTrace[kTrRows];
+        if (row >= g_srTrace[kTrRingAt] && row < g_srTrace[kTrRingAt] + kRingRows && rowBytes <= kRingBytes)
+            memcpy(&g_srTraceRing[row - g_srTrace[kTrRingAt]][s_tr.rowHave], p, take);
+        g_srTrace[kTrCrc] = sr_crc32(p, take, g_srTrace[kTrCrc]);
+        s_tr.rowHave += take;
+        p += take;
+        n -= take;
+        if (s_tr.rowHave == rowBytes) {
+            s_tr.rowHave = 0;
+            g_srTrace[kTrRows] = row + 1;
+            if (row >= g_srTrace[kTrRingAt] && row < g_srTrace[kTrRingAt] + kRingRows) g_srTrace[kTrRingRows]++;
+            if ((row + 1) % kTraceStep == 0 && (row + 1) / kTraceStep - 1 < kTraceCks)
+                g_srTraceCk[(row + 1) / kTraceStep - 1] = g_srTrace[kTrCrc];
+        }
+    }
+}
+
+static void traceWrite(const uint8_t *p, unsigned n)
+{
+    while (n) {
+        if (s_tr.hdrHave < 12) { /* "SRTRACE1" + text length */
+            s_tr.hdr[s_tr.hdrHave++] = *p++;
+            n--;
+            if (s_tr.hdrHave == 12) memcpy(&s_tr.textLen, s_tr.hdr + 8, 4);
+            continue;
+        }
+        if (s_tr.textHave < s_tr.textLen) {
+            char c = (char)*p;
+            g_srTrace[kTrHeaderCrc] = sr_crc32(p, 1, g_srTrace[kTrHeaderCrc]);
+            s_tr.textHave++;
+            p++;
+            n--;
+            if (c == ',') headerField();
+            else if (c == ':') s_tr.fieldLen = 0, s_tr.field[s_tr.fieldLen++] = c; /* keep ":type" only */
+            else if (s_tr.fieldLen < sizeof(s_tr.field) - 1) s_tr.field[s_tr.fieldLen++] = c;
+            if (s_tr.textHave == s_tr.textLen) headerField();
+            continue;
+        }
+        if (!g_srTrace[kTrRowBytes]) sr_consoleStop("trace: no fields in the header");
+        traceRowByte(p, n);
+        return;
+    }
+}
+
+static void soundCheckpoints(long frame)
+{
+    while (frame >= (long)(s_snd.nextCk + 1) * kSoundStep && s_snd.nextCk < kSoundCks)
+        g_srSoundCk[s_snd.nextCk++] = s_snd.crc;
+}
+
+static void soundWrite(const uint8_t *p, unsigned n)
+{
+    for (unsigned i = 0; i < n; i++) {
+        const uint8_t c = p[i];
+        if (s_snd.lineFrame < 0) { /* a line starts: its frame number decides the checkpoints before it */
+            s_snd.lineFrame = 0;
+            s_snd.inNumber = 1;
+        }
+        if (s_snd.inNumber) {
+            if (c >= '0' && c <= '9') s_snd.lineFrame = s_snd.lineFrame * 10 + (c - '0');
+            else {
+                s_snd.inNumber = 0;
+                soundCheckpoints(s_snd.lineFrame);
+                /* the line's bytes so far (its number) were not yet in the CRC: add them now */
+                char num[16];
+                int k = snprintf(num, sizeof(num), "%ld", s_snd.lineFrame);
+                s_snd.crc = sr_crc32((const uint8_t *)num, (uint32_t)k, s_snd.crc);
+            }
+        }
+        if (!s_snd.inNumber) s_snd.crc = sr_crc32(&c, 1, s_snd.crc);
+        g_srTrace[kTrSoundBytes]++;
+        if (c == '\n') {
+            g_srTrace[kTrSoundLines]++;
+            s_snd.lineFrame = -1;
+        }
+    }
+    g_srTrace[kTrSoundCrc] = s_snd.crc;
+}
+
+static long sinkWrite(void *h, const void *buf, long n)
+{
+    switch ((uintptr_t)h) {
+    case kSinkTrace: traceWrite((const uint8_t *)buf, (unsigned)n); break;
+    case kSinkSound: soundWrite((const uint8_t *)buf, (unsigned)n); break;
+    default: g_srTrace[kTrDropped] += (uint32_t)n; break;
+    }
+    return n;
+}
+
+static const sr_fdev kSink = {sinkOpen, NULL, sinkWrite, NULL};
+
+/* ---- the run ---- */
+static void endRun(int status)
+{
+    soundCheckpoints(1L << 30); /* the checkpoints after the last line */
+    g_srTrace[kTrDone] = 0x100u | (uint32_t)(status & 0xff);
+    for (;;) sr_consoleYield();
+}
+
+static long readSmall(const char *path, char *buf, long cap)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    long n = (long)fread(buf, 1, (size_t)cap - 1, f);
+    fclose(f);
+    buf[n < 0 ? 0 : n] = 0;
+    return n;
+}
+
+void sr_pcSamplerInstall(void); /* pc_sampler.cpp */
+
+int sr_testMain(int argc, char *argv[])
+{
+    static char args[64], ring[16];
+    static char *av[6];
+    static const char *const env[] = {"SR_ORACLE_RUN=SRTEST/RUN.TXT", NULL};
+    (void)argc;
+    sr_setExitHandler(endRun);
+    sr_stdioAddDevice(&kSink);
+    sr_setEnv(env);
+    if (readSmall("SRTEST/RING.TXT", ring, sizeof(ring)) > 0) g_srTrace[kTrRingAt] = (uint32_t)atoi(ring);
+    if (readSmall("SRTEST/PROF.TXT", ring, sizeof(ring)) >= 0) sr_pcSamplerInstall();
+    int n = 0;
+    av[n++] = argv[0];
+    if (readSmall("SRTEST/ARGS.TXT", args, sizeof(args)) > 0) {
+        for (char *t = args; *t && n < 5;) {
+            while (*t == ' ' || *t == '\r' || *t == '\n') *t++ = 0;
+            if (!*t) break;
+            av[n++] = t;
+            while (*t && *t != ' ' && *t != '\r' && *t != '\n') t++;
+        }
+    }
+    av[n] = NULL;
+    exit(sr_game_main(n, av));
+}

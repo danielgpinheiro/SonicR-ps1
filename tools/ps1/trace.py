@@ -8,6 +8,9 @@
   trace.py summary F               per race: ticks, laps and progress of each racer
   trace.py path F [--racer N] [--every N] [--race N]
                                    one lap of a racer's line, for the oracle's autopilot
+  trace.py ck F SOUND              the console's check numbers (source/ps1/game/testmode.c) as JSON: header CRC,
+                                   row size, rows, CRC-32 of the rows (running, every 8 rows), sound-log CRC (at
+                                   every 256 frames), bytes and lines
 
 A trace is "SRTRACE1", a u32 header length, the header text ("name:type,..." with
 types i32 u32 i16 u16, little endian, no padding), then fixed-width rows.
@@ -174,9 +177,41 @@ def cmd_path(args):
     return 0
 
 
+TRACE_STEP, TRACE_CKS, SOUND_STEP, SOUND_CKS = 8, 1100, 256, 80  # = source/ps1/game/testmode.c
+
+
+def cmd_ck(args):
+    import json
+    import zlib
+    with open(args[0], "rb") as f:
+        data = f.read()
+    (hlen,) = struct.unpack_from("<I", data, 8)
+    t = Trace(args[0])
+    size = t.struct.size
+    crc, cks = 0, []
+    for i in range(t.rows):
+        crc = zlib.crc32(t.body[i * size:(i + 1) * size], crc)
+        if (i + 1) % TRACE_STEP == 0 and len(cks) < TRACE_CKS:
+            cks.append(crc)
+    scrc, sck, nbytes, nlines = 0, [], 0, 0
+    with open(args[1], "rb") as f:
+        for line in f.read().splitlines(keepends=True):
+            frame = int(line.split(b" ", 1)[0])
+            while frame >= (len(sck) + 1) * SOUND_STEP and len(sck) < SOUND_CKS:
+                sck.append(scrc)
+            scrc = zlib.crc32(line, scrc)
+            nbytes += len(line)
+            nlines += line.endswith(b"\n")
+    while len(sck) < SOUND_CKS:
+        sck.append(scrc)
+    print(json.dumps({"header_crc": zlib.crc32(data[12:12 + hlen]), "row_bytes": size, "rows": t.rows, "crc": crc,
+                      "trace_ck": cks, "sound_bytes": nbytes, "sound_lines": nlines, "sound_crc": scrc,
+                      "sound_ck": sck}))
+
+
 def main(argv):
     cmds = {"info": cmd_info, "print": cmd_print, "diff": cmd_diff, "summary": cmd_summary,
-            "path": cmd_path}
+            "path": cmd_path, "ck": cmd_ck}
     if len(argv) < 3 or argv[1] not in cmds:
         print(__doc__)
         return 64

@@ -26,6 +26,10 @@
 #include "demo.hh"
 #include "fiber.hh"
 #include "game/sr_console.h"
+#if SR_GAME
+#include "game/cdfile.hh"
+#include "libc/include/sr_fdev.h"
+#endif
 #if SR_PERF
 extern volatile uint32_t g_srExp;
 #endif
@@ -68,6 +72,11 @@ volatile uint32_t g_srPerfBuild = 1; /* `make dist` refuses an EXE with this sym
 namespace {
 
 constexpr uint32_t kTestBytes = 65536;
+
+#if SR_GAME
+/* the game's stdout / stderr: to the TTY (psyqo's printf; seen in the headless runner's log) */
+void ttyOut(const char *s, int n) { printf("%.*s", n, s); }
+#endif
 
 class SrApp final : public psyqo::Application {
     void prepare() override;
@@ -262,10 +271,15 @@ psyqo::Coroutine<> SrApp::boot() {
 #if SR_GAME
     {
         psyqo::ISO9660Parser::DirEntry e;
-        if ((co_await m_iso.getDirentry("SONICR.BIT;1", &e)) && e.type == psyqo::ISO9660Parser::DirEntry::FILE) {
+        const bool scanned = co_await sr::cdFilesScan(m_iso);
+        printf("SONICR files: %u in %u directories%s\n", (unsigned)g_srCd[0], (unsigned)g_srCd[1],
+               scanned ? "" : ", scan FAILED");
+        if (scanned && (co_await m_iso.getDirentry("GENERAL/SONICR.BIT;1", &e)) &&
+            e.type == psyqo::ISO9660Parser::DirEntry::FILE) {
             static char arg0[] = "sonicr";
             static char *argv[] = {arg0, nullptr};
-            sr::fiberStart(sr_game_main, 1, argv);
+            sr_stdioSetConsole(ttyOut);
+            sr::fiberStart(SR_TEST ? sr_testMain : sr_game_main, 1, argv);
             g_srGame = 1;
             printf("SONICR game: started\n");
         }

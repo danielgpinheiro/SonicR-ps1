@@ -39,6 +39,45 @@ static void copy_str(char *dst, size_t n, const char *src)
     snprintf(dst, n, "%s", src);
 }
 
+#ifdef SONICR_PS1_CONSOLE
+/* The console's gametest (P07 WP4): 2 MiB has no room for the script expanded per frame (course 5: 82 KiB, twice
+ * that while realloc grows it), so it keeps the script's lines as runs, which the recorded logs write in frame
+ * order without overlaps (checked here), and oracle_pads walks them forward. Same pad words on every frame; the
+ * oracle and the twin never compile this. */
+static struct ScriptRun { long start, end; unsigned short w[4]; } *s_runs;
+static long s_nruns, s_runAt;
+
+static void load_script(const char *path)
+{
+    FILE *f = fopen(path, "r");
+    if (!f) {
+        fprintf(stderr, "oracle: cannot open input script %s\n", path);
+        exit(2);
+    }
+    char line[256];
+    long lines = 0;
+    while (fgets(line, sizeof(line), f)) lines++;
+    s_runs = malloc((size_t)(lines ? lines : 1) * sizeof(*s_runs));
+    if (!s_runs) exit(2);
+    fseek(f, 0, SEEK_SET);
+    while (fgets(line, sizeof(line), f)) {
+        long start, count;
+        unsigned int w[4] = {0, 0, 0, 0};
+        if (line[0] == '#' || line[0] == '\n') continue;
+        int n = sscanf(line, "%ld %ld %x %x %x %x", &start, &count, &w[0], &w[1], &w[2], &w[3]);
+        if (n < 3 || start < 0 || count < 1 || (s_nruns && start < s_runs[s_nruns - 1].end)) {
+            fprintf(stderr, "oracle: bad input script line (the console needs runs in order): %s", line);
+            exit(2);
+        }
+        struct ScriptRun *r = &s_runs[s_nruns++];
+        r->start = start;
+        r->end = start + count;
+        for (int k = 0; k < 4; k++) r->w[k] = (unsigned short)w[k];
+        if (r->end > s_scriptFrames) s_scriptFrames = r->end;
+    }
+    fclose(f);
+}
+#else
 static void load_script(const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -71,6 +110,7 @@ static void load_script(const char *path)
     }
     fclose(f);
 }
+#endif
 
 const OracleCfg *oracle_cfg(void)
 {
@@ -229,7 +269,13 @@ void oracle_pads(unsigned short pad[4])
     oracle_cfg();
     if (s_padFrame != s_frame) {
         s_padFrame = s_frame;
+#ifdef SONICR_PS1_CONSOLE
+        while (s_runAt < s_nruns && s_runs[s_runAt].end <= s_frame) s_runAt++;
+        const int on = s_runAt < s_nruns && s_runs[s_runAt].start <= s_frame;
+        for (int k = 0; k < 4; k++) s_pad[k] = on ? s_runs[s_runAt].w[k] : 0;
+#else
         for (int k = 0; k < 4; k++) s_pad[k] = s_frame < s_scriptFrames ? s_script[s_frame][k] : 0;
+#endif
         if (s_cfg.autopilot && s_cfg.path[0]) s_pad[0] |= oracle_bot_pad();
     }
     memcpy(pad, s_pad, sizeof(s_pad));

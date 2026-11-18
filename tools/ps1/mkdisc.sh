@@ -1,5 +1,5 @@
 #!/bin/bash
-# Masters build/ps1/<kind>/game.bin + game.cue for one build kind (release | test | perf).
+# Masters build/ps1/<kind>/game.bin + game.cue for one build kind (release | test | perf | game | gametest).
 #
 #   tools/ps1/mkdisc.sh [KIND]
 #
@@ -82,6 +82,37 @@ if [ -f "$CAM" ]; then
 "
 fi
 
+# P07 game kinds: every course and texture pack at the root, and the game's own files mirrored from the user's
+# install (tools/ps1/game_disc.py; the data is checked against the manifest first).
+GAMEXML=""
+case "$KIND" in game | gametest)
+    [ -f "$PACKDIR/CRS5.PAK" ] || { echo "mkdisc.sh: $KIND needs the converter's packs (srconv.py all)" >&2; exit 1; }
+    tools/ps1/check_data.sh ../SonicR_Data >"$OUT/check_data.log" 2>&1 || {
+        echo "mkdisc.sh: the data does not match the manifest:" >&2; tail -5 "$OUT/check_data.log" >&2; exit 1; }
+    for p in $(cd "$PACKDIR" && ls CRS?.PAK TEX??.PAK); do
+        case " ${PACKS[*]} " in *" $p "*) continue ;; esac
+        PACKXML="$PACKXML			<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
+"
+    done
+    GAMEXML=$(python3 -I tools/ps1/game_disc.py ../SonicR_Data tools/ps1/game_files.txt "$DATE" 2>"$OUT/game_disc.log") || {
+        cat "$OUT/game_disc.log" >&2; exit 1; }
+    python3 -I tools/ps1/game_disc.py --sizes ../SonicR_Data >"$ISO/MUSIC.SZ"
+    GAMEXML="$GAMEXML
+			<file name=\"MUSIC.SZ\" type=\"data\" source=\"$ROOT/$ISO/MUSIC.SZ\" date=\"$DATE\"/>
+"
+    # gametest: the run of tools/ps1/ps1_trace.sh (SRTEST_DIR: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT)
+    if [ "$KIND" = gametest ] && [ -n "${SRTEST_DIR:-}" ]; then
+        GAMEXML="$GAMEXML			<dir name=\"SRTEST\">
+"
+        for f in "$SRTEST_DIR"/*; do
+            GAMEXML="$GAMEXML				<file name=\"$(basename "$f")\" type=\"data\" source=\"$(cd "$(dirname "$f")" && pwd)/$(basename "$f")\" date=\"$DATE\"/>
+"
+        done
+        GAMEXML="$GAMEXML			</dir>
+"
+    fi ;;
+esac
+
 printf 'BOOT = cdrom:\\SONICR.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n' >"$ISO/SYSTEM.CNF"
 python3 tools/ps1/gen_version.py "$ISO/VERSION.TXT" "$ROOT" >/dev/null
 
@@ -95,7 +126,7 @@ cat >"$OUT/disc.xml" <<XML
 			<file name="SONICR.EXE" type="data" source="$ROOT/$EXE" date="$DATE"/>
 			<file name="VERSION.TXT" type="data" source="$ROOT/$ISO/VERSION.TXT" date="$DATE"/>
 			<file name="TEST.BIN" type="data" source="$ROOT/$ISO/TEST.BIN" date="$DATE"/>
-${PACKXML}			<file name="PAD.BIN" type="data" source="$ROOT/$ISO/PAD.BIN" date="$DATE"/>
+${PACKXML}${GAMEXML}			<file name="PAD.BIN" type="data" source="$ROOT/$ISO/PAD.BIN" date="$DATE"/>
 		</directory_tree>
 	</track>
 </iso_project>

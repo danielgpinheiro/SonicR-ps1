@@ -1,0 +1,162 @@
+#!/bin/bash
+# P07 WP4: one input log on the console against the oracle's trace.
+#
+#   tools/ps1/ps1_trace.sh NAME [--ring ROW] [--vsyncs N] [--timeout S] [--bios PATH] [--prof] [--keep]
+#
+# --prof arms the PC sampler (source/ps1/game/pc_sampler.cpp) and prints the functions with the most samples.
+# NAME is a log of tests/ps1/inputs (or "attract"), run with the keys tools/ps1/twin_suite.sh gives it. The script
+# writes the run (build/ps1/gametest/srtest/NAME: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT), masters the gametest disc
+# with it, boots it headless (tools/ps1/headless.sh), reads the check words from the RAM dump at the end
+# (source/ps1/game/testmode.c) and compares them with `trace.py ck` of the oracle's cached trace and sound log
+# (build/twin/ref/<oracle hash>; tools/ps1/twin_suite.sh --only NAME makes it when missing).
+# On a trace mismatch it names the first block of 8 rows that differs; --ring ROW then keeps 8 full rows from ROW
+# and diffs them field by field against the oracle.
+# Exit 0 PASS, 1 FAIL, 2 setup or run problem.
+set -uo pipefail
+cd "$(dirname "$0")/../.."
+NAME=${1:?usage: ps1_trace.sh NAME [--ring ROW] [--vsyncs N] [--timeout S] [--bios PATH] [--keep]}
+shift
+RING=; VSYNCS=; TIMEOUT=; KEEP=0; PROF=0; HLARGS=()
+while [ $# -gt 0 ]; do
+    case "$1" in
+    --ring) RING=${2:?}; shift 2 ;;
+    --vsyncs) VSYNCS=${2:?}; shift 2 ;;
+    --timeout) TIMEOUT=${2:?}; shift 2 ;;
+    --bios) HLARGS+=(--bios "${2:?}"); shift 2 ;;
+    --keep) KEEP=1; shift ;;
+    --prof) PROF=1; shift ;;
+    *) echo "ps1_trace.sh: unknown option $1" >&2; exit 4 ;;
+    esac
+done
+
+ORACLE=build/oracle/sonicr_oracle
+[ -x $ORACLE ] || make -C source/sdl ORACLE=1 -j8 CC=/usr/bin/clang >/dev/null || exit 2
+REF=build/twin/ref/$(shasum $ORACLE | cut -c1-12)
+if [ ! -s "$REF/$NAME.bin" ] || [ ! -f "$REF/$NAME.sound" ]; then
+    tools/ps1/twin_suite.sh --only "$NAME" >/dev/null 2>&1
+    [ -s "$REF/$NAME.bin" ] || { echo "ps1_trace.sh: no oracle trace for $NAME in $REF" >&2; exit 2; }
+fi
+
+# the run, as twin_suite.sh runs it
+DIR=build/ps1/gametest/srtest/$NAME
+rm -rf "$DIR"; mkdir -p "$DIR"
+LOG=tests/ps1/inputs/$NAME.txt
+{
+    echo "game=."
+    echo "out=OUT"
+    echo "trace=t.bin"
+    if [ "$NAME" = attract ]; then
+        echo "frames=16000"
+    else
+        [ -f "$LOG" ] || { echo "ps1_trace.sh: no input log $LOG" >&2; exit 4; }
+        echo "input=SRTEST/INPUT.TXT"
+        case "$NAME" in race_*) echo "frames=30000"; echo "stop_at_finish=1" ;; *) echo "frames=1700" ;; esac
+    fi
+} >"$DIR/RUN.TXT"
+[ -f "$LOG" ] && cp "$LOG" "$DIR/INPUT.TXT"
+: >"$DIR/ARGS.TXT"
+[ -f "$LOG" ] && grep -q -- '--unlock' "$LOG" && echo "--unlock" >"$DIR/ARGS.TXT"
+[ -n "$RING" ] && echo "$RING" >"$DIR/RING.TXT"
+[ $PROF -eq 1 ] && echo 1 >"$DIR/PROF.TXT"
+
+SRTEST_DIR=$DIR tools/ps1/mkdisc.sh gametest >"$DIR/../mkdisc.log" 2>&1 || { cat "$DIR/../mkdisc.log" >&2; exit 2; }
+
+# the run's length in game frames: its frame limit, or (a race to its finish) the oracle's last traced frame
+FRAMES=$(python3 - "$DIR/RUN.TXT" "$REF/$NAME.bin" <<'PY'
+import sys
+sys.path.insert(0, "tools/ps1")
+import trace as tr
+k = dict(l.strip().split("=", 1) for l in open(sys.argv[1]) if "=" in l)
+t = tr.Trace(sys.argv[2])
+last = t.row(t.rows - 1)[t.index["frame"]] if t.rows else 0
+print(int(k["frames"]) if int(k["frames"]) < 30000 else last + 300)
+PY
+)
+# up to two vertical blanks a game frame (the ticks run back to back when the logic is fast enough), boot and loads
+[ -n "$VSYNCS" ] || VSYNCS=$(( FRAMES * 2 + 3000 ))
+[ -n "$TIMEOUT" ] || TIMEOUT=$(( VSYNCS / 20 + 120 ))
+OUT=build/ps1/gametest/hl/trace-$NAME
+rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"
+tools/ps1/headless.sh --kind gametest --no-build --frames "$VSYNCS" --capture $((VSYNCS - 1)) --ramdump \
+    --timeout "$TIMEOUT" --out "$OUT" --watch g_srTrace:11,g_srFiber:4 "${HLARGS[@]+"${HLARGS[@]}"}" \
+    >"$OUT.txt" 2>&1
+ST=$?
+[ $ST -eq 0 ] || { echo "ps1_trace.sh: $NAME: headless run failed (exit $ST, $OUT.txt)"; tail -3 "$OUT.txt"; exit 2; }
+RAM=$(ls "$OUT"/*.ram 2>/dev/null | head -1)
+[ -n "$RAM" ] || { echo "ps1_trace.sh: $NAME: no RAM dump in $OUT" >&2; exit 2; }
+
+python3 tools/ps1/trace.py ck "$REF/$NAME.bin" "$REF/$NAME.sound" >"$OUT/ref_ck.json"
+python3 - "$NAME" "$RAM" build/ps1/gametest/sonicr.elf "$OUT/ref_ck.json" "$REF/$NAME.bin" "${RING:-}" <<'PY'
+import json, struct, subprocess, sys
+name, ram, elf, refp, reftrace, ring = sys.argv[1:7]
+sys.path.insert(0, "tools/ps1")
+import trace as tr
+mem = open(ram, "rb").read()
+syms = {}
+for line in subprocess.run(["mipsel-none-elf-nm", elf], capture_output=True, text=True, check=True).stdout.split("\n"):
+    p = line.split()
+    if len(p) == 3: syms[p[2]] = int(p[0], 16)
+def words(sym, n):
+    a = syms[sym] & 0x1fffff
+    return list(struct.unpack_from(f"<{n}I", mem, a))
+ref = json.load(open(refp))
+w = words("g_srTrace", 11)
+done, hcrc, rowb, rows, crc, ringAt, ringRows, sbytes, slines, scrc, dropped = w
+tck = words("g_srTraceCk", 1100)
+sck = words("g_srSoundCk", 80)
+if not done & 0x100:
+    print(f"{name}: FAIL the run did not end (rows {rows}, sound lines {slines}); more --vsyncs?")
+    sys.exit(1)
+bad = []
+if hcrc != ref["header_crc"] or rowb != ref["row_bytes"]: bad.append(f"header (row {rowb} vs {ref['row_bytes']} bytes)")
+if rows != ref["rows"]: bad.append(f"rows {rows} vs {ref['rows']}")
+first = next((i for i, c in enumerate(ref["trace_ck"]) if i >= len(tck) or tck[i] != c), None)
+if first is not None: bad.append(f"trace rows {first * 8}..{first * 8 + 7} differ first (--ring {first * 8})")
+elif crc != ref["crc"] and rows == ref["rows"]: bad.append(f"trace rows after {len(ref['trace_ck']) * 8} differ")
+if (sbytes, slines, scrc) != (ref["sound_bytes"], ref["sound_lines"], ref["sound_crc"]):
+    sf = next((i for i, c in enumerate(ref["sound_ck"]) if sck[i] != c), None)
+    bad.append(f"sound log ({slines} lines vs {ref['sound_lines']}; first frames {sf * 256 if sf is not None else '?'}..)")
+if ring and ringRows:
+    t = tr.Trace(reftrace)
+    base = syms["g_srTraceRing"] & 0x1fffff
+    for k in range(ringRows):
+        i = ringAt + k
+        if i >= t.rows: break
+        got = t.struct.unpack_from(mem, base + k * 1536)
+        want = t.row(i)
+        diffs = [f"{t.names[j]} {got[j]} vs {want[j]}" for j in range(len(want)) if got[j] != want[j]]
+        print(f"  row {i}: " + ("same" if not diffs else "; ".join(diffs[:6])))
+st = "exit %d" % (done & 0xff)
+if bad:
+    print(f"{name}: FAIL {st}: " + "; ".join(bad))
+    sys.exit(1)
+print(f"{name}: PASS ({rows} rows, every 8-row CRC equal, sound log {slines} lines equal; {st})")
+PY
+RES=$?
+if [ $PROF -eq 1 ]; then
+    python3 - "$RAM" build/ps1/gametest/sonicr.elf <<'PY'
+import struct, subprocess, sys
+mem = open(sys.argv[1], "rb").read()
+syms, funcs = {}, []
+for line in subprocess.run(["mipsel-none-elf-nm", "-S", "--size-sort", "-C", sys.argv[2]], capture_output=True,
+                           text=True, check=True).stdout.split("\n"):
+    p = line.split(None, 3)
+    if len(p) == 4:
+        syms[p[3]] = int(p[0], 16)
+        if p[2] in "tTwW": funcs.append((int(p[0], 16), int(p[1], 16), p[3]))
+a = lambda s: syms[s] & 0x1fffff
+hist = struct.unpack_from("<8192H", mem, a("g_srPcHist"))
+total, = struct.unpack_from("<I", mem, a("g_srPcSamples"))
+per = {}
+for b, c in enumerate(hist):
+    if not c: continue
+    pc = 0x80010000 + b * 64 + 32
+    f = next((n for s, z, n in funcs if s <= pc < s + max(z, 1)), f"?{pc:08x}")
+    per[f] = per.get(f, 0) + c
+print(f"PC samples: {total}")
+for n, c in sorted(per.items(), key=lambda kv: -kv[1])[:25]:
+    print(f"  {100 * c / max(total, 1):5.1f} %  {n[:90]}")
+PY
+fi
+[ $KEEP -eq 1 ] || rm -rf "$OUT" "$OUT.txt" "$DIR"
+exit $RES

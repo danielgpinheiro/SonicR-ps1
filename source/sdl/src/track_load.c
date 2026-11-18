@@ -405,8 +405,24 @@ void StopAmbientSounds(void)
     StopSoundBuffer(6);     /* 0x4D0476: eax = 6 */
 }
 
+#ifdef SONICR_PS1
+/* The original never closes the two files opened here (g_fileHandle is overwritten by the next open): harmless
+ * with a desktop's file table, but the console's holds 8 FILEs, and the attract demo's course loads filled it
+ * (P07). Each pair is kept open as before and closed when the next course load opens its own; nothing else
+ * closes or reads them by then (their only reader is SkipTrackHeader, right after the opens). */
+static FILE *s_trackFileA, *s_trackFileB;
+#endif
+
 void OpenTrackFileA(void) {
+#ifdef SONICR_PS1
+    if (s_trackFileA) fClose(s_trackFileA);
+    if (s_trackFileB) fClose(s_trackFileB);
+    s_trackFileB = NULL;
+    s_trackFileA = fOpen(PATH_GENERAL_BIT, "rb");
+    g_fileHandle = s_trackFileA;
+#else
     g_fileHandle = fOpen(PATH_GENERAL_BIT, "rb");
+#endif
 }
 
 void OpenTrackFileB(void) {
@@ -421,6 +437,9 @@ void OpenTrackFileB(void) {
     };
     if (g_trackId >= TRACK_RESORT_ISLAND && g_trackId <= TRACK_RADIANT_EMERALD) {
         g_fileHandle = fOpen(s_trackFiles[g_trackId], "rb");
+#ifdef SONICR_PS1
+        s_trackFileB = g_fileHandle;
+#endif
     }
 }
 

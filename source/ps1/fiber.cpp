@@ -59,7 +59,10 @@ sr::FiberState sr::fiberResume()
     g_srFiber[0]++;
     s_state = kFiberRunning;
     sr_fiberSwap(s_psyqo, s_game);
-    g_srFiber[3] = fiberStackFree();
+    /* the painted-stack scan reads up to 16 KiB: once every 64 resumes (it was 12 % of the CPU on the title
+     * screen), and whenever the game asks (fiberStackFree) */
+    static unsigned s_scan;
+    if ((++s_scan & 63) == 0) g_srFiber[3] = fiberStackFree();
     return s_state;
 }
 

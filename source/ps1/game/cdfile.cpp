@@ -1,0 +1,205 @@
+/*
+ * The CD as a stdio device for the shared game code (P07 WP3); see cdfile.hh.
+ */
+#include "game/cdfile.hh"
+
+#include <stdint.h>
+
+#include <psyqo/cdrom-device.hh>
+#include <psyqo/xprintf.h>
+
+#include "game/sr_console.h"
+#include "libc/include/sr_fdev.h"
+
+extern psyqo::CDRomDevice *g_ps1CDRom; /* main.cpp */
+
+volatile uint32_t g_srCd[6]; /* files in the table, directories, reads, sectors read, cache hits, retries */
+
+namespace {
+
+struct FileRec {
+    uint32_t hash, lba, size;
+};
+constexpr uint32_t kSizeOnly = 0xffffffffu; /* a file the disc does not carry; reads give zeros (MUSIC.SZ) */
+
+constexpr unsigned kMaxFiles = 640, kMaxDirs = 96, kPathBytes = 48;
+FileRec s_files[kMaxFiles];
+unsigned s_nfiles;
+
+/* FNV-1a over the path as the game spells it, normalised: a leading "./" or "/" dropped, '\' as '/', upper case,
+ * ISO9660's ";1" cut. */
+uint32_t pathHash(const char *p, uint32_t h = 2166136261u)
+{
+    if (p[0] == '.' && (p[1] == '/' || p[1] == '\\')) p += 2;
+    while (*p == '/' || *p == '\\') p++;
+    for (; *p && *p != ';'; p++) {
+        char c = *p == '\\' ? '/' : *p;
+        if (c >= 'a' && c <= 'z') c -= 32;
+        h = (h ^ (uint8_t)c) * 16777619u;
+    }
+    return h;
+}
+
+const FileRec *lookup(const char *path)
+{
+    const uint32_t h = pathHash(path);
+    for (unsigned i = 0; i < s_nfiles; i++) {
+        if (s_files[i].hash == h) return &s_files[i];
+    }
+    return nullptr;
+}
+
+/* The sector cache: the game reads its files a word at a time (ReadDword), so reads go through 4 sectors. */
+constexpr unsigned kCacheSectors = 4;
+uint8_t s_cache[kCacheSectors * 2048] __attribute__((aligned(4)));
+uint32_t s_cacheLba = 0, s_cacheCount = 0;
+
+/* One CD read from the game's fiber: issued here, completed by the frame loop's callbacks; the fiber waits in
+ * sr_consoleFileWait (the scene resumes it as soon as callbacks have run). */
+void readSectors(uint32_t lba, uint32_t count, void *dst)
+{
+    for (int attempt = 0;; attempt++) {
+        volatile bool done = false, ok = false;
+        g_ps1CDRom->readSectors(lba, count, dst, [&done, &ok](bool success) {
+            ok = success;
+            done = true;
+        });
+        while (!done) sr_consoleFileWait();
+        g_srCd[2]++;
+        g_srCd[3] += count;
+        if (ok) return;
+        g_srCd[5]++;
+        if (attempt >= 3) sr_consoleStop("CD read failed");
+    }
+}
+
+void *cdOpen(const char *path, int write, long *size)
+{
+    if (write) return nullptr; /* the disc is read only; saves are P14 */
+    const FileRec *r = lookup(path);
+    if (!r) return nullptr;
+    *size = (long)r->size;
+    return (void *)r;
+}
+
+long cdRead(void *h, long pos, void *buf, long n)
+{
+    const FileRec *r = (const FileRec *)h;
+    uint8_t *dst = (uint8_t *)buf;
+    if (r->lba == kSizeOnly) {
+        __builtin_memset(dst, 0, (size_t)n);
+        return n;
+    }
+    long done = 0;
+    while (done < n) {
+        const uint32_t at = (uint32_t)(pos + done);
+        const uint32_t sector = r->lba + at / 2048, off = at % 2048;
+        const uint32_t fileSectors = (r->size + 2047) / 2048;
+        /* whole aligned sectors straight into a word-aligned destination (the course pack: 544 KiB) */
+        if (off == 0 && ((uintptr_t)(dst + done) & 3) == 0 && n - done >= 2048) {
+            const uint32_t count = (uint32_t)((n - done) / 2048);
+            readSectors(sector, count, dst + done);
+            done += (long)count * 2048;
+            continue;
+        }
+        if (!(sector >= s_cacheLba && sector < s_cacheLba + s_cacheCount)) {
+            uint32_t count = kCacheSectors;
+            const uint32_t left = r->lba + fileSectors - sector;
+            if (count > left) count = left;
+            s_cacheCount = 0;
+            readSectors(sector, count, s_cache);
+            s_cacheLba = sector;
+            s_cacheCount = count;
+        } else {
+            g_srCd[4]++;
+        }
+        const uint32_t from = (sector - s_cacheLba) * 2048 + off;
+        uint32_t take = s_cacheCount * 2048 - from;
+        if ((long)take > n - done) take = (uint32_t)(n - done);
+        __builtin_memcpy(dst + done, s_cache + from, take);
+        done += take;
+    }
+    return done;
+}
+
+const sr_fdev kCdDevice = {cdOpen, cdRead, nullptr, nullptr};
+
+struct Dir {
+    psyqo::ISO9660Parser::DirEntry entry;
+    char path[kPathBytes];
+};
+Dir s_dirs[kMaxDirs]; /* boot only: the walk's queue */
+
+}  // namespace
+
+psyqo::Coroutine<bool> sr::cdFilesScan(psyqo::ISO9660Parser &iso)
+{
+    unsigned head = 0, tail = 0;
+    s_nfiles = 0;
+    if (!co_await iso.getDirentry("", &s_dirs[0].entry)) co_return false;
+    s_dirs[0].path[0] = 0;
+    tail = 1;
+    bool ok = true;
+    while (head < tail && ok) {
+        Dir &d = s_dirs[head++];
+        const char *prefix = d.path;
+        ok = co_await iso.walkDirectory(d.entry, [&](eastl::string_view name, const psyqo::ISO9660Parser::DirEntry &e) {
+            if (e.type != psyqo::ISO9660Parser::DirEntry::FILE && e.type != psyqo::ISO9660Parser::DirEntry::DIRECTORY)
+                return false;
+            /* "." and ".." (the raw 0 / 1 bytes, or the parser's dots) can come typed as directories */
+            if (name.empty() || name[0] == 0 || name[0] == 1 || name[0] == '.') return false;
+            char full[kPathBytes];
+            unsigned n = 0;
+            for (const char *p = prefix; *p && n < kPathBytes - 1; p++) full[n++] = *p;
+            if (n && n < kPathBytes - 1) full[n++] = '/';
+            for (char c : name) {
+                if (c == ';' || n >= kPathBytes - 1) break;
+                full[n++] = c;
+            }
+            full[n] = 0;
+            if (e.type == psyqo::ISO9660Parser::DirEntry::DIRECTORY) {
+                if (tail >= kMaxDirs) sr_consoleStop("disc: too many directories");
+                s_dirs[tail].entry = e;
+                __builtin_memcpy(s_dirs[tail].path, full, n + 1);
+                tail++;
+                return false;
+            }
+            const uint32_t h = pathHash(full);
+            for (unsigned i = 0; i < s_nfiles; i++) {
+                if (s_files[i].hash == h) {
+                    static char msg[96];
+                    snprintf(msg, sizeof(msg), "disc: %s: hash of file %u (LBA %u / %u)", full, i,
+                             (unsigned)s_files[i].lba, (unsigned)e.LBA);
+                    sr_consoleStop(msg);
+                }
+            }
+            if (s_nfiles >= kMaxFiles) sr_consoleStop("disc: too many files");
+            s_files[s_nfiles++] = {h, e.LBA, e.size};
+            return false;
+        });
+    }
+    /* MUSIC.SZ (tools/ps1/game_disc.py --sizes): size-only entries for the music tracks the disc does not carry */
+    const FileRec *sz = ok ? lookup("MUSIC.SZ") : nullptr;
+    if (sz && sz->size < sizeof(s_cache)) {
+        ok = co_await g_ps1CDRom->readSectorsForCoroutine(sz->lba, (sz->size + 2047) / 2048, s_cache);
+        s_cacheCount = 0;
+        const char *p = (const char *)s_cache, *end = p + sz->size;
+        while (ok && p < end) {
+            char name[kPathBytes];
+            unsigned n = 0;
+            while (p < end && *p != ' ' && n < kPathBytes - 1) name[n++] = *p++;
+            name[n] = 0;
+            uint32_t bytes = 0;
+            while (p < end && *p == ' ') p++;
+            while (p < end && *p >= '0' && *p <= '9') bytes = bytes * 10 + (uint32_t)(*p++ - '0');
+            while (p < end && (*p == '\n' || *p == '\r')) p++;
+            if (!n) break;
+            if (s_nfiles >= kMaxFiles) sr_consoleStop("disc: too many files");
+            if (!lookup(name)) s_files[s_nfiles++] = {pathHash(name), kSizeOnly, bytes};
+        }
+    }
+    g_srCd[0] = s_nfiles;
+    g_srCd[1] = tail;
+    if (ok) sr_stdioAddDevice(&kCdDevice);
+    co_return ok;
+}
