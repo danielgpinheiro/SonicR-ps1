@@ -871,6 +871,17 @@ extern int g_raceSpeedMult;          /* 0x8fb998 */
 extern int g_cdPlaybackState;          /* 0x006d9a40 */
 extern int g_cdPlaybackTarget;
 extern void* g_tpagePixelBuf[];
+/* Whether a texture page has its pixel buffer. The game tests it (the sky gradient draws its random colours only into
+ * a page that has one; the screens promote state 6 only then). Under SR_NODRAW (P07 D27) no buffer is allocated, and
+ * g_tpageHasPixels records, at each place the original allocates one, that it would exist. */
+#ifdef SR_NODRAW
+extern unsigned char g_tpageHasPixels[];
+#define SR_TPAGE_HAS_PIXELS(tp) (g_tpageHasPixels[(tp)] != 0)
+#define SR_TPAGE_MARK_PIXELS(tp) (g_tpageHasPixels[(tp)] = 1)
+#else
+#define SR_TPAGE_HAS_PIXELS(tp) (g_tpagePixelBuf[(tp)] != NULL)
+#define SR_TPAGE_MARK_PIXELS(tp) ((void)0)
+#endif
 extern int g_tpageWidth[];
 extern int g_tpageHeight[];
 extern int g_cdAvailable;          /* 0x00504278 */

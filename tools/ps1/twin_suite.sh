@@ -63,7 +63,8 @@ run() { # binary-kind name unlock keys
         rm -rf "build/oracle/runs/$tag"
         return $st
     fi
-    ORACLE_BIN=$TWIN tools/ps1/oracle.sh --tag "$tag" $u --timeout 900 -- trace=t.bin $keys >/dev/null 2>&1
+    # TWIN_FILES=<dir>: each twin run logs the files the game opens to <dir>/<log>.files (P07, tools/ps1/twin/files.sh)
+    SR_TWIN_FILES=${TWIN_FILES:+$TWIN_FILES/$n.files} ORACLE_BIN=$TWIN tools/ps1/oracle.sh --tag "$tag" $u --timeout 900 -- trace=t.bin $keys >/dev/null 2>&1
 }
 
 # 1. references missing from the cache, 2. the twin, both $JOBS at a time

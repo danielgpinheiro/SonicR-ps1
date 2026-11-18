@@ -75,7 +75,7 @@ int MainMenuScreen(void)
      * for tpages that were already loaded (character textures, env map, etc.)
      * so the fade overlay and 3D models can reference them. */
     for (int tp = 0; tp < 52; tp++) {
-        if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL) {
+        if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp)) {
             g_tpageStateArray[tp] = 4;
         }
     }

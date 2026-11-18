@@ -165,6 +165,10 @@ static void LoadTrackData(void)
  * ===================================================================== */
 void LoadLightingTable(const char *filename, int start, int count)
 {
+#ifdef SR_NODRAW
+    (void)filename; (void)start; (void)count;
+    return; /* P07 D27: lighting is draw-only and not loaded on the P07 console (P08: 15-bit pack form, D19) */
+#endif
     FILE *fp = fOpen(filename, "rb");
     g_fileHandle = fp;
     if (fp == NULL) {

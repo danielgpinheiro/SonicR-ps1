@@ -111,8 +111,24 @@ void LoadTrack3(void)
     fSeek(fp, headerLen * 128, SEEK_CUR);
 
     /* Start AFTER character model data to avoid overwriting it */
+#ifdef SR_NODRAW
+    /* P07 D27: a front-end scene's vertex and face records are draw-only. They are parsed (the file is read in order
+     * and Radiant Emerald's colours draw Random()) into one sink record each and not kept; the running counters move
+     * as before. */
+    static SrcVertex s_nodrawVtx;
+    static int s_nodrawFace[12];
+    int *polyPtr = s_nodrawFace;
+    SrcVertex *vtxPtr = &s_nodrawVtx;
+#define SR_VTX_NEXT() ((void)0)
+#define SR_FACE_NEXT() ((void)0)
+#define SR_SCENE_CHECK(pool, need, cap) ((void)0)
+#else
     int *polyPtr = (int *)((char *)g_polygonArrayBase + g_modelPolygonCount * 0x30);
     SrcVertex *vtxPtr = &g_vertexArrayBase[g_modelVertexCount];
+#define SR_VTX_NEXT() (vtxPtr++)
+#define SR_FACE_NEXT() (polyPtr += 12)
+#define SR_SCENE_CHECK(pool, need, cap) SR_POOL_CHECK(pool, need, cap)
+#endif
     int *objPtr = (int *)g_objectStructArray;
     /* Ring data is written via g_ringSpawnArray (same pointer as g_ringSpawnArray)
      * during sub-entry loading below. g_ringCount accumulated per-object. */
@@ -143,7 +159,7 @@ void LoadTrack3(void)
         /* Vertex count: Dword (only low 16 used by the game).
          * Binary 0x00426fea-0x00426ff5: reads 4 bytes, stores low 16 to obj+0x3a. */
         int vertCount = ReadDword(fp);
-        SR_POOL_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + vertCount, SR_VERTEX_ENTRIES);
+        SR_SCENE_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + vertCount, SR_VERTEX_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x3A) = (unsigned short)vertCount;
 
         /* Read vertices: 6 fread calls per vertex (3 short pos + 3 values for color) */
@@ -170,12 +186,12 @@ void LoadTrack3(void)
                 vtxPtr->colorB = Random() * 0x40 + 0x20;
             }
 
-            vtxPtr++;
+            SR_VTX_NEXT();
         }
 
         /* Face count: Dword */
         int faceCount = ReadDword(fp);
-        SR_POOL_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + faceCount,
+        SR_SCENE_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + faceCount,
                       SR_POLYGON_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x32) = (unsigned short)faceCount;
 
@@ -210,7 +226,7 @@ void LoadTrack3(void)
             *(unsigned short *)(polyPtr + 0x0B) = 0xFFFF;
 
             vertOffset += 2;  /* stride 2 verts per face in the strip */
-            polyPtr += 12;  /* polygon stride = 0x30 / 4 = 12 ints */
+            SR_FACE_NEXT();  /* polygon stride = 0x30 / 4 = 12 ints */
         }
 
         /* Sub-entry section (binary 0x42739b-0x427439): collision/billboard points
@@ -292,7 +308,7 @@ void LoadTrack3(void)
 
         /* Triangles */
         int triCount = ReadDword(fp);
-        SR_POOL_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + triCount,
+        SR_SCENE_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + triCount,
                       SR_POLYGON_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x32) = (unsigned short)triCount;
 
@@ -330,12 +346,12 @@ void LoadTrack3(void)
             *(unsigned char *)((char *)polyPtr + 0x2E) = (unsigned char)(dflags * 2); /* flags */
             *(unsigned short *)(polyPtr + 0x0B) = 0xFFFF; /* mode */
 
-            polyPtr += 12;  /* polygon stride 0x30 / 4 */
+            SR_FACE_NEXT();  /* polygon stride 0x30 / 4 */
         }
 
         /* Quads */
         int quadCount = ReadDword(fp);                   /* line 3868 */
-        SR_POOL_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + quadCount,
+        SR_SCENE_CHECK("track faces", (int)(((char *)polyPtr - (char *)g_polygonArrayBase) / 0x30) + quadCount,
                       SR_POLYGON_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x32) += (unsigned short)quadCount; /* line 3869 */
 
@@ -367,12 +383,12 @@ void LoadTrack3(void)
             *(unsigned char *)((char *)polyPtr + 0x2E) = (unsigned char)(qflags * 2 | 1); /* flags|quad bit */
             *(unsigned short *)(polyPtr + 0x0B) = 0xFFFF;
 
-            polyPtr += 12;
+            SR_FACE_NEXT();
         }
 
         /* Vertices */
         int dVertCount = ReadDword(fp);
-        SR_POOL_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + dVertCount, SR_VERTEX_ENTRIES);
+        SR_SCENE_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + dVertCount, SR_VERTEX_ENTRIES);
         *(unsigned short *)((char *)objPtr + 0x3A) = (unsigned short)dVertCount;
 
         for (int dv = 0; dv < dVertCount; dv++) {
@@ -402,7 +418,7 @@ void LoadTrack3(void)
                 vtxPtr->colorB = Random() * 0x40 + 0x20;
             }
 
-            vtxPtr++;
+            SR_VTX_NEXT();
         }
 
         /* Update running counters (line 3962-3966) */
@@ -506,6 +522,9 @@ void LoadTrack3(void)
     g_totalObjects = g_objectCount + g_sceneryCount;
     /* bsphere is now loaded from the BIN file's 4th Dword per object (low 16 bits) */
 }
+#undef SR_VTX_NEXT
+#undef SR_FACE_NEXT
+#undef SR_SCENE_CHECK
 
 #ifdef SONICR_PS1
 /* LoadTrack3 from the course pack (P06 WP2; docs/ps1/asset-format.md "How the game's logic reads a course pack"):

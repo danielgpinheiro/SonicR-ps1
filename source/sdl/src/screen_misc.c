@@ -1149,7 +1149,7 @@ int OptionsMenuScreen(void)
     LoadTPageRGB(g_uiTexPage + 3, PATH_MENU_CONTROLS);
     /* Restore state 4 for loaded tpages (same pattern as MainMenuScreen) */
     for (int tp = 0; tp < 52; tp++) {
-        if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL) {
+        if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp)) {
             g_tpageStateArray[tp] = 4;
         }
     }
@@ -2212,7 +2212,7 @@ static void LoadSaveScreenInit(void)
     TintBackgroundTPage(g_bgTintR, g_bgTintG, g_bgTintB);
     LoadTPageRGB(g_uiTexPage + 1, PATH_MENU_LOADSAVE);
     for (int tp = 0; tp < 52; tp++) {
-        if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL) {
+        if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp)) {
             g_tpageStateArray[tp] = 4;
         }
     }
@@ -3095,7 +3095,7 @@ int TimeRankingScreen(void)
     TintBackgroundTPage(g_bgTintR, g_bgTintG, g_bgTintB);
     LoadTPageRGB(g_uiTexPage + 1, PATH_MENU_RANKING);
     for (int tp = 0; tp < 52; tp++) {
-        if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL)
+        if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp))
             g_tpageStateArray[tp] = 4;
     }
     ProcessTpageStates();
@@ -5156,7 +5156,7 @@ int NetworkScreen(void)
         LoadTPageRGB(g_uiTexPage + 1, "BIN/OPTION/NET00.RAW"); /* 0x42B044 */
         /* Revive tpages suspended to state 6 during screen transition */
         for (int tp = 0; tp < 52; tp++) {
-            if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL) {
+            if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp)) {
                 g_tpageStateArray[tp] = 4;
             }
         }
@@ -6286,7 +6286,7 @@ int NetworkScreenReentry(void)
         LoadTPageRGB(g_uiTexPage + 1, "BIN/OPTION/NET00.RAW"); /* 0x42B044 */
         /* Revive tpages suspended to state 6 during screen transition */
         for (int tp = 0; tp < 52; tp++) {
-            if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL) {
+            if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp)) {
                 g_tpageStateArray[tp] = 4;
             }
         }
@@ -7734,7 +7734,7 @@ int ResultsScreen(int screenType)
      * every polygon. Same pattern as screen_charsel.c:115 and
      * screen_timeattack.c:65. */
     for (int tp = 0; tp < 52; tp++) {
-        if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL) {
+        if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp)) {
             g_tpageStateArray[tp] = 4;
         }
     }

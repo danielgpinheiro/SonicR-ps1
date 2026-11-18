@@ -59,7 +59,7 @@ int TimeAttackModeSelect(void)
         TintBackgroundTPage(g_bgTintR, g_bgTintG, g_bgTintB);
         LoadTPageRGB(g_uiTexPage + 1, PATH_MENU_TIMEATTACK);
         for (int tp = 0; tp < 52; tp++) {
-            if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL) {
+            if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp)) {
                 g_tpageStateArray[tp] = 4;
             }
         }

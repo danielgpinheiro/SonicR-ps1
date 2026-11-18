@@ -35,9 +35,16 @@
  * still load whole files (LoadTrack3File: 11,203 vertices, 6,628 track faces, 1,016 objects at most over the input
  * logs) until the P11 overlay. Capacity = that peak + about 10 %; the ring store is the game's own write limit.
  * SR_POOL_CHECK stops the PS1 builds (twin: exit 3) before a store would overflow; the desktop build has no check. */
-#ifdef SONICR_PS1
+#if defined(SONICR_PS1) && defined(SR_NODRAW)
+/* P07 D27: the front-end scenes' records go to a sink (LoadTrack3File), so the stores hold the ten racers only
+ * (3,349 vertices + about 10 %); no track face is stored anywhere. */
+#define SR_VERTEX_ENTRIES 3712
+#define SR_POLYGON_ENTRIES 1
+#elif defined(SONICR_PS1)
 #define SR_VERTEX_ENTRIES 12288
 #define SR_POLYGON_ENTRIES 7168
+#endif
+#ifdef SONICR_PS1
 #define SR_OBJECT_ENTRIES 1152
 #define SR_RING_ENTRIES 1024
 void sr_poolOverflow(const char *pool, int need, int capacity); /* never returns */

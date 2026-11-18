@@ -45,7 +45,7 @@ void GenerateSkyGradientTpage(void)
     extern void GL_KeepPixels(int);
     GL_KeepPixels(surfIdx);
     unsigned char *surface = (unsigned char *)g_tpagePixelBuf[surfIdx];
-    if (surface == NULL) {
+    if (!SR_TPAGE_HAS_PIXELS(surfIdx)) {
         return;
     }
 
@@ -74,6 +74,9 @@ void GenerateSkyGradientTpage(void)
     botR[8] = botR[0];
     botG[8] = botG[0];
     botB[8] = botB[0];
+#ifdef SR_NODRAW
+    return; /* P07 D27: the random colours are drawn (the game's random stream); the texels are draw-only (P09) */
+#endif
 
     /* Phase 2: For each of 8 strips, interpolate and write pixels.
      * Binary writes to two regions: surface+0xF000 (8bpp dest) and

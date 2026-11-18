@@ -25,7 +25,11 @@ void LoadAnimationData(const char *filename, int charId);
  * RenderCharacterOnPodium for limb transforms.
  * Original base address: 0x0075EB18 */
 #define ANIM_FRAME_MAX_ENTRIES 16384
+#ifdef SR_NODRAW
+int g_animFrameData[6]; /* P07 D27: the frames are draw-only and not loaded */
+#else
 int g_animFrameData[ANIM_FRAME_MAX_ENTRIES * 6];
+#endif
 
 /* Model data tables */
 
@@ -123,6 +127,10 @@ void RelocateModelVertices(int *arr, int count, int newBase, int oldBase, int fi
  */
 static void LoadCharacterGouraud(int charIdx)
 {
+#ifdef SR_NODRAW
+    (void)charIdx;
+    return; /* P07 D27 (user OK 2026-11-18): racer lighting is draw-only and the P07 console has no picture; P08 brings its 15-bit pack form (D19) */
+#endif
     FILE *fp = fOpen(s_charGrdFiles[charIdx], "rb");
     if (!fp) {
         DebugLog("LoadCharacterGouraud: FAILED to open %s\n", s_charGrdFiles[charIdx]);
@@ -657,6 +665,18 @@ void LoadAnimationData(const char *filename, int charId)
 
     ModelMeta *meta = &g_modelMeta[charId];
 
+#ifdef SR_NODRAW
+    /* P07 D27: the frames are draw-only. The counts the logic reads come from the file's size: a 4-byte header, then
+     * 24-byte entries up to the last whole one, as the loop below reads them. */
+    fSeek(fp, 0, SEEK_END);
+    long fileSize = fTell(fp);
+    int entries = fileSize >= 4 ? (int)((fileSize - 4) / 24) : 0;
+    g_modelFrameCount += entries;
+    meta->animFrameCount += entries;
+    fClose(fp);
+    return;
+#endif
+
     /* Compute write pointer: g_animFrameData + g_modelFrameCount * 24 bytes
      * VALIDATED: binary does [0x713074]*4 - [0x713074] = *3, then <<3 = *24 */
     int *writePtr = g_animFrameData + g_modelFrameCount * 6;
@@ -705,6 +725,10 @@ static int ClampColor13(int val) {
  */
 void TintTrackGourauds(int tintR, int tintG, int tintB)
 {
+#ifdef SR_NODRAW
+    (void)tintR; (void)tintG; (void)tintB;
+    return; /* P07 D27: vertex colours are draw-only (the front-end scenes' vertices are not kept) */
+#endif
     DebugLog("TintTrackGourauds\n");
 
     int rScaled, gScaled, bScaled;
@@ -750,6 +774,10 @@ void TintTrackGourauds(int tintR, int tintG, int tintB)
 
 void TintCharacterGouraudTables(int tintR, int tintG, int tintB)
 {
+#ifdef SR_NODRAW
+    (void)tintR; (void)tintG; (void)tintB;
+    return; /* P07 D27: racer lighting is draw-only and not loaded on the P07 console */
+#endif
     DebugLog("TintCharacterGouraudTables\n");
 
     int rScaled, gScaled, bScaled;
@@ -794,6 +822,10 @@ void TintCharacterGouraudTables(int tintR, int tintG, int tintB)
  */
 void UpdateVertexLighting(Player *player)
 {
+#ifdef SR_NODRAW
+    (void)player;
+    return; /* P07 D27: racer lighting is draw-only and not loaded */
+#endif
     int charId = player->charId;                    /* 0xF2 (signed short) */
 
     int vertexCount = g_modelMeta[charId].vertexCount;

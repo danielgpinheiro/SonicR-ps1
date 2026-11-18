@@ -30,6 +30,9 @@ int g_tpageHeight[52];        /* 0x625F9A */
 
 /* Software mode pixel buffers (one per tpage, 256×256 × bpp) */
 void *g_tpagePixelBuf[52];             /* 0x8F6BA8 */
+#ifdef SR_NODRAW
+unsigned char g_tpageHasPixels[52];    /* P07 D27: SR_TPAGE_HAS_PIXELS (sonicr_globals.h) */
+#endif
 
 /* D3D tpage alt index for playfield tiles */
 
@@ -235,6 +238,15 @@ void LoadTPageRGB(int tpage, const char *filename)
         imgH = 256;             
         pixelCount = 256 * 256;
     }
+#ifdef SR_NODRAW
+    /* P07 D27: texels are draw-only (the console's come from the packs, P04 / P09); the page bookkeeping the game
+     * reads stays. */
+    fClose(fp);
+    SR_TPAGE_MARK_PIXELS(tpage);
+    ClaimTpage(tpage, imgW, imgH, 1);
+    g_tpageStateArray[tpage] = 4;  /* texture ready */
+    return;
+#endif
 
     /* Allocate pixel buffer if needed */
     if (g_tpagePixelBuf[tpage] == NULL) {
@@ -379,6 +391,10 @@ void LoadPlopSprites(void)
     if (tpage < 0 || tpage >= 52) {
         return;
     }
+#ifdef SR_NODRAW
+    SR_TPAGE_MARK_PIXELS(tpage); /* the original allocates the page once the file opens */
+    return; /* P07 D27: the splash sprites' texels are draw-only (packs, P09) */
+#endif
 
     FILE *fp = fOpen(path, "rb");
     if (fp == NULL) {
@@ -475,6 +491,14 @@ void D3D_LoadPlayfieldTilesRGB(const char *filename)
     R_SetTpageFilter(tpage2, R_FILTER_LINEAR);
 #endif
 
+#ifdef SR_NODRAW
+    /* P07 D27: the ground texels are draw-only; the logic's off-track test reads the course's key mask (KEYM, P06). */
+    SR_TPAGE_MARK_PIXELS(tpage1);
+    SR_TPAGE_MARK_PIXELS(tpage2);
+    g_tpageStateArray[tpage1] = 4;
+    g_tpageStateArray[tpage2] = 4;
+    return;
+#endif
     /* Open tile file — binary receives filename in EAX, calls fopen internally */
     FILE *fp = fOpen(filename, "rb");
     if (fp == NULL) {

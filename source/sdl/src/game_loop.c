@@ -169,6 +169,11 @@ void LoadTextureSubRect(const char *filename, int tpage, int width, int height,
     if (filename == NULL) {
         return;
     }
+#ifdef SR_NODRAW
+    (void)width; (void)height; (void)destX; (void)destY;
+    SR_TPAGE_MARK_PIXELS(tpage); /* the original allocates the page once the file opens */
+    return; /* P07 D27: texels are draw-only (packs, P09 / P11) */
+#endif
 
     FILE *fp = fOpen(filename, "rb");
     if (fp == NULL) {
@@ -289,6 +294,10 @@ void TintBackgroundTPage(int tintR, int tintG, int tintB)
         h = 256;
     }
     int pixelCount = w * h;
+#ifdef SR_NODRAW
+    (void)tintR; (void)tintG; (void)tintB; (void)pixelCount;
+    return; /* P07 D27: the tinted background texels are draw-only (P11) */
+#endif
 
     /* Build 256-entry color ramp in 16.16 fixed point (matches original) */
     unsigned char ramp[768];

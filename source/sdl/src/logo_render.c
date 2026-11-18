@@ -197,12 +197,15 @@ void LoadTitleTextureD3D(void)
     }
 
     for (unsigned int t = tbase; t < tbase + 6; t++) {
+#ifndef SR_NODRAW /* P07 D27: the title picture's texels are draw-only (P11); the pages are still claimed */
         if (g_tpagePixelBuf[t] == NULL) {
             g_tpagePixelBuf[t] = malloc(256 * 256 * 2);
         }
         if (g_tpagePixelBuf[t] != NULL) {
             memset(g_tpagePixelBuf[t], 0, 256 * 256 * 2);
         }
+#endif
+        SR_TPAGE_MARK_PIXELS((int)t);
         ClaimTpage((int)t, 256, 256, 4);
         /* The tile fill below packs true 6-bit green at bits 10:5. Set after
          * ClaimTpage, which clears the flag along with the rest of the
@@ -215,6 +218,9 @@ void LoadTitleTextureD3D(void)
     if (filename == NULL) {
         return;
     }
+#ifdef SR_NODRAW
+    return; /* P07 D27: the title picture's texels are draw-only (P11) */
+#endif
 
     FILE *fp = fOpen(filename, "rb");
     if (fp == NULL) {

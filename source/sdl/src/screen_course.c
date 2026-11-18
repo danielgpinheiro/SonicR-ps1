@@ -62,7 +62,7 @@ int CourseSelectScreen(void)
     LoadTPageRGB(g_uiTexPage + 1, PATH_MENU_COURSE0);
     LoadTPageRGB(g_uiTexPage + 2, PATH_MENU_COURSE1);
     for (int tp = 0; tp < 52; tp++) {
-        if (g_tpageStateArray[tp] == 6 && g_tpagePixelBuf[tp] != NULL) {
+        if (g_tpageStateArray[tp] == 6 && SR_TPAGE_HAS_PIXELS(tp)) {
             g_tpageStateArray[tp] = 4;
         }
     }

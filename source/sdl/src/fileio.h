@@ -26,6 +26,16 @@ int    sr_fError(FILE *file);
 #define fClose(file)                                    sr_fClose(file)
 #define fWrite(buffer, elementSize, elementCount, file) sr_fWrite((buffer), (elementSize), (elementCount), (file))
 #define fError(file)                                    sr_fError(file)
+#elif defined(SONICR_TWIN)
+/* P07: the twin logs every file the game opens (SR_TWIN_FILES=<out>), the list a console disc must carry. */
+FILE *twin_fOpen(const char *path, const char *mode);
+#define fOpen(path, mode)                               twin_fOpen((path), (mode))
+#define fRead(buffer, elementSize, elementCount, file)  fread(buffer, elementSize, elementCount, file)
+#define fSeek(file, offset, whence)                     fseek(file, offset, whence)
+#define fTell(file)                                     ftell(file)
+#define fClose(file)                                    fclose(file)
+#define fWrite(buffer, elementSize, elementCount, file) fwrite(buffer, elementSize, elementCount, file)
+#define fError(file)                                    ferror(file)
 #else
 #define fOpen(path, mode)                               fopen(path, mode)
 #define fRead(buffer, elementSize, elementCount, file)  fread(buffer, elementSize, elementCount, file)

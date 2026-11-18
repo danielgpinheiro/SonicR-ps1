@@ -139,6 +139,12 @@ ifeq ($(PS1SIM),1)
     BUILDDIR = ../../build/twin
     SANITIZE =
   endif
+  # NODRAW=1 (P07 D27): the P07 console's data set, no draw-only data (racer lighting, animation frames, front-end
+  # scene records); own build directory with -nodraw appended (build/twin-nodraw, build/twin-san-nodraw)
+  ifeq ($(NODRAW),1)
+    BUILDDIR := $(BUILDDIR)-nodraw
+    NODRAW_CFLAGS = -DSR_NODRAW
+  endif
   # Kept on purpose: render_scene.c (camera and terrain sampling, no drawing),
   # weather.c (the particle simulation draws Random(); its Draw* functions
   # reach the R_* stand-ins), sound/*_sdl.c on the oracle's silent mixer (the
@@ -154,7 +160,7 @@ ifeq ($(PS1SIM),1)
   ORACLE_SRC = $(filter-out oracle/png_out.c oracle/census.c,$(wildcard oracle/*.c)) $(TWIN_NULLS) \
                $(filter-out twin/null_%,$(wildcard twin/*.c))
   ORACLE_OBJS = $(patsubst %.c, $(BUILDDIR)/%.o, $(ORACLE_SRC))
-  ORACLE_CFLAGS = -DSONICR_ORACLE -DSONICR_PS1 -DSONICR_TWIN -Ioracle -Itwin -I../ps1 -ffp-contract=off
+  ORACLE_CFLAGS = -DSONICR_ORACLE -DSONICR_PS1 -DSONICR_TWIN -Ioracle -Itwin -I../ps1 -ffp-contract=off $(NODRAW_CFLAGS)
   SDL_CFLAGS = -Ioracle/shim
   MATCHMAKER_CFLAGS =
   MATCHMAKER_LIBS =

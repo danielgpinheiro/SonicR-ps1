@@ -8,7 +8,8 @@
 #   make -C source/ps1 test               TEST build, headless: boot words, pad, stop path (tools/ps1/selftest.sh),
 #                                         then the host checks of `twin`
 #   make -C source/ps1 twin               host only (seconds): the twin against the oracle on every input log
-#                                         (tools/ps1/twin_suite.sh --build) and the integer maths (twin/mathcheck.sh)
+#                                         (tools/ps1/twin_suite.sh --build), the same with the P07 console's data set
+#                                         (NODRAW=1 twin, D27) and the integer maths (twin/mathcheck.sh)
 #   make -C source/ps1 clean [TEST=1|PERF=1]
 #
 # Every kind builds in its own directory, so a test build can never be mistaken for the release one. psyqo's
@@ -53,6 +54,9 @@ test:
 
 twin:
 	@$(ROOT)/tools/ps1/twin_suite.sh --build
+	@$(MAKE) --no-print-directory -C $(ROOT)/source/sdl PS1SIM=1 NODRAW=1 -j8 CC=/usr/bin/clang >/dev/null
+	@echo "twin_suite.sh: NODRAW twin (P07 D27)"
+	@TWIN_BIN=$(ROOT)/build/twin-nodraw/sonicr_twin $(ROOT)/tools/ps1/twin_suite.sh
 	@$(ROOT)/tools/ps1/twin/mathcheck.sh 1
 
 clean:

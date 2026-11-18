@@ -148,7 +148,11 @@ char __attribute__((aligned(32))) g_charFaceStorage[SR_CHARFACE_ENTRIES * 48];  
 void *g_charFaceBase = g_charFaceStorage;
 unsigned char g_polyTypeTable[4096]; /* 0x008F6428 */
 /* 3349 verts * 32 levels * 3 channels = 321,504 ints. Round up to 322K. */
+#ifdef SR_NODRAW
+int __attribute__((aligned(32))) g_charLightingTable[3]; /* P07 D27: not loaded on the P07 console (P08 brings it back) */
+#else
 int __attribute__((aligned(32))) g_charLightingTable[322000]; /* 0x007BC4A8 — ~1.3MB */
+#endif
 
 /* Camera orientation vectors (camBlock[0]-[2], set by SetViewportClipRect) */
 int g_camOrientX;               /* 0x006E9C84 */
