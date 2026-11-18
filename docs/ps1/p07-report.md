@@ -1,6 +1,6 @@
 # P07 report — the game core on the console
 
-Status: done 2026-11-18 except the memory stop below (WP0–WP6; port `00da554`, `0152347`, `e4e608b`, `4b0c2ab`).
+Status: done 2026-11-18; memory stop answered the same day (plan D31: levers in P08) (WP0–WP6; port `00da554`, `0152347`, `e4e608b`, `4b0c2ab`).
 Scope: brief `PS1/docs/ports/sonic-r/execution/p07-game-core-on-ps1.md`, plan
 `PS1/docs/ports/sonic-r/77-sonic-r-ps1-port-plan.md` decisions D27–D30.
 
@@ -145,7 +145,8 @@ No optimisation was made in P07 (plan: report first). The list above is P08's st
   - about 7.3 % after the behaviour-free levers;
   - about 9.6 % with the ghost-recording cap (the game's own limit for very long races).
 
-  This is presented to the user.
+  Answered 2026-11-18 (plan D31): the behaviour-free levers go into P08, about 7 % is accepted for now, and the
+  ghost cap is decided once P08 has measured the racers and the primitive buffers.
 - **Logic cost:** within the game's share at the median (not a stop), with the profile above for P08.
 - **Console-only mismatch:** none.
 
