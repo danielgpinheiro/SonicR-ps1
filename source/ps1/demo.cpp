@@ -294,13 +294,14 @@ void DemoScene::frame() {
                                                       kPrimWordsHere - at, cam.far8 * 4);
         }
         {
-            /* P08 WP4: rings */
-            static SrRing rings[256];
-            const int nr = sr_ringsFrame(rings, 256, cam.far8);
+            /* P08 WP4: rings, ring chasers, collect effects */
+            static SrBill bills[256];
+            SrObjStats st;
+            const int nb = sr_objectsFrame(bills, 256, cam.far8, &st);
             const unsigned at = g_srWorld[kWdWords];
-            if (nr > 0 && at < kPrimWordsHere)
-                g_srWorld[kWdWords] = at + drawRings(rings, nr, (unsigned)sr_ringFrame(), ot.m_table + 1, kOtBuckets,
-                                                     s_prims[parity] + at, kPrimWordsHere - at);
+            if (nb > 0 && at < kPrimWordsHere)
+                g_srWorld[kWdWords] = at + drawBills(bills, nb, st, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
+                                                     kPrimWordsHere - at);
         }
         g_srDrawFrames = g_srDrawFrames + 1;
 #else

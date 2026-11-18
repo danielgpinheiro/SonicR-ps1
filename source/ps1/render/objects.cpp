@@ -1,49 +1,53 @@
 /*
- * P08 WP4: race objects into the world's ordering table (game/objects.c gives them in screen space).
- * Rings: one textured quad each from MISC00's top row (16 frames of 16 x 16 texels), 8-bit shared page at
- * (576, 256), CLUT (0, 508) (tools/ps1/srconv/tex.py SHARED_PAGES), at the depth of their centre.
+ * P08 WP4: race objects into the world's ordering table: one textured quad a billboard (game/objects.c gives them
+ * in screen space) from a shared page (tools/ps1/srconv/tex.py SHARED_PAGES): MISC00 8-bit at (576, 256), CLUT
+ * (0, 508). Half (alpha 0x80) and additive blends are the GPU's modes 0 and 1.
  */
 #include "render/objects.hh"
 
-volatile uint32_t g_srObjStats[2]; /* rings drawn, buffer full */
+volatile uint32_t g_srObjStats[6]; /* rings, chasers, effects, effects on another page, drawn, buffer full */
 
 namespace sr {
 
 namespace {
-constexpr uint32_t kMiscTpage = (576 / 64) | (1 << 4) | (1 << 7);
-constexpr uint32_t kMiscClut = 508u << 6;
+constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7)};
+constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6};
 inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y << 16); }
 }  // namespace
 
-unsigned drawRings(const SrRing *r, int n, unsigned frame, psyqo::Fragments::ChainEntry *ot, unsigned buckets,
+unsigned drawBills(const SrBill *b, int n, const SrObjStats &st, psyqo::Fragments::ChainEntry *ot, unsigned buckets,
                    uint32_t *prims, unsigned words) {
     unsigned used = 0, full = 0;
     const int32_t last = (int32_t)buckets - 1;
-    const uint32_t u0 = frame * 16, u1 = u0 + 15;
     for (int i = 0; i < n; i++) {
         if (used + 10 > words) {
             full++;
             continue;
         }
+        const SrBill &o = b[i];
         uint32_t *q = prims + used;
-        q[1] = 0x2c808080u;
-        q[2] = xy(r[i].x0, r[i].y0);
-        q[3] = u0 | kMiscClut << 16;
-        q[4] = xy(r[i].x1, r[i].y0);
-        q[5] = u1 | kMiscTpage << 16;
-        q[6] = xy(r[i].x0, r[i].y1);
-        q[7] = u0 | 15u << 8;
-        q[8] = xy(r[i].x1, r[i].y1);
-        q[9] = u1 | 15u << 8;
+        const uint32_t semi = o.blend != SR_BLEND_NONE ? 2u : 0u;
+        const uint32_t abr = o.blend == SR_BLEND_ADD ? 1u : 0u;
+        q[1] = ((0x2cu | semi) << 24) | 0x808080u;
+        q[2] = xy(o.x0, o.y0);
+        q[3] = o.u0 | (uint32_t)o.v0 << 8 | kClut[o.page] << 16;
+        q[4] = xy(o.x1, o.y0);
+        q[5] = o.u1 | (uint32_t)o.v0 << 8 | (kTpage[o.page] | abr << 5) << 16;
+        q[6] = xy(o.x0, o.y1);
+        q[7] = o.u0 | (uint32_t)o.v1 << 8;
+        q[8] = xy(o.x1, o.y1);
+        q[9] = o.u1 | (uint32_t)o.v1 << 8;
         /* the bucket of a face whose four corners are at this depth (sum of four SZ, quarter units, >> 6) */
-        int32_t z = (16 * r[i].depth) >> 6;
+        int32_t z = (16 * o.depth) >> 6;
         z = z < 1 ? 1 : z > last ? last : z;
         q[0] = (9u << 24) | (ot[z].head & 0xffffff);
         ot[z].head = (uint32_t)q & 0xffffff;
         used += 10;
     }
-    g_srObjStats[0] = (uint32_t)n;
-    g_srObjStats[1] = g_srObjStats[1] + full;
+    g_srObjStats[0] = st.rings, g_srObjStats[1] = st.chasers, g_srObjStats[2] = st.effects;
+    g_srObjStats[3] = g_srObjStats[3] + st.effectsOtherPage;
+    g_srObjStats[4] = (uint32_t)n - full;
+    g_srObjStats[5] = g_srObjStats[5] + full;
     return used;
 }
 
