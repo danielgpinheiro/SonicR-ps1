@@ -3,6 +3,8 @@
 #
 #   tools/ps1/ps1_trace.sh NAME [--ring ROW] [--vsyncs N] [--timeout S] [--bios PATH] [--prof] [--keep]
 #
+# --ds runs it in the windowless DuckStation host on the retail BIOS (tools/ps1/ds_boot.sh; the timing of record)
+# instead of PCSX-Redux.
 # --prof arms the PC sampler (source/ps1/game/pc_sampler.cpp) and prints the functions with the most samples.
 # NAME is a log of tests/ps1/inputs (or "attract"), run with the keys tools/ps1/twin_suite.sh gives it. The script
 # writes the run (build/ps1/gametest/srtest/NAME: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT), masters the gametest disc
@@ -16,7 +18,7 @@ set -uo pipefail
 cd "$(dirname "$0")/../.."
 NAME=${1:?usage: ps1_trace.sh NAME [--ring ROW] [--vsyncs N] [--timeout S] [--bios PATH] [--keep]}
 shift
-RING=; VSYNCS=; TIMEOUT=; KEEP=0; PROF=0; HLARGS=()
+RING=; VSYNCS=; TIMEOUT=; KEEP=0; PROF=0; DS=0; HLARGS=()
 while [ $# -gt 0 ]; do
     case "$1" in
     --ring) RING=${2:?}; shift 2 ;;
@@ -25,6 +27,7 @@ while [ $# -gt 0 ]; do
     --bios) HLARGS+=(--bios "${2:?}"); shift 2 ;;
     --keep) KEEP=1; shift ;;
     --prof) PROF=1; shift ;;
+    --ds) DS=1; shift ;;
     *) echo "ps1_trace.sh: unknown option $1" >&2; exit 4 ;;
     esac
 done
@@ -77,6 +80,13 @@ PY
 [ -n "$TIMEOUT" ] || TIMEOUT=$(( VSYNCS / 20 + 120 ))
 OUT=build/ps1/gametest/hl/trace-$NAME
 rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"
+if [ $DS -eq 1 ]; then
+    rm -rf build/ps1/gametest/ds
+    tools/ps1/ds_boot.sh --kind gametest --no-build --fastboot --keep --frames "$VSYNCS" >"$OUT.txt" 2>&1
+    RAM=build/ps1/gametest/ds/game/ram.bin
+    [ -f "$RAM" ] || { echo "ps1_trace.sh: $NAME: no DuckStation RAM export ($OUT.txt)"; tail -3 "$OUT.txt"; exit 2; }
+    mkdir -p "$OUT"
+else
 tools/ps1/headless.sh --kind gametest --no-build --frames "$VSYNCS" --capture $((VSYNCS - 1)) --ramdump \
     --timeout "$TIMEOUT" --out "$OUT" --watch g_srTrace:11,g_srFiber:4 "${HLARGS[@]+"${HLARGS[@]}"}" \
     >"$OUT.txt" 2>&1
@@ -84,6 +94,7 @@ ST=$?
 [ $ST -eq 0 ] || { echo "ps1_trace.sh: $NAME: headless run failed (exit $ST, $OUT.txt)"; tail -3 "$OUT.txt"; exit 2; }
 RAM=$(ls "$OUT"/*.ram 2>/dev/null | head -1)
 [ -n "$RAM" ] || { echo "ps1_trace.sh: $NAME: no RAM dump in $OUT" >&2; exit 2; }
+fi
 
 python3 tools/ps1/trace.py ck "$REF/$NAME.bin" "$REF/$NAME.sound" >"$OUT/ref_ck.json"
 python3 - "$NAME" "$RAM" build/ps1/gametest/sonicr.elf "$OUT/ref_ck.json" "$REF/$NAME.bin" "${RING:-}" <<'PY'
@@ -126,6 +137,24 @@ if ring and ringRows:
         want = t.row(i)
         diffs = [f"{t.names[j]} {got[j]} vs {want[j]}" for j in range(len(want)) if got[j] != want[j]]
         print(f"  row {i}: " + ("same" if not diffs else "; ".join(diffs[:6])))
+tw, tsum, tn = words("g_srTick", 3)
+th = struct.unpack_from("<1024H", mem, syms["g_srTickHist"] & 0x1fffff)
+def pct(q):
+    k, acc = q * tn, 0
+    for i, c in enumerate(th):
+        acc += c
+        if acc >= k: return i
+    return len(th) - 1
+if tn:
+    print(f"  logic per race tick ({tn} ticks, scanlines in the fiber; 525 = one 30 Hz tick): median {pct(0.5)}, "
+          f"95th {pct(0.95)}, worst {tw}, mean {tsum / tn:.1f}")
+heap, = words("g_srHeapPeak", 1)
+fstack = words("g_srFiber", 4)[3]
+ms = syms["g_ps1Stack"] & 0x1fffff
+mfree = 0
+while struct.unpack_from("<I", mem, ms + mfree)[0] == 0x57ACC0DE: mfree += 4
+print(f"  memory: heap peak {heap / 1024:.1f} KiB above {syms['__heap_start']:#x} (2 MiB leaves "
+      f"{(0x80200000 - syms['__heap_start']) / 1024:.1f}), game stack free {fstack} B, main stack free {mfree} B")
 st = "exit %d" % (done & 0xff)
 if bad:
     print(f"{name}: FAIL {st}: " + "; ".join(bad))
@@ -153,10 +182,11 @@ for b, c in enumerate(hist):
     pc = 0x80010000 + b * 64 + 32
     f = next((n for s, z, n in funcs if s <= pc < s + max(z, 1)), f"?{pc:08x}")
     per[f] = per.get(f, 0) + c
-print(f"PC samples: {total}")
-for n, c in sorted(per.items(), key=lambda kv: -kv[1])[:25]:
-    print(f"  {100 * c / max(total, 1):5.1f} %  {n[:90]}")
+got = sum(hist)
+print(f"PC samples: {got} in race ticks (of {total}); share of the race logic:")
+for n, c in sorted(per.items(), key=lambda kv: -kv[1])[:30]:
+    print(f"  {100 * c / max(got, 1):5.1f} %  {n[:90]}")
 PY
 fi
-[ $KEEP -eq 1 ] || rm -rf "$OUT" "$OUT.txt" "$DIR"
+[ $KEEP -eq 1 ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/gametest/ds
 exit $RES

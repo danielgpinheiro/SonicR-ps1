@@ -49,6 +49,36 @@ tools/ps1/twin/peaks.sh                                    # pool peaks over eve
 - Exit codes of a twin run: 3 a pool overflowed its PS1 capacity (`SR_POOL_CHECK`), 4 an integer-maths call
   differed from the oracle's expression (`twin/imath_twin.c`).
 
+## The game on the console (P07)
+
+`make -C source/ps1 GAME=1` builds the shared game code (the twin's file set with the `SR_NODRAW` data set, plan D27)
+on its fiber: `build/ps1/game/`. `GAME=1 TEST=1` adds the oracle layer (its run file, input script, trace and sound
+log, unchanged) and the test mode: `build/ps1/gametest/`. Neither carries the P05 world bench. Report:
+`docs/ps1/p07-report.md`; memory: `docs/ps1/memory-map.md`.
+
+```bash
+make -C source/ps1 GAME=1 [TEST=1] && tools/ps1/mkdisc.sh game      # the game disc (course packs + data dirs)
+tools/ps1/ps1_trace.sh NAME [--ring ROW] [--prof] [--bios PATH] [--keep]   # one input log on the console vs the oracle
+python3 -I tools/ps1/memmap.py [build/ps1/<kind>/sonicr.map] [--md]   # the image by origin, heap left at 2 MiB
+python3 tools/ps1/trace.py ck TRACE SOUND                           # the check numbers the console computes
+```
+
+- The game disc mirrors the install's data directories (`tools/ps1/game_disc.py`; `tools/ps1/game_files.txt`
+  lists the files the NODRAW twin opens, all checked present) and the course packs at the root. The music tracks
+  are not on it: `MUSIC.SZ` gives their sizes and the CD device serves them as zeros (CD audio is P10).
+- `ps1_trace.sh` writes the run to the disc's `SRTEST` directory (`RUN.TXT` = the oracle's run file, `INPUT.TXT`,
+  `ARGS.TXT`, optional `RING.TXT` / `PROF.TXT`), masters the gametest disc, runs it headless and reads from the RAM
+  dump: a CRC-32 of the trace every 8 rows, of the sound log every 256 frames, the row count, the done word
+  (`source/ps1/game/testmode.c`). They are compared with `trace.py ck` of the oracle's cached trace. On a
+  mismatch it names the first 8-row block; `--ring ROW` keeps 8 full rows from there and prints the fields that
+  differ. Ticks run back to back (not paced by the vertical blank): a full race takes 2–4 minutes.
+- It also prints the logic's cost (scanlines spent in the game's fiber per race tick: median, 95th, worst; 525
+  lines = one 30 Hz tick) and the memory marks (heap peak, both stacks' free bytes).
+- `--prof` arms the PC sampler (`source/ps1/game/pc_sampler.cpp`, root counter 0, randomised period) and prints
+  the functions with the most samples. It found the title screen's soft-double logo and the stack scan in P07.
+- Never rebuild `build/ps1/gametest` (nor edit `ps1_trace.sh`) while a run uses it: the disc and the ELF whose
+  symbols are read must be the same build, and bash reads a running script as it goes.
+
 ## Run
 
 | Script | What it does | Example |

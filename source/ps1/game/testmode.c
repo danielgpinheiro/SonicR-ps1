@@ -43,6 +43,24 @@ volatile uint32_t g_srTrace[kTrCount];
 volatile uint32_t g_srTraceCk[kTraceCks]; /* [k] = running row CRC after rows 0 .. (k+1)*kTraceStep - 1 */
 volatile uint32_t g_srSoundCk[kSoundCks]; /* [k] = sound CRC of the lines of frames < (k+1)*kSoundStep */
 uint8_t g_srTraceRing[kRingRows][kRingBytes];
+/* The logic's cost (P07 WP6): scanlines in the game's fiber per race tick (from one trace row to the next; the
+ * row and its CRC are included, a few lines), as a histogram and worst / sum / ticks. */
+enum { kTickBins = 1024 };
+extern volatile uint32_t g_srFiberLines; /* fiber.cpp */
+volatile uint16_t g_srTickHist[kTickBins];
+volatile uint32_t g_srTick[3]; /* worst, sum, ticks */
+static uint32_t s_tickAt;
+/* Memory marks (P07 WP5): heap top's peak above its start, read at every trace row and at the end. The stacks'
+ * low-water marks are read from the dump (g_srFiber[3], the main stack's paint). */
+void *libc_heap_start(void);
+void *libc_heap_end(void);
+volatile uint32_t g_srHeapPeak;
+extern volatile uint32_t g_srPcGate; /* pc_sampler.cpp: bit 1 = a race is being traced */
+static void heapMark(void)
+{
+    const uint32_t used = (uint32_t)((uintptr_t)libc_heap_end() - (uintptr_t)libc_heap_start());
+    if (used > g_srHeapPeak) g_srHeapPeak = used;
+}
 
 /* ---- the sink device ---- */
 enum { kSinkTrace = 1, kSinkSound, kSinkOther };
@@ -97,6 +115,16 @@ static void traceRowByte(const uint8_t *p, unsigned n)
         if (s_tr.rowHave == rowBytes) {
             s_tr.rowHave = 0;
             g_srTrace[kTrRows] = row + 1;
+            const uint32_t now = g_srFiberLines, d = now - s_tickAt;
+            s_tickAt = now;
+            heapMark();
+            g_srPcGate |= 2;
+            if (row > 0) { /* the first row's interval holds the load */
+                g_srTickHist[d < kTickBins ? d : kTickBins - 1]++;
+                if (d > g_srTick[0]) g_srTick[0] = d;
+                g_srTick[1] += d;
+                g_srTick[2]++;
+            }
             if (row >= g_srTrace[kTrRingAt] && row < g_srTrace[kTrRingAt] + kRingRows) g_srTrace[kTrRingRows]++;
             if ((row + 1) % kTraceStep == 0 && (row + 1) / kTraceStep - 1 < kTraceCks)
                 g_srTraceCk[(row + 1) / kTraceStep - 1] = g_srTrace[kTrCrc];
@@ -181,7 +209,9 @@ static const sr_fdev kSink = {sinkOpen, NULL, sinkWrite, NULL};
 /* ---- the run ---- */
 static void endRun(int status)
 {
+    g_srPcGate &= ~2u;
     soundCheckpoints(1L << 30); /* the checkpoints after the last line */
+    heapMark();
     g_srTrace[kTrDone] = 0x100u | (uint32_t)(status & 0xff);
     for (;;) sr_consoleYield();
 }

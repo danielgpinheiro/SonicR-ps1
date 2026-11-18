@@ -2,7 +2,7 @@
  * PC sampler for gametest (P07, the RSDKv4 port's ps1/pc_sampler.cpp as a histogram): root counter 0 counts system
  * clocks and raises its IRQ at a target that changes pseudo-randomly each time (6,000-14,191 cycles); the handler
  * (BIOS IRQ chain, priority 0) adds the interrupted PC (COP0 EPC) to a histogram of 64-byte buckets from 0x80010000,
- * read from the RAM dump at the end of the run (tools/ps1/ps1_trace.sh --prof maps the buckets to functions).
+ * only while the game's fiber runs a race tick (g_srPcGate), read from the RAM dump at the end of the run (tools/ps1/ps1_trace.sh --prof maps the buckets to functions).
  * Armed only when the run carries SRTEST/PROF.TXT (testmode.c); costs about 2 % of the CPU and changes no logic.
  */
 #include <stdint.h>
@@ -14,6 +14,7 @@
 extern "C" {
 volatile uint16_t g_srPcHist[8192]; /* (pc - 0x80010000) >> 6, saturating */
 volatile uint32_t g_srPcSamples, g_srPcOutside;
+volatile uint32_t g_srPcGate; /* bit 0: in the game's fiber (fiber.cpp), bit 1: in a race (testmode.c); both = sample */
 void sr_pcSamplerInstall(void);
 }
 
@@ -27,7 +28,8 @@ int pcSampler()
     uint32_t epc;
     __asm__ volatile("mfc0 %0, $14" : "=r"(epc));
     const uint32_t b = (epc - 0x80010000u) >> 6;
-    if (b < 8192) {
+    if (g_srPcGate != 3) {
+    } else if (b < 8192) {
         if (g_srPcHist[b] != 0xffff) g_srPcHist[b] = g_srPcHist[b] + 1;
     } else {
         g_srPcOutside = g_srPcOutside + 1;

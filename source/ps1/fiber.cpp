@@ -3,6 +3,17 @@
  */
 #include "fiber.hh"
 
+#include "platform/perf.hh"
+#include "srbuild.h"
+
+/* scanlines spent in the game's fiber, all resumes (root counter 1): gametest prices each race tick with it */
+extern "C" volatile uint32_t g_srFiberLines;
+extern "C" volatile uint32_t g_srPcGate; /* game/pc_sampler.cpp (gametest), else the one below */
+#if !SR_TEST
+volatile uint32_t g_srPcGate;
+#endif
+volatile uint32_t g_srFiberLines;
+
 #include "game/sr_console.h"
 
 extern "C" void sr_fiberSwap(uint32_t *save, const uint32_t *load); /* fiber_switch.S */
@@ -58,7 +69,11 @@ sr::FiberState sr::fiberResume()
     if (s_state == kFiberDone || s_state == kFiberIdle) return s_state;
     g_srFiber[0]++;
     s_state = kFiberRunning;
+    const uint16_t l0 = lines();
+    g_srPcGate |= 1;
     sr_fiberSwap(s_psyqo, s_game);
+    g_srPcGate &= ~1u;
+    g_srFiberLines += (uint16_t)(lines() - l0);
     /* the painted-stack scan reads up to 16 KiB: once every 64 resumes (it was 12 % of the CPU on the title
      * screen), and whenever the game asks (fiberStackFree) */
     static unsigned s_scan;
