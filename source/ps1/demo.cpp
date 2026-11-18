@@ -22,6 +22,7 @@
 #include "pack.hh"
 #if SR_GAME
 #include "game/draw_frame.hh"
+#include "render/racers.hh"
 #endif
 #include "fiber.hh"
 #include "platform/arena.hh"
@@ -67,7 +68,13 @@ using namespace psyqo::trig_literals;
 
 /* The world's GP0 packets, one buffer per frame in flight (the game kinds since P08: the racers' PC-form stores left
  * the no-draw build, plan D31) */
+#if SR_GAME
+/* P08: the world's measured lap peak is 13,315 words at 60 % far (docs/ps1/p05-report.md) and the racers use up to
+ * 13 a face; 20,480 words leaves 7,165 for the racers, objects and HUD (the racer block takes the rest; WP7 measures) */
+constexpr unsigned kPrimBuffers = 2, kPrimWordsHere = 20480;
+#else
 constexpr unsigned kPrimBuffers = 2, kPrimWordsHere = kPrimWords;
+#endif
 uint32_t s_prims[kPrimBuffers][kPrimWordsHere];
 
 /* The texture: 64x64 texels, 4 bits each (16 halfwords a row), at VRAM (640, 0); its 16 colours at (640, 64). */
@@ -276,6 +283,15 @@ void DemoScene::frame() {
         }
 #endif
         const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWordsHere);
+        {
+            /* P08 WP3: the racers after the world, in the same buffer and ordering table */
+            static SrRacerDraw racers[SR_RACERS];
+            const int nr = sr_racersFrame(racers, cam.far8);
+            const unsigned at = g_srWorld[kWdWords];
+            if (nr > 0 && at < kPrimWordsHere)
+                g_srWorld[kWdWords] = at + drawRacers(racers, nr, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
+                                                      kPrimWordsHere - at, cam.far8 * 4);
+        }
         g_srDrawFrames = g_srDrawFrames + 1;
 #else
         const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWords);

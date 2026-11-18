@@ -136,24 +136,69 @@ uint32_t sr_crc32(const uint8_t *data, uint32_t size, uint32_t crc)
     return ~crc;
 }
 
+/* A racer pack (P08): section sizes from the counts, every face's vertices inside its racer, every animation file
+ * inside the frames. */
+static uint32_t checkChar(const uint8_t *pack)
+{
+    uint32_t n = 0, nl = 0, nv = 0, nf = 0, nl2 = 0, na = 0, nfr = 0;
+    const struct SrCharInfo *info = (const struct SrCharInfo *)sr_packSection(pack, SRPK_ID('I', 'N', 'F', 'O'), &n);
+    const struct SrCharLimb *limb = (const struct SrCharLimb *)sr_packSection(pack, SRPK_ID('L', 'I', 'M', 'B'), &nl);
+    const uint8_t *cv = sr_packSection(pack, SRPK_ID('C', 'V', 'T', 'X'), &nv);
+    const struct SrCharFace *cf = (const struct SrCharFace *)sr_packSection(pack, SRPK_ID('C', 'F', 'A', 'C'), &nf);
+    const uint8_t *lg = sr_packSection(pack, SRPK_ID('L', 'G', 'H', 'T'), &nl2);
+    const struct SrCharAnim *an = (const struct SrCharAnim *)sr_packSection(pack, SRPK_ID('A', 'N', 'I', 'M'), &na);
+    const uint8_t *fr = sr_packSection(pack, SRPK_ID('F', 'R', 'A', 'M'), &nfr);
+    if (!info || n != sizeof(*info) || !limb || !cv || !cf || !lg || !an || !fr) return SR_PK_COUNTS;
+    const uint32_t entry = (info->flags & 1) ? 24 : 9;
+    if (nl != info->nlimbs * sizeof(*limb) || nv != info->nverts * sizeof(struct SrCharVertex) ||
+        nf != info->nfaces * sizeof(*cf) || nl2 != info->nverts * 64u || na != info->nanims * sizeof(*an) ||
+        nfr != info->nentries * entry)
+        return SR_PK_COUNTS;
+    for (uint32_t i = 0; i < info->nlimbs; i++)
+        if (limb[i].vfirst + limb[i].vcount > info->nverts || limb[i].ffirst + limb[i].fcount > info->nfaces)
+            return SR_PK_COUNTS;
+    for (uint32_t i = 0; i < info->nfaces; i++)
+        if (cf[i].v0 >= info->nverts || cf[i].v1 >= info->nverts || cf[i].v2 >= info->nverts ||
+            cf[i].v3 >= info->nverts || cf[i].page > 1)
+            return SR_PK_COUNTS;
+    for (uint32_t i = 0; i < info->nanims; i++)
+        if (an[i].first + an[i].count > info->nentries) return SR_PK_COUNTS;
+    return SR_PK_OK;
+}
+
 uint32_t sr_packCheck(const uint8_t *pack, uint32_t fileSize, uint16_t kind)
 {
+    return sr_packCheckRead(pack, fileSize, fileSize, kind);
+}
+
+/* The first `have` bytes of a pack of fileSize bytes are in memory; the rest is the zero padding the converter
+ * writes, read as zeros for the CRC (P08: the racer packs are read without it). Sections must lie in what is held. */
+uint32_t sr_packCheckRead(const uint8_t *pack, uint32_t have, uint32_t fileSize, uint16_t kind)
+{
     const struct SrPackHeader *h = (const struct SrPackHeader *)pack;
-    if (fileSize < sizeof(struct SrPackHeader) || idOf(h->magic) != SRPK_MAGIC || h->version != SRPK_VERSION ||
-        h->kind != kind)
+    if (have < sizeof(struct SrPackHeader) || have > fileSize || idOf(h->magic) != SRPK_MAGIC ||
+        h->version != SRPK_VERSION || h->kind != kind)
         return SR_PK_MAGIC;
     if (h->size != fileSize || (fileSize % SRPK_SECTOR)) return SR_PK_SIZE;
     /* CRC with the crc field (offset 16) read as zero */
-    static const uint8_t zero[4] = {0, 0, 0, 0};
+    static const uint8_t zero[64] = {0};
     uint32_t crc = sr_crc32(pack, 16, 0);
     crc = sr_crc32(zero, 4, crc);
-    crc = sr_crc32(pack + 20, fileSize - 20, crc);
+    crc = sr_crc32(pack + 20, have - 20, crc);
+    for (uint32_t left = fileSize - have; left;) {
+        const uint32_t k = left < sizeof(zero) ? left : sizeof(zero);
+        crc = sr_crc32(zero, k, crc);
+        left -= k;
+    }
     if (crc != h->crc) return SR_PK_CRC;
+    fileSize = have;
     const uint32_t *order = kind == SRPK_KIND_COURSE ? srpkSectionsCourse
                             : kind == SRPK_KIND_TEX  ? srpkSectionsTex
+                            : kind == SRPK_KIND_CHAR ? srpkSectionsChar
                                                      : srpkSectionsSky;
     const uint32_t norder = kind == SRPK_KIND_COURSE ? SRPK_NSEC_COURSE
                             : kind == SRPK_KIND_TEX  ? SRPK_NSEC_TEX
+                            : kind == SRPK_KIND_CHAR ? SRPK_NSEC_CHAR
                                                      : SRPK_NSEC_SKY;
     const struct SrSectionEntry *sec = (const struct SrSectionEntry *)(pack + sizeof(struct SrPackHeader));
     const uint32_t tableEnd = sizeof(struct SrPackHeader) + h->nsec * sizeof(struct SrSectionEntry);
@@ -171,6 +216,7 @@ uint32_t sr_packCheck(const uint8_t *pack, uint32_t fileSize, uint16_t kind)
     if (idOf(sec[0].id) != SRPK_ID('I', 'N', 'F', 'O')) return SR_PK_TABLE;
     if (kind == SRPK_KIND_COURSE) return checkCourse(pack);
     if (kind == SRPK_KIND_TEX) return checkTex(pack, fileSize);
+    if (kind == SRPK_KIND_CHAR) return checkChar(pack);
     return checkSky(pack);
 }
 

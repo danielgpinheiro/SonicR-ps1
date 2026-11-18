@@ -95,6 +95,16 @@ static void loadTextures(int course, uint8_t *arena, uint32_t room)
     char path[16];
     uint32_t size;
     s_keyValid = 0;
+    /* P08: the shared sets (racer pages, srconv chars) once: no course page or CLUT overlaps them (tex.py) */
+    static int s_shared;
+    if (!s_shared) {
+        readPack("CHR/SHR.PAK", SRPK_KIND_TEX, arena, room);
+        const struct SrTexInfo *si = (const struct SrTexInfo *)sr_packSection(arena, SRPK_ID('I', 'N', 'F', 'O'), &size);
+        const struct SrRect *sr = (const struct SrRect *)sr_packSection(arena, SRPK_ID('R', 'E', 'C', 'T'), &size);
+        if (!si || !sr) stopWith("no rectangles:", "CHR/SHR.PAK", SR_PK_COUNTS);
+        for (unsigned i = 0; i < si->nrects; i++) uploadRect(arena, sr[i].x, sr[i].y, sr[i].w, sr[i].h, sr[i].offset);
+        s_shared = 1;
+    }
     snprintf(path, sizeof(path), "TEX%d%c.PAK", course, course != 5 && g_weatherType == WEATHER_SNOW ? 'S' : 'N');
     readPack(path, SRPK_KIND_TEX, arena, room);
     const struct SrTexInfo *info = (const struct SrTexInfo *)sr_packSection(arena, SRPK_ID('I', 'N', 'F', 'O'), &size);

@@ -10,6 +10,7 @@
 
 #include "game/sr_console.h"
 #include "render/world.hh"
+#include "game/racers.h"
 
 extern "C" {
 extern int g_camIntX, g_camIntY, g_camIntZ;
@@ -21,7 +22,11 @@ const uint8_t *sr_coursePack(uint32_t *generation);
 volatile uint32_t g_srDrawReady = 0;   /* a race frame is waiting to be drawn (set on the fiber) */
 volatile uint32_t g_srDrawFrames = 0;  /* race frames drawn */
 
-extern "C" void sr_consoleFrameReady(void) { g_srDrawReady = 1; }
+/* on the fiber: the race's racer packs first (a CD read, so here and not in the scene), then the frame is ready */
+extern "C" void sr_consoleFrameReady(void) {
+    sr_racersLoad();
+    g_srDrawReady = 1;
+}
 
 namespace sr {
 

@@ -8,6 +8,7 @@ usage: srconv.py all    [--data DIR] [--out DIR]     every course: geometry, tex
        srconv.py preview N --pose K [--far 60] --png P  draw course N from its packs at pose K (scratch only)
        srconv.py vramcrc PACK...                     CRC-32 of the VRAM each pack uploads (mkdisc.sh's packs.txt)
        srconv.py header                              write source/ps1/gen/srpack.h
+       srconv.py chars                               racer packs CHR0-9.PAK and the shared pages SHR.PAK (P08)
        srconv.py doc                                 print the format tables for docs/ps1/asset-format.md
 
 Inputs: the user's data (default ../SonicR_Data from the repository root, verified by tools/ps1/check_data.sh).
@@ -363,6 +364,19 @@ def main():
         with open(os.path.join(a.out, "srconv.log"), "w") as fh:
             fh.write("\n".join(lines) + "\n")
         return
+    if a.cmd == "chars":
+        import chars
+        check_data(a.data)
+        os.makedirs(a.out, exist_ok=True)
+        lines = []
+
+        def log(s):
+            print(s, flush=True)
+            lines.append(s)
+        fails = chars.convert(a.data, a.out, log, write)
+        with open(os.path.join(a.out, "srconv_chars.log"), "w") as fh:
+            fh.write("\n".join(lines) + "\n")
+        sys.exit(1 if fails else 0)
     if a.cmd == "check":
         import check
         sys.exit(check.run(a.data, a.out))

@@ -22,9 +22,22 @@ CRC_OFFSET = 16    # PackHeader.crc
 KIND_COURSE = 1     # geometry + logic data of one course (all variants)
 KIND_TEX = 2        # VRAM uploads of one course variant (normal / snow) + ground-tile key mask
 KIND_SKY = 3        # one sky image (course x time of day x weather)
+KIND_CHAR = 4       # one racer: limbs, vertices, faces, 15-bit lighting table, animation frames (P08)
 
 # (name, struct format, field names, comment) -- every record type of every pack.
 RECORDS = {
+    # --- racer pack (P08) ---
+    "CharInfo": ("<BBHHHHHHhhhH", ["chr", "flags", "nlimbs", "nverts", "nfaces", "nentries", "nanims", "usedw",
+                                   "bx", "by", "bz", "reserved"],
+                 "flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more)"),
+    "CharLimb": ("<HHHH", ["vfirst", "vcount", "ffirst", "fcount"],
+                 "the limb's vertices and faces (triangles, then quads, as the game stores them), in the racer's own index space"),
+    "CharVertex": ("<hhhH", ["x", "y", "z", "reserved"], "model position (the file's shorts)"),
+    "CharFace": ("<HHHHBBBBBBBBBBH", ["v0", "v1", "v2", "v3", "u0", "t0", "u1", "t1", "u2", "t2", "u3", "t3",
+                                      "page", "flags", "reserved"],
+                 "the game's face slots 0x20..0x26 (triangles C B A A, quads D C B A) as racer vertex indices; u / t = the UV bytes in the same slot order; page 0 = PLAYER00, 1 = PLAYER01 after RemapCharacterTpages (track_init.c); flags = the game's byte 0x2E ((file flags * 2) | quad)"),
+    "CharAnim": ("<HH", ["first", "count"], "one animation file: its first entry and entries, in load order"),
+
     "PackHeader": ("<4sHHHHII12x", ["magic", "version", "kind", "nsec", "flags", "size", "crc"],
                    "32 bytes; flags: kind-specific"),
     "SectionEntry": ("<4sII", ["id", "offset", "size"], "12 bytes"),
@@ -122,6 +135,15 @@ SECTIONS = {
         ("RECT", "Rect", "VRAM uploads"),
         ("PIXL", None, "pixel data of the uploads"),
         ("KEYM", None, "ground-tile key mask: 120 tiles x 32 rows x 32 bits (bit x of row y = key green)"),
+    ],
+    KIND_CHAR: [
+        ("INFO", "CharInfo", "counts"),
+        ("LIMB", "CharLimb", "limbs"),
+        ("CVTX", "CharVertex", "vertices"),
+        ("CFAC", "CharFace", "faces"),
+        ("LGHT", None, "lighting: 32 heading directions x nverts 15-bit colours (r | g << 5 | b << 10 of the GRD bytes >> 3), direction-major as the GRD file"),
+        ("ANIM", "CharAnim", "animation files"),
+        ("FRAM", None, "nentries x (x, y, z, three angles): 9 bytes of 12-bit fields, or 6 x int32 when INFO flags bit0"),
     ],
     KIND_SKY: [
         ("INFO", "SkyInfo", "position"),
@@ -237,7 +259,7 @@ def header_c():
          f"#define SRPK_VERSION {VERSION}", "#define SRPK_MAGIC 0x4b505253u /* 'SRPK' */",
          f"#define SRPK_SECTOR {SECTOR}",
          f"#define SRPK_KIND_COURSE {KIND_COURSE}", f"#define SRPK_KIND_TEX {KIND_TEX}",
-         f"#define SRPK_KIND_SKY {KIND_SKY}", "",
+         f"#define SRPK_KIND_SKY {KIND_SKY}", f"#define SRPK_KIND_CHAR {KIND_CHAR}", "",
          "#define SRPK_ID(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)",
          ""]
     for rec, (fmt, names, com) in RECORDS.items():
@@ -250,7 +272,7 @@ def header_c():
         L.append("")
     L.append("/* Section ids of each kind in file order (a pack may leave one out, never reorder them). */")
     for kind, secs in SECTIONS.items():
-        name = {KIND_COURSE: "Course", KIND_TEX: "Tex", KIND_SKY: "Sky"}[kind]
+        name = {KIND_COURSE: "Course", KIND_TEX: "Tex", KIND_SKY: "Sky", KIND_CHAR: "Char"}[kind]
         ids = ", ".join("SRPK_ID('%s', '%s', '%s', '%s')" % tuple(s[0]) for s in secs)
         L.append(f"#define SRPK_NSEC_{name.upper()} {len(secs)}")
         L.append(f"static const uint32_t srpkSections{name}[{len(secs)}] = {{{ids}}};")
@@ -269,7 +291,7 @@ def doc_tables():
             L.append(f"| `{n}` | `{t}` |")
         L.append("")
     for kind, secs in SECTIONS.items():
-        name = {KIND_COURSE: "course", KIND_TEX: "texture", KIND_SKY: "sky"}[kind]
+        name = {KIND_COURSE: "course", KIND_TEX: "texture", KIND_SKY: "sky", KIND_CHAR: "racer"}[kind]
         L.append(f"**Sections of a {name} pack (kind {kind})**")
         L.append("")
         L.append("| Id | Record | Content |")

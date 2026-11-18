@@ -1,0 +1,50 @@
+/* P08 WP3: the racers on the console (game/racers.c, render/racers.cpp). */
+#pragma once
+#include <stdint.h>
+
+#if !defined(__cplusplus) && !defined(static_assert)
+#define static_assert _Static_assert /* the generated header's checks (the console C library has none) */
+#endif
+#include "gen/srpack.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define SR_RACER_MODELS 10
+#define SR_RACERS 5
+#define SR_RACER_LIMBS 18
+
+struct SrRacerModel {
+    const struct SrCharInfo *info;
+    const struct SrCharLimb *limbs;
+    const struct SrCharVertex *verts;
+    const struct SrCharFace *faces;
+    uint16_t *light;       /* 32 rows x nverts, 15-bit, tinted at load */
+    const uint8_t *frames;
+};
+
+struct SrRacerLimb {
+    int16_t r[9]; /* GTE rotation, rows x, -y, z (4.12, quarter units) */
+    int32_t t[3]; /* GTE translation (quarter units) */
+};
+
+struct SrRacerDraw {
+    const struct SrRacerModel *model;
+    const uint16_t *light; /* this frame's lighting row */
+    int depth;             /* camera depth of the racer's centre (world units) */
+    uint8_t lodFar, tint, mirror, nlimbs;
+    int16_t tr, tg, tb;    /* the course's colour tint (bytes) when tint */
+    struct SrRacerLimb limb[SR_RACER_LIMBS];
+};
+
+/* On the game's fiber: load the race's racer packs when the set or the course changed. */
+void sr_racersLoad(void);
+/* In the scene: the racers to draw this frame (at most SR_RACERS) -> count; farDepth8 = far in world units. */
+int sr_racersFrame(struct SrRacerDraw *out, int farDepth8);
+uint32_t sr_racersBytes(void);
+const uint8_t *sr_coursePack(uint32_t *generation);
+
+#ifdef __cplusplus
+}
+#endif

@@ -23,6 +23,9 @@
 /* Env-map model table at 0x4fc9b8 (7 entries × 5 ints) */
 /* [modelStruct_addr, polyList_addr, vtxArray_addr, polyCount, vtxCount] */
 
+#ifndef SR_NODRAW
+/* (P08, plan D31: the no-draw build leaves the 80 KiB of model data out; RenderEnvMappedModel3D returns before it
+ * reads them there, title_render.c) */
 /* Track 0: 188 vertices, 198 polygons */
 static const int s_envMapVtx0[3008] = {
     -179, 300, 319, 3, 107, 4094, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -2102,5 +2105,9 @@ const int *s_envMapPolyTable[7] = {
     s_envMapPoly5,
     s_envMapPoly6,
 };
+#else
+const int *s_envMapVtxTable[7];
+const int *s_envMapPolyTable[7];
+#endif
 const int s_envMapVtxCount[7] = { 188, 110, 70, 88, 76, 87, 205 };
 const int s_envMapPolyCount[7] = { 198, 190, 114, 144, 125, 142, 281 };

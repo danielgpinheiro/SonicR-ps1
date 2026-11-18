@@ -1,0 +1,280 @@
+/*
+ * P08 WP3: the racers on the console — their packs (srconv chars) and, each frame, what the game's
+ * RenderAllCharacterModels / RenderCharacterD3D (source/sdl/src/render_character_d3d.c) compute in integers before
+ * the vertex loop: which racers are drawn, the culls, the body and bone matrices composed with the view, the limb
+ * translations and the lighting row. render/racers.cpp turns that into GTE transforms and primitives.
+ *
+ * Loading runs on the game's fiber (sr_racersLoad, from the console's RenderHUD stand-in), once the race's racer set
+ * is final (the ghost changes player 1's model after the course load): every model a player shows, one pack each,
+ * read whole into one heap block, checked, and its lighting tinted as TintCharacterGouraudTables does with the
+ * course's weather (model_load.c). Nothing here writes what the game reads.
+ */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "pack_core.h"
+#include "game/racers.h"
+#include "game/sr_console.h"
+#include "sonicr_types.h"
+#include "sonicr_globals.h"
+#include "player_struct.h"
+
+extern int g_raceOrder[];
+extern int g_ghostToggle;
+extern int g_lightingPhaseGlobal;
+extern int g_weatherR, g_weatherG, g_weatherB;
+
+static uint8_t *s_block;
+static struct SrRacerModel s_model[SR_RACER_MODELS];
+static int s_setKey = -1;
+static uint32_t s_setGen;
+static uint32_t s_blockBytes;
+
+static void stopWith(const char *what, int c, unsigned code)
+{
+    static char msg[96];
+    snprintf(msg, sizeof(msg), "racers: %s CHR%d (%u)", what, c, code);
+    sr_consoleStop(msg);
+}
+
+static int drawnCount(void) { return g_numPlayers < 0 ? 0 : g_numPlayers > SR_RACERS ? SR_RACERS : g_numPlayers; }
+
+/* TintCharacterGouraudTables (model_load.c) on the 15-bit table: byte + scaled + 1 (the table's and the tint's two
+ * 0x1000 halves), clamped, as the game's ClampColor13 / >> 13 leave it. */
+static void tint(uint16_t *t, uint32_t n, int wr, int wg, int wb)
+{
+    /* (0, 0, 0) scales to 0 (the game still adds 0x1D) */
+    const int z = wr == 0 && wg == 0 && wb == 0;
+    const int add[3] = {(z ? 0 : wr / 8 - 0x10) + 0x1D + 1, (z ? 0 : wg / 8 - 0x10) + 0x1D + 1,
+                        (z ? 0 : wb / 8 - 0x10) + 0x1D + 1};
+    for (uint32_t i = 0; i < n; i++) {
+        uint32_t w = t[i], out = 0;
+        for (int ch = 0; ch < 3; ch++) {
+            int c5 = (int)(w >> (5 * ch)) & 31;
+            int b = (c5 << 3 | c5 >> 2) + add[ch];
+            b = b < 0 ? 0 : b > 255 ? 255 : b;
+            out |= (uint32_t)(b >> 3) << (5 * ch);
+        }
+        t[i] = (uint16_t)out;
+    }
+}
+
+/* A racer pack's file size and the bytes the console keeps (INFO usedw: up to the end of the last section) */
+static uint32_t packSizes(int c, uint32_t *used)
+{
+    char path[20];
+    uint8_t head[256];
+    snprintf(path, sizeof(path), "CHR/CHR%d.PAK", c);
+    FILE *fp = fopen(path, "rb");
+    if (!fp) stopWith("no", c, SR_PK_ABSENT);
+    if (fread(head, 1, sizeof(head), fp) != sizeof(head)) stopWith("read failed:", c, SR_PK_READ);
+    fseek(fp, 0, SEEK_END);
+    const long n = ftell(fp);
+    fclose(fp);
+    uint32_t s = 0;
+    const struct SrCharInfo *info = (const struct SrCharInfo *)sr_packSection(head, SRPK_ID('I', 'N', 'F', 'O'), &s);
+    if (!info || s != sizeof(*info) || (const uint8_t *)(info + 1) > head + sizeof(head) || n <= 0 ||
+        4u * info->usedw > (uint32_t)n || 4u * info->usedw < sizeof(head))
+        stopWith("bad header:", c, SR_PK_TABLE);
+    *used = 4u * info->usedw;
+    return (uint32_t)n;
+}
+
+void sr_racersLoad(void)
+{
+    uint32_t gen = 0;
+    sr_coursePack(&gen);
+    const int n = drawnCount();
+    int key = 0;
+    for (int i = 0; i < n; i++) {
+        const int c = g_playerBase[i]._unk_0x1E0;
+        if (c >= 0 && c < SR_RACER_MODELS) key |= 1 << c;
+    }
+    if (key == s_setKey && gen == s_setGen) return;
+    s_setKey = key;
+    s_setGen = gen;
+    free(s_block);
+    s_block = NULL;
+    s_blockBytes = 0;
+    memset(s_model, 0, sizeof(s_model));
+    uint32_t size[SR_RACER_MODELS], used[SR_RACER_MODELS], total = 0;
+    for (int c = 0; c < SR_RACER_MODELS; c++) {
+        if (!(key >> c & 1)) continue;
+        size[c] = packSizes(c, &used[c]);
+        total += used[c];
+    }
+    if (!total) return;
+    s_block = (uint8_t *)malloc(total);
+    if (!s_block) stopWith("no heap for the racer packs, set", key, total);
+    s_blockBytes = total;
+    uint8_t *at = s_block;
+    char path[20];
+    for (int c = 0; c < SR_RACER_MODELS; c++) {
+        if (!(key >> c & 1)) continue;
+        snprintf(path, sizeof(path), "CHR/CHR%d.PAK", c);
+        FILE *fp = fopen(path, "rb");
+        if (!fp || fread(at, 1, used[c], fp) != used[c]) stopWith("read failed:", c, SR_PK_READ);
+        fclose(fp);
+        uint32_t st = sr_packCheckRead(at, used[c], size[c], SRPK_KIND_CHAR);
+        if (st != SR_PK_OK) stopWith("check failed:", c, st);
+        struct SrRacerModel *m = &s_model[c];
+        uint32_t s;
+        m->info = (const struct SrCharInfo *)sr_packSection(at, SRPK_ID('I', 'N', 'F', 'O'), &s);
+        m->limbs = (const struct SrCharLimb *)sr_packSection(at, SRPK_ID('L', 'I', 'M', 'B'), &s);
+        m->verts = (const struct SrCharVertex *)sr_packSection(at, SRPK_ID('C', 'V', 'T', 'X'), &s);
+        m->faces = (const struct SrCharFace *)sr_packSection(at, SRPK_ID('C', 'F', 'A', 'C'), &s);
+        m->light = (uint16_t *)sr_packSection(at, SRPK_ID('L', 'G', 'H', 'T'), &s);
+        m->frames = sr_packSection(at, SRPK_ID('F', 'R', 'A', 'M'), &s);
+        /* Radiant Emerald tints with (0, 0, 0): the same + 0x1D (track_per_level.c LoadTrackData) */
+        tint(m->light, (uint32_t)m->info->nverts * 32u, g_trackId == 5 ? 0 : g_weatherR, g_trackId == 5 ? 0 : g_weatherG,
+             g_trackId == 5 ? 0 : g_weatherB);
+        at += used[c];
+    }
+}
+
+uint32_t sr_racersBytes(void) { return s_block ? s_blockBytes : 0; }
+
+/* ------------------------------------------------------------------ per frame (the scene, main stack) */
+static inline int sdiv4096(int v) { return (v + ((v >> 31) & 0xFFF)) >> 12; }
+static inline int sn(int a) { return g_sinTable[a & 0xFFF] >> 2; }
+static inline int cs(int a) { return g_cosTable[a & 0xFFF] >> 2; }
+
+static void bodySteps(int pitch, int roll, int yaw, int m[9])
+{
+    const int p = (pitch + 0x400) & 0xFFF, sp = sn(p), cp = cs(p);
+    m[0] = cp, m[1] = 0, m[2] = -sp, m[3] = 0, m[4] = 0x1000, m[5] = 0, m[6] = sp, m[7] = 0, m[8] = cp;
+    const int cr = cs(roll), sr = sn(roll);
+    for (int i = 0; i < 3; i++) {
+        const int c0 = m[i * 3], c1 = m[i * 3 + 1];
+        m[i * 3] = (c0 * cr - c1 * sr) >> 12;
+        m[i * 3 + 1] = (c0 * sr + c1 * cr) >> 12;
+    }
+    const int cy = cs(yaw), sy = sn(yaw);
+    for (int i = 0; i < 3; i++) {
+        const int c1 = m[i * 3 + 1], c2 = m[i * 3 + 2];
+        m[i * 3 + 1] = (c1 * cy - c2 * sy) >> 12;
+        m[i * 3 + 2] = (c2 * cy + c1 * sy) >> 12;
+    }
+}
+
+static void boneSteps(int pitch, int roll, int yaw, int m[9])
+{
+    const int p = (pitch + 0x400) & 0xFFF, sp = sn(p), cp = cs(p);
+    m[0] = cp, m[1] = 0, m[2] = -sp, m[3] = 0, m[4] = 0x1000, m[5] = 0, m[6] = sp, m[7] = 0, m[8] = cp;
+    const int cr = cs(roll), sr = sn(roll);
+    for (int i = 0; i < 3; i++) {
+        const int c1 = m[i * 3 + 1], c2 = m[i * 3 + 2];
+        m[i * 3 + 1] = (c1 * cr - c2 * sr) >> 12;
+        m[i * 3 + 2] = (c1 * sr + c2 * cr) >> 12;
+    }
+    const int cy = cs(yaw), sy = sn(yaw);
+    for (int i = 0; i < 3; i++) {
+        const int c0 = m[i * 3], c1 = m[i * 3 + 1];
+        m[i * 3] = (c0 * cy - c1 * sy) >> 12;
+        m[i * 3 + 1] = (c0 * sy + c1 * cy) >> 12;
+        m[i * 3 + 2] = -m[i * 3 + 2];
+    }
+}
+
+/* RenderAllCharacterModels' model gates: submerged, the time-attack ghost's odd frames */
+static int modelShown(int i, const Player *p)
+{
+    if (p->yOffset == 0x60000) return 0;
+    if (i == 1 && i == g_ghostToggle && g_raceOrder[2] != 0 && g_raceType == RACE_TIMEATTACK &&
+        g_raceType > g_raceSubMode && g_ghostDataExists != 0)
+        return 0;
+    return 1;
+}
+
+int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
+{
+    int count = 0;
+    const int n = drawnCount();
+    for (int i = 0; i < n; i++) {
+        const Player *p = &g_playerBase[i];
+        const int c = p->_unk_0x1E0;
+        if (c < 0 || c >= SR_RACER_MODELS || !s_model[c].info || !modelShown(i, p)) continue;
+        const ModelMeta *meta = &g_modelMeta[c];
+        const struct SrRacerModel *m = &s_model[c];
+        /* RenderCharacterD3D's object culls (far at the console's distance, behind, the screen circle at 320) */
+        const int dx = (p->posX - g_camOrientX) >> 12, dy = (-p->posY + 0x23000 - g_camOrientY) >> 12,
+                  dz = (p->posZ - g_camOrientZ) >> 12;
+        int cz = sdiv4096(g_viewMtx02 * dx + g_viewMtx12 * dy + g_viewMtx22 * dz);
+        const int r = meta->boundRadius;
+        if (cz - r > farDepth8 || cz < -r) continue;
+        const int cx = sdiv4096(g_viewMtx00 * dx + g_viewMtx10 * dy + g_viewMtx20 * dz);
+        const int cy = sdiv4096(g_viewMtx01 * dx + g_viewMtx11 * dy + g_viewMtx21 * dz);
+        if (cz < 1) cz = 1;
+        const int scx = 160 + (cx * 256) / cz, scy = 120 - (cy * 256) / cz, pr = (r * 256) / cz;
+        if (scx - pr > 319 || scx + pr < 0 || scy - pr > 239 || scy + pr < 0) continue;
+        struct SrRacerDraw *d = &out[count++];
+        d->model = m;
+        d->lodFar = g_screenScale * (cz >> 3) > 0x200;
+        d->depth = cz;
+        /* UpdateVertexLightingPhase's row (render_helpers.c), on this model's table */
+        const int phase = g_lightingPhaseGlobal, idx = ((phase << 12) - phase) / 0xD00;
+        const int row = (0x1F - (((p->angleYaw - idx) & 0xFFF) >> 7) + 0x10) & 0x1F;
+        d->light = m->light + row * m->info->nverts;
+        d->tint = (g_trackId != 5 && g_colorTintEnable) ? 1 : 0;
+        d->tr = g_colorTintR >> 13, d->tg = g_colorTintG >> 13, d->tb = g_colorTintB >> 13;
+        d->mirror = g_mirrorMode != 0;
+        /* body x view */
+        int b[9];
+        bodySteps(p->pitchCombo + p->angleYaw, p->angleRoll, p->anglePitch, b);
+        int fm[9];
+        for (int k = 0; k < 3; k++) {
+            fm[k * 3 + 0] = (int)(((long long)b[k * 3] * g_viewMtx00 + (long long)b[k * 3 + 1] * g_viewMtx10 +
+                                   (long long)b[k * 3 + 2] * g_viewMtx20) >> 12);
+            fm[k * 3 + 1] = (int)(((long long)b[k * 3] * g_viewMtx01 + (long long)b[k * 3 + 1] * g_viewMtx11 +
+                                   (long long)b[k * 3 + 2] * g_viewMtx21) >> 12);
+            fm[k * 3 + 2] = (int)(((long long)b[k * 3] * g_viewMtx02 + (long long)b[k * 3 + 1] * g_viewMtx12 +
+                                   (long long)b[k * 3 + 2] * g_viewMtx22) >> 12);
+        }
+        const int pDx = (p->posX - g_camOrientX) >> 8;
+        const int pDy = (-(p->posY + p->yOffset) + 0x23000 - g_camOrientY) >> 8;
+        const int pDz = (p->posZ - g_camOrientZ) >> 8;
+        const int nl = m->info->nlimbs < SR_RACER_LIMBS ? m->info->nlimbs : SR_RACER_LIMBS;
+        const int wide = m->info->flags & 1;
+        uint32_t e = (uint32_t)p->animFrameIdx * (uint32_t)m->info->nlimbs;
+        if (p->animFrameIdx < 0 || e + (uint32_t)m->info->nlimbs > m->info->nentries) e = 0;
+        d->nlimbs = nl;
+        for (int l = 0; l < nl; l++) {
+            int f[6];
+            if (wide) {
+                for (int k = 0; k < 6; k++) f[k] = ((const int32_t *)m->frames)[(e + l) * 6 + k];
+            } else { /* 9 bytes: six 12-bit fields (srconv chars), positions less the racer's bases */
+                const uint8_t *q = m->frames + (e + l) * 9u;
+                f[0] = (q[0] | (q[1] & 15) << 8) + m->info->bx;
+                f[1] = (q[1] >> 4 | q[2] << 4) + m->info->by;
+                f[2] = (q[3] | (q[4] & 15) << 8) + m->info->bz;
+                f[3] = q[4] >> 4 | q[5] << 4;
+                f[4] = q[6] | (q[7] & 15) << 8;
+                f[5] = q[7] >> 4 | q[8] << 4;
+            }
+            int bm[9];
+            boneSteps(f[4], f[5], f[3], bm);
+            int C[9];
+            for (int k = 0; k < 3; k++)
+                for (int j = 0; j < 3; j++)
+                    C[k * 3 + j] = (bm[k * 3] * fm[j] + bm[k * 3 + 1] * fm[3 + j] + bm[k * 3 + 2] * fm[6 + j]) >> 12;
+            const int lx = f[0], ly = f[1] + meta->modelYOffset * 16, lz = -f[2];
+            const int rx = (lx * b[0] + ly * b[3] + lz * b[6]) >> 12;
+            const int ry = (lx * b[1] + ly * b[4] + lz * b[7]) >> 12;
+            const int rz = (lx * b[2] + ly * b[5] + lz * b[8]) >> 12;
+            const int tx = pDx + rx, ty = pDy + ry, tz = pDz + rz;
+            const int vx = tx * g_viewMtx00 + ty * g_viewMtx10 + tz * g_viewMtx20;
+            const int vy = tx * g_viewMtx01 + ty * g_viewMtx11 + tz * g_viewMtx21;
+            const int vz = tx * g_viewMtx02 + ty * g_viewMtx12 + tz * g_viewMtx22;
+            /* GTE (render/racers.cpp): quarter units, y down. view = (C^T v + T) / 2^16 world units, so
+             * R = C^T / 4 (rows: x, -y, z) and TR = T / 2^14. */
+            struct SrRacerLimb *L = &d->limb[l];
+            L->r[0] = (int16_t)(C[0] >> 2), L->r[1] = (int16_t)(C[3] >> 2), L->r[2] = (int16_t)(C[6] >> 2);
+            L->r[3] = (int16_t)(-C[1] >> 2), L->r[4] = (int16_t)(-C[4] >> 2), L->r[5] = (int16_t)(-C[7] >> 2);
+            L->r[6] = (int16_t)(C[2] >> 2), L->r[7] = (int16_t)(C[5] >> 2), L->r[8] = (int16_t)(C[8] >> 2);
+            L->t[0] = vx >> 14, L->t[1] = -(vy >> 14), L->t[2] = vz >> 14;
+        }
+        if (count == SR_RACERS) break;
+    }
+    return count;
+}

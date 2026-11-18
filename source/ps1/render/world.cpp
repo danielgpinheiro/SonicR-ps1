@@ -177,9 +177,18 @@ enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
 
 /* The game's sine table (source/sdl/src/sin_table_data.h: trunc(sin * 16384), cos = sin + 1024), as 16 bits.
  * P06 links the game's own g_sinTable and this copy goes. */
+#if SR_GAME
+}  // namespace
+}  // namespace sr
+extern "C" int g_sinTable[5120]; /* the game's (globals.c): the same table, never written (P08: -10 KiB) */
+namespace sr {
+namespace {
+#define kSin g_sinTable
+#else
 const int16_t kSin[5120] =
 #include "../../sdl/src/sin_table_data.h"
     ;
+#endif
 
 /* The current object's projected vertices (SXY) and depths (SZ). On the 1 KiB scratchpad (one-cycle loads; main RAM
  * has no data cache and costs about five) for objects of up to kSpVerts vertices: every track part (38 at most),

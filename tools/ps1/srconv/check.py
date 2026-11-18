@@ -297,6 +297,10 @@ def vram(out, show):
                   ("sky", T.SKY_XY[0], T.SKY_XY[1], 128, 256), ("sky CLUT", T.SKY_CLUT[0], T.SKY_CLUT[1], 256, 1),
                   ("system", *T.SYSTEM_RECT)]
             rs += [("upload", *r) for r in rects]
+            shr = os.path.join(out, "SHR.PAK")  # P08: the shared sets, resident beside every course
+            if os.path.exists(shr):
+                blob = open(shr, "rb").read()
+                rs += [("shared", r["x"], r["y"], r["w"], r["h"]) for r in F.unpack_many("Rect", F.parse(blob)[1]["RECT"])]
             bad = []
             for i, a in enumerate(rs):
                 if a[1] < 0 or a[2] < 0 or a[1] + a[3] > 1024 or a[2] + a[4] > 512:

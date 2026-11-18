@@ -176,12 +176,12 @@ for line in subprocess.run(["mipsel-none-elf-nm", "-S", "--size-sort", "-C", sys
         syms[p[3]] = int(p[0], 16)
         if p[2] in "tTwW": funcs.append((int(p[0], 16), int(p[1], 16), p[3]))
 a = lambda s: syms[s] & 0x1fffff
-hist = struct.unpack_from("<8192H", mem, a("g_srPcHist"))
+hist = struct.unpack_from("<4096H", mem, a("g_srPcHist"))
 total, = struct.unpack_from("<I", mem, a("g_srPcSamples"))
 per = {}
 for b, c in enumerate(hist):
     if not c: continue
-    pc = 0x80010000 + b * 64 + 32
+    pc = 0x80010000 + b * 128 + 64
     f = next((n for s, z, n in funcs if s <= pc < s + max(z, 1)), f"?{pc:08x}")
     per[f] = per.get(f, 0) + c
 got = sum(hist)

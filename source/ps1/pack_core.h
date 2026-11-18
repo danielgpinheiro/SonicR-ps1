@@ -28,6 +28,7 @@ uint32_t sr_crc32(const uint8_t *data, uint32_t size, uint32_t crc);
 
 /* Magic, version, kind, size, CRC-32 (crc field read as zero), section table, INFO counts and every index range. */
 uint32_t sr_packCheck(const uint8_t *pack, uint32_t fileSize, uint16_t kind);
+uint32_t sr_packCheckRead(const uint8_t *pack, uint32_t have, uint32_t fileSize, uint16_t kind);
 
 /* Section by id, or null; *size gets its size (may be null). The pack must have passed sr_packCheck. */
 const uint8_t *sr_packSection(const uint8_t *pack, uint32_t id, uint32_t *size);

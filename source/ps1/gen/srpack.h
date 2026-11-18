@@ -8,8 +8,71 @@
 #define SRPK_KIND_COURSE 1
 #define SRPK_KIND_TEX 2
 #define SRPK_KIND_SKY 3
+#define SRPK_KIND_CHAR 4
 
 #define SRPK_ID(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
+
+/* flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more) */
+struct SrCharInfo {
+    uint8_t chr;
+    uint8_t flags;
+    uint16_t nlimbs;
+    uint16_t nverts;
+    uint16_t nfaces;
+    uint16_t nentries;
+    uint16_t nanims;
+    uint16_t usedw;
+    int16_t bx;
+    int16_t by;
+    int16_t bz;
+    uint16_t reserved;
+};
+static_assert(sizeof(struct SrCharInfo) == 22, "SrCharInfo");
+
+/* the limb's vertices and faces (triangles, then quads, as the game stores them), in the racer's own index space */
+struct SrCharLimb {
+    uint16_t vfirst;
+    uint16_t vcount;
+    uint16_t ffirst;
+    uint16_t fcount;
+};
+static_assert(sizeof(struct SrCharLimb) == 8, "SrCharLimb");
+
+/* model position (the file's shorts) */
+struct SrCharVertex {
+    int16_t x;
+    int16_t y;
+    int16_t z;
+    uint16_t reserved;
+};
+static_assert(sizeof(struct SrCharVertex) == 8, "SrCharVertex");
+
+/* the game's face slots 0x20..0x26 (triangles C B A A, quads D C B A) as racer vertex indices; u / t = the UV bytes in the same slot order; page 0 = PLAYER00, 1 = PLAYER01 after RemapCharacterTpages (track_init.c); flags = the game's byte 0x2E ((file flags * 2) | quad) */
+struct SrCharFace {
+    uint16_t v0;
+    uint16_t v1;
+    uint16_t v2;
+    uint16_t v3;
+    uint8_t u0;
+    uint8_t t0;
+    uint8_t u1;
+    uint8_t t1;
+    uint8_t u2;
+    uint8_t t2;
+    uint8_t u3;
+    uint8_t t3;
+    uint8_t page;
+    uint8_t flags;
+    uint16_t reserved;
+};
+static_assert(sizeof(struct SrCharFace) == 20, "SrCharFace");
+
+/* one animation file: its first entry and entries, in load order */
+struct SrCharAnim {
+    uint16_t first;
+    uint16_t count;
+};
+static_assert(sizeof(struct SrCharAnim) == 4, "SrCharAnim");
 
 /* 32 bytes; flags: kind-specific */
 struct SrPackHeader {
@@ -244,6 +307,8 @@ static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 static const uint32_t srpkSectionsCourse[22] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X')};
 #define SRPK_NSEC_TEX 4
 static const uint32_t srpkSectionsTex[4] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M')};
+#define SRPK_NSEC_CHAR 7
+static const uint32_t srpkSectionsChar[7] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('L', 'I', 'M', 'B'), SRPK_ID('C', 'V', 'T', 'X'), SRPK_ID('C', 'F', 'A', 'C'), SRPK_ID('L', 'G', 'H', 'T'), SRPK_ID('A', 'N', 'I', 'M'), SRPK_ID('F', 'R', 'A', 'M')};
 #define SRPK_NSEC_SKY 2
 static const uint32_t srpkSectionsSky[2] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'I', 'X', 'L')};
 

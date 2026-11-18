@@ -104,6 +104,16 @@ case "$KIND" in game | gametest)
     done
     PACKXML="$PACKXML			</dir>
 "
+    # P08: the racer packs and the shared pages in CHR/ (srconv.py chars)
+    [ -f "$PACKDIR/SHR.PAK" ] || { echo "mkdisc.sh: $KIND needs the racer packs (srconv.py chars)" >&2; exit 1; }
+    PACKXML="$PACKXML			<dir name=\"CHR\">
+"
+    for p in $(cd "$PACKDIR" && ls CHR?.PAK SHR.PAK); do
+        PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
+"
+    done
+    PACKXML="$PACKXML			</dir>
+"
     GAMEXML=$(python3 -I tools/ps1/game_disc.py ../SonicR_Data tools/ps1/game_files.txt "$DATE" 2>"$OUT/game_disc.log") || {
         cat "$OUT/game_disc.log" >&2; exit 1; }
     python3 -I tools/ps1/game_disc.py --sizes ../SonicR_Data >"$ISO/MUSIC.SZ"
