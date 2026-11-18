@@ -10,6 +10,17 @@ extern "C" {
 #endif
 uint8_t *sr_consoleCourseArena(uint32_t *bytes);       /* the course arena (platform/arena kArCourse), whole */
 void sr_consoleStop(const char *message) __attribute__((noreturn)); /* the stop screen (sr::stop) */
+void sr_consoleVramUpload(const void *data, int x, int y, int w, int h); /* P08: halfwords into VRAM, blocking */
+/* P08: the sky the course load uploaded, for the world renderer (game/draw_frame.cpp): its VRAM place, CLUT, the
+ * index of texel (0, 0) and a histogram of every 4th texel's index (World::setSkyStats) */
+struct SrSkyStats {
+    int valid;
+    uint16_t x, y, clut_x, clut_y;
+    uint8_t texel0;
+    uint16_t clut[256];
+    uint16_t hist[256];
+};
+const struct SrSkyStats *sr_courseSky(void);
 uint16_t sr_consolePadBits(void);                      /* pad 1 as the game's PAD_* bits (pad_bits.h, docs/ps1/controls.md) */
 void sr_consoleYield(void);                            /* end of a game frame: back to the psyqo frame loop */
 void sr_consoleFileWait(void);                         /* the CD device waits: back to the frame loop until it answers */

@@ -5,6 +5,8 @@
 
 #include <stdint.h>
 
+#include "srbuild.h"
+
 #include <psyqo/fragments.hh>
 
 #include "../gen/poses.h"
@@ -63,6 +65,12 @@ class World {
     /* The sky panorama in VRAM (a sky pack that passed packCheck and was uploaded): its page, CLUT and the colour
      * of texel (0, 0), which the game stretches over the sky above the strips and tints for the water fill. */
     void setSky(const uint8_t *skyPack);
+#if SR_GAME
+    /* The same from what a streamed load kept (P08, game/sr_course.c): VRAM place, CLUT, texel (0, 0)'s index and a
+     * histogram of every 4th texel's index */
+    void setSkyStats(unsigned x, unsigned y, unsigned clutX, unsigned clutY, uint8_t texel0, const uint16_t *clut,
+                     const uint16_t *hist);
+#endif
 
     /* Draw into the ordering table (its m_table + 1, `buckets` entries) from the primitive buffer `prims` of
      * `words` words. Returns the faces drawn. */

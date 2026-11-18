@@ -38,8 +38,11 @@
 #if defined(SONICR_PS1) && defined(SR_NODRAW)
 /* P07 D27: the front-end scenes' records go to a sink (LoadTrack3File), so the stores hold the ten racers only
  * (3,349 vertices + about 10 %); no track face is stored anywhere. */
-#define SR_VERTEX_ENTRIES 3712
+/* P08 (plan D31): the racers' vertices and faces are draw-only as well: LoadModelData writes them to a sink and keeps
+ * the counts the logic reads; the console draws the racers from their packs. */
+#define SR_VERTEX_ENTRIES 1
 #define SR_POLYGON_ENTRIES 1
+#define SR_CHARFACE_ENTRIES 1
 #elif defined(SONICR_PS1)
 #define SR_VERTEX_ENTRIES 12288
 #define SR_POLYGON_ENTRIES 7168
@@ -59,7 +62,9 @@ void sr_poolOverflow(const char *pool, int need, int capacity); /* never returns
 #define SR_RING_ENTRIES 4096
 #define SR_POOL_CHECK(pool, need, cap) ((void)0)
 #endif
+#ifndef SR_CHARFACE_ENTRIES
 #define SR_CHARFACE_ENTRIES 2048
+#endif
 #define SR_LIMB_ENTRIES 128
 
 #ifdef _WIN32

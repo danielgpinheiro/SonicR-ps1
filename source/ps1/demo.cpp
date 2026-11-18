@@ -20,6 +20,9 @@
 #include <psyqo/soft-math.hh>
 
 #include "pack.hh"
+#if SR_GAME
+#include "game/draw_frame.hh"
+#endif
 #include "fiber.hh"
 #include "platform/arena.hh"
 #include "platform/ot.hh"
@@ -27,6 +30,14 @@
 #if SR_TEST
 #include "platform/vramread.hh"
 extern volatile uint32_t g_srTestStop;
+#endif
+#if SR_TEST && SR_GAME
+extern volatile uint32_t g_srShotHold; /* game/testmode.c */
+constexpr unsigned kShotSlots = 16, kHoldFrames = 12;
+/* the camera each held shot drew with: x y z, view rows x / y / z (4.12), the game's far clip, far % */
+extern "C" int g_farClipDepth;
+#define g_srShotFar g_farClipDepth
+volatile int32_t g_srShotCam[kShotSlots][14];
 #endif
 
 extern volatile uint32_t g_srGame;
@@ -54,7 +65,10 @@ namespace {
 
 using namespace psyqo::trig_literals;
 
-uint32_t s_prims[2][SR_GAME ? 1 : kPrimWords]; /* the world's GP0 packets, one buffer per frame in flight */
+/* The world's GP0 packets, one buffer per frame in flight (the game kinds since P08: the racers' PC-form stores left
+ * the no-draw build, plan D31) */
+constexpr unsigned kPrimBuffers = 2, kPrimWordsHere = kPrimWords;
+uint32_t s_prims[kPrimBuffers][kPrimWordsHere];
 
 /* The texture: 64x64 texels, 4 bits each (16 halfwords a row), at VRAM (640, 0); its 16 colours at (640, 64). */
 /* The system slot (row 0, x 960; tools/ps1/srconv/tex.py SYSTEM_RECT): the font is at (960,0) 64x48, this texture
@@ -127,6 +141,15 @@ void DemoScene::frame() {
     packService(gpu()); /* a texture / sky pack the boot loaded: into VRAM before anything is chained */
     /* P07: one game frame on its fiber (fiber.hh); it comes back at its frame wait */
 #if SR_GAME
+#if SR_TEST
+    /* P08 pictures: a held shot draws the same race frame again, the game paused (testmode.c, ps1_shots.sh) */
+    if (g_srShotHold && m_raceFrame) {
+        if (++m_holdFrames >= kHoldFrames) {
+            g_srShotHold = 0;
+            m_holdFrames = 0;
+        }
+    } else
+#endif
     if (g_srGame == 1) {
         /* a CD wait (game/cdfile.cpp) comes back here at once: run the callbacks and resume until the game reaches
          * its frame wait, or this frame's first vertical blank has passed */
@@ -138,13 +161,17 @@ void DemoScene::frame() {
 #if SR_TEST
         /* gametest runs its ticks back to back (the oracle's virtual clock paces the game, not the vertical blank):
          * game frames until this frame's two vertical blanks have passed */
-        while ((st == kFiberWaitingFile || st == kFiberYielded) && gpu().getFrameCount() - flip < 2) {
+        while ((st == kFiberWaitingFile || st == kFiberYielded) && gpu().getFrameCount() - flip < 2 && !g_srShotHold) {
             gpu().pumpCallbacks();
             st = fiberResume();
         }
 #endif
         if (st == kFiberDone) g_srGame = 2;
         if (fiberGuardBroken()) stop("game stack overflow");
+        m_raceFrame = gameFrameReady() && gameWorldBind(m_world);
+#if SR_TEST
+        if (g_srShotHold && !m_raceFrame) g_srShotHold = 0; /* no race frame to hold */
+#endif
     }
 #endif
 #if SR_PERF
@@ -170,15 +197,34 @@ void DemoScene::frame() {
     uint32_t prims = 0, words = 0;
 
     if (!SR_GAME && m_course && !m_world.bound()) m_world.bind(m_course); /* P07 game kinds: no bench */
+#if SR_GAME
+    const bool world = m_raceFrame;
+#else
     const bool world = m_world.bound();
+#endif
 
     auto &clear = m_clear[parity];
     gpu().getNextClear(clear.primitive, world ? psyqo::Color{{.r = 40, .g = 56, .b = 72}}
                                               : psyqo::Color{{.r = 0x10, .g = 0x18, .b = 0x30}});
     gpu().chain(clear);
 
-    /* Status cells: one per boot test, 16x10, along the top. */
-    for (unsigned i = 0; i < kTestCount; i++) {
+#if SR_TEST
+    /* P08 shot tag: a white cell, then the shot number in 6 cells (white = 1), 8x8 at (4 + 10 i, 20) */
+    if (world && SR_GAME && g_srShotHold) {
+        for (unsigned i = 0; i < 7; i++) {
+            auto &cell = m_tag[parity][i];
+            const bool on = i == 0 || ((g_srShotHold >> (i - 1)) & 1);
+            cell.primitive.color = 0x60000000u | (on ? 0xffffffu : 0x000000u);
+            cell.primitive.xy = (20u << 16) | (4u + i * 10u);
+            cell.primitive.wh = (8u << 16) | 8u;
+            ot.insert(cell, 0);
+            prims++;
+            words += 3;
+        }
+    }
+#endif
+    /* Status cells: one per boot test, 16x10, along the top (not over a race frame). */
+    for (unsigned i = 0; i < kTestCount && !(SR_GAME && world); i++) {
         auto &cell = m_cell[parity][i];
         const uint32_t bit = 1u << i;
         uint32_t c = 0x505050;
@@ -219,7 +265,21 @@ void DemoScene::frame() {
             g_srWorld[kWdPose] = k;
             cameraFromPose(cam, srPoses1[k], g_srFarPct);
         }
-        const unsigned faces = SR_GAME ? 0 : m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWords);
+#if SR_GAME
+        /* P08: the game's camera */
+        gameCamera(cam, g_srFarPct);
+#if SR_TEST
+        if (g_srShotHold && g_srShotHold <= kShotSlots) {
+            volatile int32_t *c = g_srShotCam[g_srShotHold - 1];
+            c[0] = cam.x, c[1] = cam.y, c[2] = cam.z, c[12] = g_srShotFar, c[13] = g_srFarPct;
+            for (unsigned i = 0; i < 9; i++) c[3 + i] = cam.m[i];
+        }
+#endif
+        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWordsHere);
+        g_srDrawFrames = g_srDrawFrames + 1;
+#else
+        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWords);
+#endif
         prims += faces;
         words += g_srWorld[kWdWords];
         if (faces > 0) g_srPass = g_srPass | (1u << kTestCube);

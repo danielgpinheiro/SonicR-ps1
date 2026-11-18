@@ -475,8 +475,22 @@ void LoadModelData(const char *filename)
         return;
     }
     int *limbPtr = g_limbMetaTable + g_modelLimbCount * 6;
+#ifdef SR_NODRAW
+    /* P08 (plan D31): vertices and faces to a sink, counts and limb records kept (track_geometry.c's pattern) */
+    static SrcVertex s_nodrawVtx;
+    static int s_nodrawFace[12];
+    int *polyPtr = s_nodrawFace;
+    SrcVertex *vtxPtr = &s_nodrawVtx;
+#define SR_RVTX_NEXT() ((void)0)
+#define SR_RFACE_NEXT() ((void)0)
+#define SR_RACER_CHECK(pool, need, cap) ((void)0)
+#else
     int *polyPtr = (int *)((char *)g_charFaceBase + g_modelPolygonCount * 0x30);
     SrcVertex *vtxPtr = &g_vertexArrayBase[g_modelVertexCount];
+#define SR_RVTX_NEXT() (vtxPtr++)
+#define SR_RFACE_NEXT() (polyPtr += 12)
+#define SR_RACER_CHECK(pool, need, cap) SR_POOL_CHECK(pool, need, cap)
+#endif
     unsigned char *ptypePtr = g_polyTypeTable + g_modelPolygonCount;
 
     /* Initialize model metadata entry */
@@ -496,7 +510,7 @@ void LoadModelData(const char *filename)
             break;
         }
         SR_POOL_CHECK("limbs", g_modelLimbCount + 1, SR_LIMB_ENTRIES);
-        SR_POOL_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + vertCount, SR_VERTEX_ENTRIES);
+        SR_RACER_CHECK("vertices", (int)(vtxPtr - g_vertexArrayBase) + vertCount, SR_VERTEX_ENTRIES);
         /* Record limb metadata */
         limbPtr[0] = g_modelVertexCount;      /* vertex start for this limb */
         limbPtr[1] = vertCount;                /* vertex count */
@@ -522,7 +536,7 @@ void LoadModelData(const char *filename)
             /* 1 byte: pad */
             ReadByte(fp);
 
-            vtxPtr++;
+            SR_RVTX_NEXT();
         }
 
         /* Read triangle count (int32) */
@@ -530,7 +544,7 @@ void LoadModelData(const char *filename)
         if (triCount < 0) {
             triCount = 0;
         }
-        SR_POOL_CHECK("racer faces", (int)(((char *)polyPtr - (char *)g_charFaceBase) / 0x30) + triCount,
+        SR_RACER_CHECK("racer faces", (int)(((char *)polyPtr - (char *)g_charFaceBase) / 0x30) + triCount,
                       SR_CHARFACE_ENTRIES);
         limbPtr[3] = triCount;   /* triangle count */
         limbPtr[4] = triCount;   /* total poly count (updated after quads) */
@@ -575,12 +589,12 @@ void LoadModelData(const char *filename)
             *ptypePtr++ = tpage;
             *(unsigned char *)((char *)polyPtr + 0x2E) = (unsigned char)(flags * 2);
 
-            polyPtr += 12;  /* stride 0x30 / 4 = 12 ints */
+            SR_RFACE_NEXT();  /* stride 0x30 / 4 = 12 ints */
         }
 
         /* Read quad count (int32) */
         int quadCount = ReadInt32(fp);
-        SR_POOL_CHECK("racer faces", (int)(((char *)polyPtr - (char *)g_charFaceBase) / 0x30) + quadCount,
+        SR_RACER_CHECK("racer faces", (int)(((char *)polyPtr - (char *)g_charFaceBase) / 0x30) + quadCount,
                       SR_CHARFACE_ENTRIES);
         if (quadCount < 0) {
             quadCount = 0;
@@ -621,7 +635,7 @@ void LoadModelData(const char *filename)
             *ptypePtr++ = tpage;
             *(unsigned char *)((char *)polyPtr + 0x2E) = (unsigned char)((flags * 2) | 1);
 
-            polyPtr += 12;
+            SR_RFACE_NEXT();
         }
 
         g_modelVertexCount += vertCount;
@@ -632,6 +646,9 @@ void LoadModelData(const char *filename)
 
     g_modelCount++;
     fClose(fp);
+#undef SR_RVTX_NEXT
+#undef SR_RFACE_NEXT
+#undef SR_RACER_CHECK
 }
 
 /**

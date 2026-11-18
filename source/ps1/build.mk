@@ -45,7 +45,7 @@ $(shell mkdir -p game_src; for f in $(GAME_FILES); do w=game_src/$$(echo $${f%.c
   l="#include \"$(SDL)/$$f\""; [ "$$(cat $$w 2>/dev/null)" = "$$l" ] || echo "$$l" > $$w; done)
 SRCS += $(GAME_WRAPS) \
         fiber.cpp fiber_switch.S sr_imath.c \
-        game/game_glue.cpp game/cdfile.cpp game/platform_ps1.c game/sr_course.c \
+        game/game_glue.cpp game/cdfile.cpp game/draw_frame.cpp game/platform_ps1.c game/sr_course.c \
         libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c
 
 GAME_DEFS := -DSONICR_PS1 -DSONICR_PS1_CONSOLE -DSR_NODRAW $(if $(filter gametest,$(KIND)),-DSONICR_ORACLE)

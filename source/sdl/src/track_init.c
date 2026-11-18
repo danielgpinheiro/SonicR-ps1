@@ -900,6 +900,9 @@ void RemapCharacterTpages(void)
     char *polyBase = (char *)g_charFaceBase;
     unsigned char *ptypePtr = g_polyTypeTable;
     int i = 0;
+#ifdef SR_NODRAW
+    return; /* P08: the racers' faces are draw-only (not stored) */
+#endif
 
     if (g_modelPolygonCount <= 0) {
         return;

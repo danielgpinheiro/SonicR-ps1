@@ -4,6 +4,7 @@
 #include <stdint.h>
 
 #include <psyqo/advancedpad.hh>
+#include <psyqo/gpu.hh>
 
 #include "game/sr_console.h"
 #include "pad_bits.h"
@@ -20,6 +21,18 @@ extern "C" uint8_t *sr_consoleCourseArena(uint32_t *bytes)
 }
 
 extern "C" void sr_consoleStop(const char *message) { sr::stop(message); }
+
+extern psyqo::GPU *g_ps1GPU; /* main.cpp */
+
+/* P08: a course load's texels into VRAM (game/sr_course.c streams the texture and sky packs). The previous frame's
+ * chain may still be going to the GPU: one GPU DMA at a time, and the copy blocks until it is done. */
+extern "C" void sr_consoleVramUpload(const void *data, int x, int y, int w, int h)
+{
+    g_ps1GPU->waitChainIdle();
+    g_ps1GPU->waitReady();
+    g_ps1GPU->uploadToVRAM(static_cast<const uint16_t *>(data),
+                           {.pos = {{.x = int16_t(x), .y = int16_t(y)}}, .size = {{.w = int16_t(w), .h = int16_t(h)}}});
+}
 
 /* docs/ps1/controls.md: D-pad steers, Cross jumps, Square accelerates (and backs out of menus, as the PC's key),
  * L1 / R1 drift, Triangle changes the camera, Start starts / pauses. */

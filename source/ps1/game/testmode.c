@@ -24,7 +24,7 @@
 #include "pack_core.h"
 #include "game/sr_console.h"
 
-enum { kTraceStep = 8, kTraceCks = 1100, kSoundStep = 256, kSoundCks = 80, kRingRows = 8, kRingBytes = 1536 };
+enum { kTraceStep = 8, kTraceCks = 1100, kSoundStep = 256, kSoundCks = 80, kRingRows = 2, kRingBytes = 1536 };
 enum {
     kTrDone,      /* 0x100 | exit status once the run has ended */
     kTrHeaderCrc, /* CRC-32 of the trace header text */
@@ -55,6 +55,13 @@ static uint32_t s_tickAt;
 void *libc_heap_start(void);
 void *libc_heap_end(void);
 volatile uint32_t g_srHeapPeak;
+/* P08 pictures (tools/ps1/ps1_shots.sh): SRTEST/SHOTS.TXT lists trace rows; when one is written the scene holds the
+ * picture (demo.cpp, g_srShotHold = shot + 1) with the shot's tag drawn, and records the camera it drew with. */
+enum { kMaxShots = 16 };
+static uint32_t s_shotRow[kMaxShots];
+static unsigned s_shots, s_shotNext;
+volatile uint32_t g_srShotHold;
+volatile uint32_t g_srShotRows[kMaxShots];
 extern volatile uint32_t g_srPcGate; /* pc_sampler.cpp: bit 1 = a race is being traced */
 static void heapMark(void)
 {
@@ -126,6 +133,10 @@ static void traceRowByte(const uint8_t *p, unsigned n)
                 g_srTick[2]++;
             }
             if (row >= g_srTrace[kTrRingAt] && row < g_srTrace[kTrRingAt] + kRingRows) g_srTrace[kTrRingRows]++;
+            if (s_shotNext < s_shots && row == s_shotRow[s_shotNext]) {
+                g_srShotRows[s_shotNext] = row;
+                g_srShotHold = ++s_shotNext;
+            }
             if ((row + 1) % kTraceStep == 0 && (row + 1) / kTraceStep - 1 < kTraceCks)
                 g_srTraceCk[(row + 1) / kTraceStep - 1] = g_srTrace[kTrCrc];
         }
@@ -239,6 +250,15 @@ int sr_testMain(int argc, char *argv[])
     sr_setEnv(env);
     if (readSmall("SRTEST/RING.TXT", ring, sizeof(ring)) > 0) g_srTrace[kTrRingAt] = (uint32_t)atoi(ring);
     if (readSmall("SRTEST/PROF.TXT", ring, sizeof(ring)) >= 0) sr_pcSamplerInstall();
+    {
+        static char shots[160];
+        if (readSmall("SRTEST/SHOTS.TXT", shots, sizeof(shots)) > 0)
+            for (char *t = shots; *t && s_shots < kMaxShots;) {
+                while (*t && (*t < '0' || *t > '9')) t++;
+                if (!*t) break;
+                s_shotRow[s_shots++] = (uint32_t)strtoul(t, &t, 10); /* ascending */
+            }
+    }
     int n = 0;
     av[n++] = argv[0];
     if (readSmall("SRTEST/ARGS.TXT", args, sizeof(args)) > 0) {

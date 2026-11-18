@@ -82,7 +82,7 @@ if [ -f "$CAM" ]; then
 "
 fi
 
-# P07 game kinds: every course and texture pack at the root, and the game's own files mirrored from the user's
+# P07 game kinds: every course and texture pack at the root (P08: the sky packs in SKY/), and the game's own files mirrored from the user's
 # install (tools/ps1/game_disc.py; the data is checked against the manifest first).
 GAMEXML=""
 case "$KIND" in game | gametest)
@@ -94,6 +94,16 @@ case "$KIND" in game | gametest)
         PACKXML="$PACKXML			<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
 "
     done
+    # P08: every course's skies in SKY/ (45 files at the root would push SYSTEM.CNF out of the root directory's first
+    # sector, the only one the retail BIOS reads)
+    PACKXML="$PACKXML			<dir name=\"SKY\">
+"
+    for p in $(cd "$PACKDIR" && ls SKY???.PAK); do
+        PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
+"
+    done
+    PACKXML="$PACKXML			</dir>
+"
     GAMEXML=$(python3 -I tools/ps1/game_disc.py ../SonicR_Data tools/ps1/game_files.txt "$DATE" 2>"$OUT/game_disc.log") || {
         cat "$OUT/game_disc.log" >&2; exit 1; }
     python3 -I tools/ps1/game_disc.py --sizes ../SonicR_Data >"$ISO/MUSIC.SZ"

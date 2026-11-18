@@ -588,7 +588,11 @@ void AnimateVehicleGlow(Player *player)
         int idx = polyStart + 0x30;
         int *arr = (int *)((char *)g_charFaceBase + idx * 0x30);
         int prevState = g_glowPrevChar5;
+#ifndef SR_NODRAW /* P08: the faces are draw-only (not stored); the glow state is kept */
         RelocateModelVertices(arr, 4, frameUV, prevState, newBase);
+#else
+        (void)arr; (void)prevState; (void)frameUV;
+#endif
         g_glowPrevChar5 = newBase;
 
     }
@@ -598,7 +602,11 @@ void AnimateVehicleGlow(Player *player)
         int idx = polyStart + 0x1C;
         int *arr = (int *)((char *)g_charFaceBase + idx * 0x30);
         int prevState = g_glowPrevChar7;
+#ifndef SR_NODRAW /* P08: the faces are draw-only (not stored); the glow state is kept */
         RelocateModelVertices(arr, 4, frameUV, prevState, newBase);
+#else
+        (void)arr; (void)prevState; (void)frameUV;
+#endif
         g_glowPrevChar7 = newBase;
 
     }
@@ -608,7 +616,11 @@ void AnimateVehicleGlow(Player *player)
         int idx = polyStart + 0x38;
         int *arr = (int *)((char *)g_charFaceBase + idx * 0x30);
         int prevState = g_glowPrevChar8;
+#ifndef SR_NODRAW /* P08: the faces are draw-only (not stored); the glow state is kept */
         RelocateModelVertices(arr, 8, frameUV, prevState, newBase);
+#else
+        (void)arr; (void)prevState; (void)frameUV;
+#endif
         g_glowPrevChar8 = newBase;
     }
 }
@@ -731,6 +743,9 @@ void UpdateFaceUVAnimation(Player *player, int *animList)
 {
     short charId = player->charId;
     int faceBase = g_modelMeta[charId].polyStart;
+#ifdef SR_NODRAW
+    return; /* P08: the faces are draw-only (not stored) */
+#endif
 
     while (1) {
         int faceIdx = faceBase + animList[0];

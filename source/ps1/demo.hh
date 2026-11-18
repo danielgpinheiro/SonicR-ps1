@@ -3,6 +3,8 @@
 
 #include <stdint.h>
 
+#include "srbuild.h"
+
 #include <psyqo/font.hh>
 #include <psyqo/fragments.hh>
 #include <psyqo/ordering-table.hh>
@@ -63,11 +65,18 @@ class DemoScene final : public psyqo::Scene {
     psyqo::Fragments::SimpleFragment<psyqo::Prim::FastFill> m_clear[2];
     psyqo::Fragments::SimpleFragment<QuadGT> m_face[2][6];
     psyqo::Fragments::SimpleFragment<Cell> m_cell[2][kTestCount];
+#if SR_TEST && SR_GAME
+    psyqo::Fragments::SimpleFragment<Cell> m_tag[2][7]; /* P08 shot tag (gametest) */
+    uint32_t m_holdFrames = 0;
+#endif
     psyqo::Angle m_angleX = 0, m_angleY = 0;
     World m_world;
     bool m_texReady = false;
     uint32_t m_lastFlip = 0;
     uint32_t m_lapTick = 0; /* the lap path's next pose */
+#if SR_GAME
+    bool m_raceFrame = false; /* P08 game kinds: this frame draws the race from the game's state */
+#endif
     bool m_lapRecord = false; /* the last frame was recorded: its GPU tail goes in at the next frame's start */
 };
 

@@ -11,7 +11,7 @@
 
 namespace sr {
 
-constexpr uint32_t kFiberStackBytes = 16 * 1024; /* from the plan; the low-water mark is measured (fiberStackFree) */
+constexpr uint32_t kFiberStackBytes = 8 * 1024; /* P08 (plan D31): 5.1 KiB measured in P07 (fiberStackFree); the renderer runs on the main stack */
 
 enum FiberState : uint32_t { kFiberIdle, kFiberRunning, kFiberYielded, kFiberWaitingFile, kFiberDone };
 

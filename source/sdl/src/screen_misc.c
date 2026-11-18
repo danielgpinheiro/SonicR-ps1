@@ -7614,6 +7614,7 @@ int ResultsScreen(int screenType)
      * the only effect is resetting the animated glow UV frame, which the replay
      * re-sim otherwise leaves on an arbitrary value. Same models / poly offsets
      * / counts as AnimateVehicleGlow (animation.c). */
+#ifndef SR_NODRAW /* P08: the racers' faces are draw-only (not stored) */
     {
         RelocateModelVertices((int *)((char *)g_charFaceBase + (g_modelMeta[5].polyStart + 0x30) * 0x30),
                               4, 0xA00000, g_glowPrevChar5, g_glowPrevChar5);  /* 0x4c72e8 */
@@ -7622,6 +7623,7 @@ int ResultsScreen(int screenType)
         RelocateModelVertices((int *)((char *)g_charFaceBase + (g_modelMeta[8].polyStart + 0x38) * 0x30),
                               8, 0xA00000, g_glowPrevChar8, g_glowPrevChar8);  /* 0x4c734b */
     }
+#endif
 
     /* Normal finish recomputes championship points; replay-results display
      * restores the real results saved before the replay re-sim clobbered the

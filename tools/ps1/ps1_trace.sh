@@ -11,7 +11,7 @@
 # with it, boots it headless (tools/ps1/headless.sh), reads the check words from the RAM dump at the end
 # (source/ps1/game/testmode.c) and compares them with `trace.py ck` of the oracle's cached trace and sound log
 # (build/twin/ref/<oracle hash>; tools/ps1/twin_suite.sh --only NAME makes it when missing).
-# On a trace mismatch it names the first block of 8 rows that differs; --ring ROW then keeps 8 full rows from ROW
+# On a trace mismatch it names the first block of 8 rows that differs; --ring ROW then keeps 2 full rows from ROW (P08: 8 before)
 # and diffs them field by field against the oracle.
 # Exit 0 PASS, 1 FAIL, 2 setup or run problem.
 set -uo pipefail
@@ -61,6 +61,8 @@ LOG=tests/ps1/inputs/$NAME.txt
 [ -f "$LOG" ] && grep -q -- '--unlock' "$LOG" && echo "--unlock" >"$DIR/ARGS.TXT"
 [ -n "$RING" ] && echo "$RING" >"$DIR/RING.TXT"
 [ $PROF -eq 1 ] && echo 1 >"$DIR/PROF.TXT"
+# P08 pictures (tools/ps1/ps1_shots.sh): SR_SHOTS = trace rows, ascending; the scene holds each one 24 vertical blanks
+[ -n "${SR_SHOTS:-}" ] && echo "$SR_SHOTS" | tr ',' ' ' >"$DIR/SHOTS.TXT"
 
 SRTEST_DIR=$DIR tools/ps1/mkdisc.sh gametest >"$DIR/../mkdisc.log" 2>&1 || { cat "$DIR/../mkdisc.log" >&2; exit 2; }
 
@@ -76,13 +78,13 @@ print(int(k["frames"]) if int(k["frames"]) < 30000 else last + 300)
 PY
 )
 # up to two vertical blanks a game frame (the ticks run back to back when the logic is fast enough), boot and loads
-[ -n "$VSYNCS" ] || VSYNCS=$(( FRAMES * 2 + 3000 ))
+[ -n "$VSYNCS" ] || VSYNCS=$(( FRAMES * 2 + 3000 + $(echo "${SR_SHOTS:-}" | tr ',' '\n' | grep -c . ) * 24 ))
 [ -n "$TIMEOUT" ] || TIMEOUT=$(( VSYNCS / 20 + 120 ))
 OUT=build/ps1/gametest/hl/trace-$NAME
 rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"
 if [ $DS -eq 1 ]; then
     rm -rf build/ps1/gametest/ds
-    tools/ps1/ds_boot.sh --kind gametest --no-build --fastboot --keep --frames "$VSYNCS" >"$OUT.txt" 2>&1
+    DS_DUMPINTERVAL=${SR_SHOTS:+8} tools/ps1/ds_boot.sh --kind gametest --no-build --fastboot --keep --frames "$VSYNCS" >"$OUT.txt" 2>&1
     RAM=build/ps1/gametest/ds/game/ram.bin
     [ -f "$RAM" ] || { echo "ps1_trace.sh: $NAME: no DuckStation RAM export ($OUT.txt)"; tail -3 "$OUT.txt"; exit 2; }
     mkdir -p "$OUT"
@@ -188,5 +190,6 @@ for n, c in sorted(per.items(), key=lambda kv: -kv[1])[:30]:
     print(f"  {100 * c / max(got, 1):5.1f} %  {n[:90]}")
 PY
 fi
-[ $KEEP -eq 1 ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/gametest/ds
+[ $KEEP -eq 1 ] || [ -n "${SR_SHOTS:-}" ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/gametest/ds
+[ -n "${SR_SHOTS:-}" ] && rm -rf "$OUT" "$OUT.txt" "$DIR"   # ps1_shots.sh reads build/ps1/gametest/ds, then deletes it
 exit $RES

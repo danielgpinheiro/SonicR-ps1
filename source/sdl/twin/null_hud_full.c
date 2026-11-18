@@ -27,7 +27,14 @@ void DrawTimer(int xPos, int yPos, int depth, int timeInFrames, int displayMode)
 void DrawTimerAndStatus(int vpIndex) { (void)vpIndex; }
 void SrFrameLogic(void);
 /* The frame: the state RenderHUD changes (src/frame_logic.c), no drawing. */
+#ifdef SONICR_PS1_CONSOLE
+/* The console (P08): the frame's state as in the twin, then the console draws the frame from the game's state once
+ * the fiber has yielded (source/ps1/game/draw_frame.cpp). */
+void sr_consoleFrameReady(void);
+void RenderHUD(void) { SrFrameLogic(); sr_consoleFrameReady(); }
+#else
 void RenderHUD(void) { SrFrameLogic(); }
+#endif
 int g_footShadowCtrl[80 * 4];
 int g_footShadowVerts[80 * 64];
 int g_pickupShadowVerts[10 * 12];

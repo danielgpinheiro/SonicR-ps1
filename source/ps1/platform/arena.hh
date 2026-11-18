@@ -24,8 +24,8 @@ enum ArenaStat : unsigned { kAsBytes, kAsUsed, kAsMost, kAsFailed, kAsCount };
 
 /* P07 game kinds: the resident and screen pools have no user in the game code yet (its stores are its own arrays,
  * docs/ps1/memory-map.md); 16 KiB each until a phase gives them one, so the oracle layer of gametest fits at 2 MiB. */
-constexpr uint32_t kArenaBytes[kArCount] = {SR_GAME ? 16u * 1024u : SR_ARENA_RESIDENT_BYTES, SR_ARENA_COURSE_BYTES,
-                                            SR_GAME ? 16u * 1024u : SR_ARENA_SCREEN_BYTES};
+constexpr uint32_t kArenaBytes[kArCount] = {SR_GAME ? 2u * 1024u : SR_ARENA_RESIDENT_BYTES, SR_ARENA_COURSE_BYTES,
+                                            SR_GAME ? 2u * 1024u : SR_ARENA_SCREEN_BYTES};
 
 class Arena {
   public:

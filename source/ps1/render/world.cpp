@@ -1551,6 +1551,28 @@ bool World::bind(const uint8_t *pack) {
     }
 #endif
     for (unsigned k = 0; k < kMaxCellObjects / 32; k++) m_impOn[k] = 0;
+#if SR_GAME
+    /* Radiant Emerald (INFO flags bit 0): the game gives every vertex three Random() draws (0..255 a channel) at
+     * load and the pack carries none; the renderer makes its own the same way, from its own generator (never the
+     * game's Random()), into the pack in the course arena (P08). Flat faces are drawn Gouraud there. */
+    if (m_info && (m_info->flags & 1) && m_pv) {
+        uint32_t seed = 0x5352u;
+        auto colour = [&seed]() {
+            uint16_t c = 0;
+            for (unsigned ch = 0; ch < 3; ch++) {
+                seed = seed * 0x41C64E6Du + 0x3039u;
+                c |= (uint16_t)(((seed >> 16) & 0x7FFF) >> 10) << (5 * ch);
+            }
+            return c;
+        };
+        auto *pv = const_cast<SrVertex *>(m_pv);
+        for (unsigned i = 0; i < m_info->npvtx; i++) pv[i].rgb = colour();
+        auto *dv = const_cast<SrVertex *>(m_dv);
+        for (unsigned i = 0; dv && i < m_info->ndvtx; i++) dv[i].rgb = colour();
+        auto *pf = const_cast<SrStripFace *>(m_pf);
+        for (unsigned i = 0; pf && i < m_info->npfac; i++) pf[i].flags &= 0x7f, pf[i].flat = 0;
+    }
+#endif
     if (!m_gvis || !m_gtrf || !m_tmap) m_grid = nullptr;
     for (unsigned r = 0; r < 32; r++) {
         m_gridBlocks[r] = 0;
@@ -1877,6 +1899,28 @@ void World::setSky(const uint8_t *pack) {
     }
     m_horizon = ((sr * 8) >> 14) | (((sg * 8) >> 14) << 8) | (((sb * 8) >> 14) << 16);
 }
+
+#if SR_GAME
+void World::setSkyStats(unsigned x, unsigned y, unsigned clutX, unsigned clutY, uint8_t texel0, const uint16_t *clut,
+                        const uint16_t *hist) {
+    m_sky = true;
+    m_skyTpage = (uint32_t)((x / 64) | ((y / 256) << 4) | (1 << 7)) << 16;
+    m_skyClut = (uint32_t)((clutX / 16) | (clutY << 6)) << 16;
+    uint16_t c = clut[texel0];
+    const uint32_t r = (c & 31) << 3, g = ((c >> 5) & 31) << 3, b = ((c >> 10) & 31) << 3;
+    m_skyColour = r | (g << 8) | (b << 16);
+    m_fillColour = (r * 0xBF / 255) | ((g * 0xDF / 255) << 8) | ((b * 0xFF / 255) << 16);
+    /* setSky's mean over every 4th texel, from the histogram of their indices */
+    uint32_t sr = 0, sg = 0, sb = 0;
+    for (unsigned i = 0; i < 256; i++) {
+        c = clut[i];
+        sr += (c & 31) * hist[i];
+        sg += ((c >> 5) & 31) * hist[i];
+        sb += ((c >> 10) & 31) * hist[i];
+    }
+    m_horizon = ((sr * 8) >> 14) | (((sg * 8) >> 14) << 8) | (((sb * 8) >> 14) << 16);
+}
+#endif
 
 /* Sky and water reflection, the game's 2D backdrop, into the farthest bucket after the grid (so drawn before it):
  * the sky colour above the strips, the panorama strips (raw-textured quads, 2x the texels), the water's eight
