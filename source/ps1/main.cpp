@@ -24,6 +24,8 @@
 #include <psyqo/xprintf.h>
 
 #include "demo.hh"
+#include "fiber.hh"
+#include "game/sr_console.h"
 #if SR_PERF
 extern volatile uint32_t g_srExp;
 #endif
@@ -52,6 +54,7 @@ volatile uint32_t g_srFrame = 0;
 volatile uint32_t g_srBootDone = 0; /* 1 once every boot test has reported */
 volatile uint32_t g_srPass = 0, g_srFail = 0; /* one bit per sr::Test */
 volatile uint32_t g_srCrc = 0;
+volatile uint32_t g_srGame = 0; /* 1: the game runs on its fiber (P07); 2: its main() returned */
 volatile uint32_t g_srPad = 0; /* pad 1: bit n = psyqo AdvancedPad::Button n pressed; bit 31 = connected */
 const char g_srStamp[] = SR_STAMP; /* mkdisc.sh finds this string in the EXE */
 #if SR_TEST
@@ -253,6 +256,21 @@ psyqo::Coroutine<> SrApp::boot() {
                (unsigned)g_srArena[k][sr::kAsMost], (unsigned)g_srArena[k][sr::kAsFailed]);
     printf("SONICR boot: pass %02x fail %02x\n", (unsigned)g_srPass, (unsigned)g_srFail);
     g_srBootDone = 1;
+
+    /* P07: the game's main() on its fiber, when the disc carries the game's files (tools/ps1/mkdisc.sh --game);
+     * the scene resumes it once a frame (demo.cpp). */
+#if SR_GAME
+    {
+        psyqo::ISO9660Parser::DirEntry e;
+        if ((co_await m_iso.getDirentry("SONICR.BIT;1", &e)) && e.type == psyqo::ISO9660Parser::DirEntry::FILE) {
+            static char arg0[] = "sonicr";
+            static char *argv[] = {arg0, nullptr};
+            sr::fiberStart(sr_game_main, 1, argv);
+            g_srGame = 1;
+            printf("SONICR game: started\n");
+        }
+    }
+#endif
 }
 
 int appMain() { return g_app.run(); }

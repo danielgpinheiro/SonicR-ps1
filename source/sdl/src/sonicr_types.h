@@ -45,6 +45,9 @@
 #define SR_POLYGON_ENTRIES 7168
 #endif
 #ifdef SONICR_PS1
+/* the front end's position sections (LoadTrack3File; the races' are in the course pack) */
+#define SR_POSDATA_WORDS 2048 /* P07: 1,260 at most over the input logs (peaks.sh), + 60 % */
+extern int g_posDataStorage[];
 #define SR_OBJECT_ENTRIES 1152
 #define SR_RING_ENTRIES 1024
 void sr_poolOverflow(const char *pool, int need, int capacity); /* never returns */

@@ -568,7 +568,12 @@ void PostRaceHandling2P(void)
 }
 
 /* WinMain @ 0x004CDFC4 — 8254 bytes */
+#ifdef SONICR_PS1_CONSOLE
+/* P07: on the console the game runs on its own stack (source/ps1/fiber.*), started by the psyqo program. */
+int sr_game_main(int argc, char *argv[])
+#else
 int main(int argc, char *argv[])
+#endif
 {
     /* Parse command-line options */
     const char *dataDir = DATA_DIR;

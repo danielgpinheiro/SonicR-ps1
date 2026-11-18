@@ -34,7 +34,7 @@ extern volatile uint16_t vramRect[4];
 extern volatile uint32_t vramSum; /* sum of every halfword read: a cheap "did anything change" number */
 extern volatile uint32_t vramCalls; /* how many times the frame loop reached the poll */
 
-#if SR_TEST
+#if SR_TEST && !SR_GAME /* gametest: no dump buffer (160 KiB; P07) */
 extern uint16_t vramBuf[kVramDumpW * kVramDumpH];
 #else
 extern uint16_t *const vramBuf; /* null: the build has no dump buffer */

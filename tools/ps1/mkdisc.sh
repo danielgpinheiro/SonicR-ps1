@@ -17,7 +17,8 @@ set -eu
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
 KIND=${1:-release}
-case "$KIND" in release) FLAG="" ;; test) FLAG="TEST=1" ;; perf) FLAG="PERF=1" ;;
+case "$KIND" in release) FLAG="" ;; test) FLAG="TEST=1" ;; perf) FLAG="PERF=1" ;; game) FLAG="GAME=1" ;;
+gametest) FLAG="GAME=1 TEST=1" ;;
 *) echo "mkdisc.sh: unknown kind $KIND" >&2; exit 4 ;; esac
 OUT=build/ps1/$KIND
 ISO=$OUT/iso

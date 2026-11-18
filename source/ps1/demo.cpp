@@ -20,6 +20,7 @@
 #include <psyqo/soft-math.hh>
 
 #include "pack.hh"
+#include "fiber.hh"
 #include "platform/arena.hh"
 #include "platform/ot.hh"
 #include "platform/perf.hh"
@@ -28,6 +29,7 @@
 extern volatile uint32_t g_srTestStop;
 #endif
 
+extern volatile uint32_t g_srGame;
 volatile uint32_t g_srPose = 0;
 volatile uint32_t g_srLapCount = 0;
 #if SR_TEST || SR_PERF
@@ -52,7 +54,7 @@ namespace {
 
 using namespace psyqo::trig_literals;
 
-uint32_t s_prims[2][kPrimWords]; /* the world's GP0 packets, one buffer per frame in flight */
+uint32_t s_prims[2][SR_GAME ? 1 : kPrimWords]; /* the world's GP0 packets, one buffer per frame in flight */
 
 /* The texture: 64x64 texels, 4 bits each (16 halfwords a row), at VRAM (640, 0); its 16 colours at (640, 64). */
 /* The system slot (row 0, x 960; tools/ps1/srconv/tex.py SYSTEM_RECT): the font is at (960,0) 64x48, this texture
@@ -123,6 +125,13 @@ void DemoScene::frame() {
     if (!vramPoll(gpu())) return; /* a VRAM readback owns this frame */
 #endif
     packService(gpu()); /* a texture / sky pack the boot loaded: into VRAM before anything is chained */
+    /* P07: one game frame on its fiber (fiber.hh); it comes back at its frame wait */
+#if SR_GAME
+    if (g_srGame == 1) {
+        if (fiberResume() == kFiberDone) g_srGame = 2;
+        if (fiberGuardBroken()) stop("game stack overflow");
+    }
+#endif
 #if SR_PERF
     /* The previous frame's chain went to the GPU at the flip: wait it out and count the lines (measurement build
      * only: the release build draws while the next frame is built). GPUSTAT bit 26 = ready for a command. */
@@ -145,7 +154,7 @@ void DemoScene::frame() {
     auto &ot = m_ot[parity];
     uint32_t prims = 0, words = 0;
 
-    if (m_course && !m_world.bound()) m_world.bind(m_course);
+    if (!SR_GAME && m_course && !m_world.bound()) m_world.bind(m_course); /* P07 game kinds: no bench */
     const bool world = m_world.bound();
 
     auto &clear = m_clear[parity];
@@ -195,7 +204,7 @@ void DemoScene::frame() {
             g_srWorld[kWdPose] = k;
             cameraFromPose(cam, srPoses1[k], g_srFarPct);
         }
-        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWords);
+        const unsigned faces = SR_GAME ? 0 : m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWords);
         prims += faces;
         words += g_srWorld[kWdWords];
         if (faces > 0) g_srPass = g_srPass | (1u << kTestCube);

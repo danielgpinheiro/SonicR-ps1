@@ -1342,3 +1342,7 @@ int g_cpuClipEdge;
  * grid LOD quad reads this so it can extend out to the unmodified far
  * plane even though per-tile rendering uses the halved value. */
 float g_farClipFullScreenF;
+
+#ifdef SONICR_PS1
+int g_posDataStorage[SR_POSDATA_WORDS]; /* track_geometry.c LoadTrack3File (P07) */
+#endif

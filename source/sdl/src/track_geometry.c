@@ -432,13 +432,21 @@ void LoadTrack3(void)
     /* 7 POSITION DATA SECTIONS */
     /* Each section: Dword count, then count × 3 Dwords (X, Y, -Z).
      * Section 7 uses 3 Words (6 bytes) per entry instead of 3 Dwords. */
+#ifdef SONICR_PS1
+    /* P07: only the front end's scenes reach here (LoadTrack3 below); sized at their peak with a check per section */
+    int *const s_posDataBuf = g_posDataStorage;
+#define SR_POS_CHECK(n) SR_POOL_CHECK("g_posDataStorage", (int)(posPtr - s_posDataBuf) + 3 * (n), SR_POSDATA_WORDS)
+#else
     static int s_posDataBuf[32768];
+#define SR_POS_CHECK(n) ((void)0)
+#endif
     int *posPtr = s_posDataBuf;
     int cnt;
 
     /* Section 1: track path */
     s_positionDataBase = posPtr;
     g_posDataCount1 = cnt = ReadDword(fp);
+    SR_POS_CHECK(cnt);
     for (int i = 0; i < cnt; i++) {
         *posPtr++ = ReadDword(fp);
         *posPtr++ = ReadDword(fp);
@@ -448,6 +456,7 @@ void LoadTrack3(void)
     /* Section 2: intro camera spline */
     g_introSplineBase = posPtr;
     g_posDataCount2 = cnt = ReadDword(fp);
+    SR_POS_CHECK(cnt);
     for (int i = 0; i < cnt; i++) {
         *posPtr++ = ReadDword(fp);
         *posPtr++ = ReadDword(fp);
@@ -458,6 +467,7 @@ void LoadTrack3(void)
     g_trackBoundaryWaypoints = posPtr;     /* binary: 0x484F5D */
     s_trackBoundary = posPtr;
     g_posDataCount3 = cnt = ReadDword(fp);
+    SR_POS_CHECK(cnt);
     for (int i = 0; i < cnt; i++) {
         *posPtr++ = ReadDword(fp) >> 12;
         *posPtr++ = ReadDword(fp) >> 12;
@@ -467,6 +477,7 @@ void LoadTrack3(void)
     /* Section 4: spline waypoints */
     g_splineWaypoints = posPtr;
     g_posDataCount4 = cnt = ReadDword(fp);
+    SR_POS_CHECK(cnt);
     for (int i = 0; i < cnt; i++) {
         *posPtr++ = ReadDword(fp);
         *posPtr++ = ReadDword(fp);
@@ -476,6 +487,7 @@ void LoadTrack3(void)
     /* Section 5: player start/end positions → g_podiumCenter */
     g_podiumCenter = posPtr;
     g_posDataCount5 = cnt = ReadDword(fp);
+    SR_POS_CHECK(cnt);
     for (int i = 0; i < cnt; i++) {
         *posPtr++ = ReadDword(fp);
         *posPtr++ = ReadDword(fp);
@@ -487,6 +499,7 @@ void LoadTrack3(void)
     s_replayCamera = posPtr;
     g_waypointTablePtr = posPtr;                 /* 0x00901EE4 */
     g_posDataCount6 = cnt = ReadDword(fp);
+    SR_POS_CHECK(cnt);
     g_numWaypoints = cnt;                        /* 0x00901EE8 — flyover camera waypoint count */
     for (int i = 0; i < cnt; i++) {
         *posPtr++ = ReadDword(fp);
@@ -502,6 +515,7 @@ void LoadTrack3(void)
     /* Section 7: metadata (3 Words per entry, 6 bytes each) */
     s_section7Ptr = posPtr;
     g_posDataCount7 = cnt = ReadDword(fp);
+    SR_POS_CHECK(cnt);
     /* Cap to available file data to avoid overrun */
     for (int i = 0; i < cnt && !feof(fp); i++) {
         *posPtr++ = (int)ReadShort_LT(fp);
@@ -525,6 +539,7 @@ void LoadTrack3(void)
 #undef SR_VTX_NEXT
 #undef SR_FACE_NEXT
 #undef SR_SCENE_CHECK
+#undef SR_POS_CHECK
 
 #ifdef SONICR_PS1
 /* LoadTrack3 from the course pack (P06 WP2; docs/ps1/asset-format.md "How the game's logic reads a course pack"):

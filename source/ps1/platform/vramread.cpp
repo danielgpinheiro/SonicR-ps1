@@ -23,7 +23,7 @@ volatile uint16_t vramRect[4] = {0, 0, kVramDumpW, kVramDumpH};
 volatile uint32_t vramSum;
 volatile uint32_t vramCalls;
 
-#if SR_TEST
+#if SR_TEST && !SR_GAME /* gametest: no dump buffer (160 KiB; P07) */
 uint16_t vramBuf[kVramDumpW * kVramDumpH];
 #else
 uint16_t *const vramBuf = nullptr;

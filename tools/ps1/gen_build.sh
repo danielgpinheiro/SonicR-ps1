@@ -9,9 +9,11 @@ set -eu
 OUTDIR=${1:?outdir}
 KIND=${2:?kind}
 STAMP=${3:-nogit}
-case "$KIND" in release | test | perf) ;; *) echo "gen_build.sh: unknown kind $KIND" >&2; exit 4 ;; esac
-T=0; P=0
+case "$KIND" in release | test | perf | game | gametest) ;; *) echo "gen_build.sh: unknown kind $KIND" >&2; exit 4 ;; esac
+T=0; P=0; G=0
 [ "$KIND" = test ] && T=1
+[ "$KIND" = gametest ] && T=1 && G=1
+[ "$KIND" = game ] && G=1
 [ "$KIND" = perf ] && P=1
 mkdir -p "$OUTDIR"
 OUT=$OUTDIR/srbuild.h
@@ -22,6 +24,7 @@ NEW=$OUT.tmp
     echo "#define SR_KIND \"$KIND\""
     echo "#define SR_TEST $T"
     echo "#define SR_PERF $P"
+    echo "#define SR_GAME $G /* P07: the shared game code on its fiber, without the P05 world bench */"
     # The build stamp the disc script checks against the EXE it masters (tools/ps1/mkdisc.sh).
     echo "#define SR_STAMP \"SONICR $KIND $STAMP\""
 } >"$NEW"

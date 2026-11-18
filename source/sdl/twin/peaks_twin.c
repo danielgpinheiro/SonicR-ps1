@@ -50,6 +50,7 @@ static const struct {
     {"g_polyTypeTable", g_polyTypeTable, 4096, 1, 0},
     {"g_taGhostBuffer", g_taGhostBuffer, 2 * 0x1600, 2, 0},
     {"g_taGhostSource", g_taGhostSource, 2 * 0x8000, 2, 0},
+    {"g_posDataStorage", g_posDataStorage, 4 * SR_POSDATA_WORDS, 12, 0},
     {"g_collectEffectBuf", g_collectEffectBuf, sizeof(CollectEffect) * COLLECT_EFFECT_COUNT, sizeof(CollectEffect), 0},
 };
 

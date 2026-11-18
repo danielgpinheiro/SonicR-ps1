@@ -12,3 +12,10 @@ screen_misc NetworkScreen | network lobby: no network on the PS1, unreachable th
 adx Adx_Open | desktop ADX music decoder (header parse) | P10 audio (CD-DA, SPU)
 fade_overlay RenderFadeOverlay | screen fade drawing (the fade state, UpdateFade, has no float) | P09 renderer
 fade_overlay RenderIrisQuad | iris wipe drawing | P09 renderer
+# sfx_sdl.c is linked by the console (P07) but needs SDL.h, so check_link.sh --twin cannot compile it and reports
+# these five as "float-free now"; tools/ps1/twin/floatcheck_console.sh checks them on the console objects.
+sfx_sdl SFX_Play | SDL mixer stand-in (P07 console link): IEEE binary32 gain, soft float = the host's; gains equal on every input (tools/ps1/twin/powcheck.sh) | P10 audio (SPU)
+sfx_sdl SFX_SetVolume | SDL mixer stand-in: as SFX_Play | P10 audio (SPU)
+sfx_sdl SFX_SetPan | SDL mixer stand-in: IEEE pan arithmetic, soft float = the host's | P10 audio (SPU)
+sfx_sdl sfx_ds_linear | SDL mixer stand-in: the 1.5 volume curve (powf, tools/ps1/twin/powcheck.sh) | P10 audio (SPU)
+sfx_sdl SFX_VoiceEffect | SDL mixer resampler: an audio-thread callback, never called on the console (no mixer) | P10 audio (SPU)
