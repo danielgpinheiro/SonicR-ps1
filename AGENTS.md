@@ -83,6 +83,16 @@ the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility
 - Stores are sized by the `SR_*` capacities of `sonicr_types.h` with `SR_POOL_CHECK`; memory: `docs/ps1/memory-model.md`.
 - Every change to shared code: `make -C source/ps1 twin` must pass (exact; `tools/ps1/trace_tol.txt` stays empty).
 - The oracle is never changed by PS1 work; after a rebuild its cached traces (`build/twin/ref`) must stay identical.
+  Console-only code in the oracle layer goes under `SONICR_PS1_CONSOLE` (gametest links it, the oracle never does).
+
+## Console game rules (P07)
+
+- The game runs on a fiber (`source/ps1/fiber.*`): `platform_frame()` yields, file reads wait in
+  `sr_consoleFileWait` while the scene pumps callbacks. Nothing on the fiber calls a psyqo wait.
+- Files come from the CD device (`game/cdfile.cpp`); the console has 8 FILEs: a file the game never closes must be
+  closed behind `SONICR_PS1` (the course loads did: `track_load.c`).
+- Every log must pass `tools/ps1/ps1_trace.sh` (all 11 with `--ds` in about a minute) after shared-code or console
+  changes, besides `make -C source/ps1 twin`. Never rebuild gametest or edit `ps1_trace.sh` while it runs.
 
 ## Data rules
 
@@ -152,4 +162,7 @@ python3 -I tools/ps1/occl/occl.py --course 1 [--pvs 512]   # P05c host estimate:
 python3 -I tools/ps1/srconv/impostor.py report 1 3   # P05d: far whole decorations an impostor page covers (host); `pairs 1 --png $SCRATCH` = mesh vs impostor pictures
 python3 -I tools/ps1/srconv/lod.py 1        # P05c: faces a vertex-clustering LOD keeps per grid size (the decorations are already coarse)
 tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb   # a GDB batch script, no window
+make -C source/ps1 GAME=1 [TEST=1]         # P07: the game on its fiber (NODRAW data set D27): build/ps1/game, gametest
+tools/ps1/ps1_trace.sh NAME [--ds] [--prof] [--ring ROW]   # an input log on the console = the oracle's trace + sound log (DuckStation: seconds)
+python3 -I tools/ps1/memmap.py [build/ps1/game/sonicr.map]  # the console image by origin, heap left at 2 MiB (docs/ps1/memory-map.md)
 ```
