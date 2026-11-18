@@ -14,8 +14,8 @@ VRAM (1024x512 halfwords), fixed for every course and variant:
     the rest         course atlas pages from slot 0: 4-bit = one slot, 8-bit = two slots of one row, then the
                      ground LOD page (P05b, courses with a grid): one 8-bit page, 2 x 2 texels a ground tile
   row 1, c 0-6      shared sets (P08, srconv chars -> SHR.PAK, uploaded once): PLAYER00 8-bit at c 0-1,
-                     PLAYER01 8-bit at c 2-3, items / HUD at c 4-6; course atlas pages use row 0 only
-  CLUT strip rows 27-30 (VRAM rows 507-510): shared sets' CLUTs (rows 509 / 510 x 0-255 = PLAYER00 / PLAYER01);
+                     PLAYER01 8-bit at c 2-3, MISC00 8-bit at c 4-5, HUD at c 6; course atlas pages use row 0 only
+  CLUT strip rows 27-30 (VRAM rows 507-510): shared sets' CLUTs (rows 508 / 509 / 510 x 0-255 = MISC00 / PLAYER00 / PLAYER01);
                      a course's CLUTs use rows 0-26
 
 Colour: the game converts 24-bit texels to 15 bits by >> 3; so does the converter. Key green (r5 0, g5 31,
@@ -43,7 +43,8 @@ FRAMEBUFFERS = ((0, 0, 320, 240), (0, 256, 320, 240))
 SKY_CLUT = (0, 511)
 SYSTEM_RECT = (SLOT_X[10], 0, 64, 256)
 ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(10)]  # P08: row 1 c 0-6 hold the shared sets
-SHARED_PAGES = {"PLAYER00": ((SLOT_X[0], 256), (0, 509)), "PLAYER01": ((SLOT_X[2], 256), (0, 510))}  # 8-bit: page, CLUT
+SHARED_PAGES = {"PLAYER00": ((SLOT_X[0], 256), (0, 509)), "PLAYER01": ((SLOT_X[2], 256), (0, 510)),
+                "MISC00": ((SLOT_X[4], 256), (0, 508))}  # 8-bit: page, CLUT (MISC00: rings, P08 WP4)
 VARIANTS = ("normal", "snow")
 NAMES = {1: "Resort Island", 2: "Radical City", 3: "Regal Ruin", 4: "Reactive Factory", 5: "Radiant Emerald"}
 SKY_LETTER = {1: "I", 2: "C", 3: "R", 4: "F"}

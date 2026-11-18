@@ -23,6 +23,7 @@
 #if SR_GAME
 #include "game/draw_frame.hh"
 #include "render/racers.hh"
+#include "render/objects.hh"
 #endif
 #include "fiber.hh"
 #include "platform/arena.hh"
@@ -291,6 +292,15 @@ void DemoScene::frame() {
             if (nr > 0 && at < kPrimWordsHere)
                 g_srWorld[kWdWords] = at + drawRacers(racers, nr, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
                                                       kPrimWordsHere - at, cam.far8 * 4);
+        }
+        {
+            /* P08 WP4: rings */
+            static SrRing rings[256];
+            const int nr = sr_ringsFrame(rings, 256, cam.far8);
+            const unsigned at = g_srWorld[kWdWords];
+            if (nr > 0 && at < kPrimWordsHere)
+                g_srWorld[kWdWords] = at + drawRings(rings, nr, (unsigned)sr_ringFrame(), ot.m_table + 1, kOtBuckets,
+                                                     s_prims[parity] + at, kPrimWordsHere - at);
         }
         g_srDrawFrames = g_srDrawFrames + 1;
 #else
