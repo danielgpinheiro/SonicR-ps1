@@ -181,6 +181,7 @@ enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
 }  // namespace
 }  // namespace sr
 extern "C" int g_sinTable[5120]; /* the game's (globals.c): the same table, never written (P08: -10 KiB) */
+extern "C" void *g_objectStructArray; /* the game's track objects, 68 bytes each (P08: live visibility and angles) */
 namespace sr {
 namespace {
 #define kSin g_sinTable
@@ -2525,6 +2526,22 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         if (d.radius == 0xffff) continue;
         /* the game culls a static decoration at its position (obj[0..2]), a rotating one at its pivot (obj[8..10]) */
         const bool rotating = d.flags & 1;
+        int32_t kx = d.kx, ky = d.ky, kz = d.kz;
+        int16_t rx = d.rx, ry = d.ry, rz = d.rz;
+#if SR_GAME
+        /* the game's live object (parts first, then decorations; the pack's axes are the game's): hidden at +0x2C = -1
+         * (a token or item taken, a part switched off), a rotating one at its animated angles (+0x18..+0x1C) and
+         * pivot (obj[8..10]) (camera_per_track.c AnimateTrackObjects_*) */
+        if (g_objectStructArray) {
+            const int *go = (const int *)g_objectStructArray + (nparts + i) * 17;
+            if (*(const short *)((const char *)go + 0x2C) == -1) continue;
+            if (rotating) {
+                rx = *(const short *)((const char *)go + 0x18), ry = *(const short *)((const char *)go + 0x1A);
+                rz = *(const short *)((const char *)go + 0x1C);
+                kx = go[8], ky = go[9], kz = go[10];
+            }
+        }
+#endif
         const unsigned nf = d.ntris + d.nquads;
         if (x.used + nf * 13u > words || (d.vcount > kMaxVerts && !d.ccount)) {
             dropped++;
@@ -2540,7 +2557,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
             }
         }
         drawn++;
-        translate(cam, d.kx, d.ky, d.kz, x.tr); /* vertices are relative to the pivot */
+        translate(cam, kx, ky, kz, x.tr); /* vertices are relative to the pivot */
         if (d.ccount && m_dcl) { /* a large static decoration: each piece culled, transformed and drawn on its own */
             SR_LAP(0);
             drawPieces(cull, cam, w, d);
@@ -2549,7 +2566,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         }
         int32_t r[9];
         if (rotating) {
-            composeEuler(r, view, d.rx, d.ry, d.rz);
+            composeEuler(r, view, rx, ry, rz);
             setRotation(r);
             x.rot = r;
             rotated++;
