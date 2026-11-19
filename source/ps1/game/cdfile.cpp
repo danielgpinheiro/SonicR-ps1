@@ -18,9 +18,9 @@ volatile uint32_t g_srCd[6]; /* files in the table, directories, reads, sectors 
 #if SR_TEST
 #include <psyqo/gpu.hh>
 extern psyqo::GPU *g_ps1GPU; /* main.cpp */
-/* P08 WP6 load study: the last 512 reads, {lba, sectors, live vertical blank at the issue, vertical blanks to done}
+/* P08 WP6 load study: the last 160 reads (a course load is about 110), {lba, sectors, live vertical blank at the issue, vertical blanks to done}
  * (tools/ps1 load report: the host names the files from the disc's directory) */
-volatile uint32_t g_srCdLog[512][4], g_srCdLogCount;
+volatile uint32_t g_srCdLog[160][4], g_srCdLogCount;
 #endif
 
 namespace {
@@ -80,7 +80,7 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
         g_srCd[3] += count;
 #if SR_TEST
         if (ok) {
-            volatile uint32_t *e = g_srCdLog[g_srCdLogCount % 512];
+            volatile uint32_t *e = g_srCdLog[g_srCdLogCount % 160];
             e[0] = lba, e[1] = count, e[2] = t0, e[3] = g_ps1GPU->getLiveFrameCount() - t0;
             g_srCdLogCount = g_srCdLogCount + 1;
         }

@@ -32,6 +32,13 @@ constexpr uint32_t kClut[2] = {509u << 6, 510u << 6};
 uint32_t s_xy[kMaxVerts + 3];
 int32_t s_z[kMaxVerts + 3];
 uint32_t s_rgb[kMaxVerts];
+/* per vertex after RTPT: which tests it fails, so a face takes one AND (all corners: far, off one edge) and one OR
+ * (any corner: near, outside the box where no face can be too big) instead of the tests on every corner */
+uint8_t s_code[kMaxVerts + 3];
+enum : uint8_t { kFar = 1, kLeft = 2, kRight = 4, kTop = 8, kBottom = 16, kNear = 32, kUnsafe = 64 };
+/* the course tint as tables (UpdateVertexLightingPhase: 5-bit channel -> 8 bits + tint, clamped, halved) */
+uint32_t s_tint[3][32];
+int s_tintKey = -1;
 
 inline int sx(uint32_t xy) { return (int16_t)(xy & 0xffff); }
 inline int sy(uint32_t xy) { return (int32_t)xy >> 16; }
@@ -77,11 +84,29 @@ void transform(const SrCharVertex *v, unsigned n, uint32_t *xy, int32_t *z) {
 /* 15-bit colour -> GPU colour (128 = the texel as it is, as the world's) */
 inline uint32_t gpuColour(uint32_t w) { return ((w & 31) << 2) | ((w & 0x3e0) << 5) | ((w & 0x7c00) << 8); }
 
+void codes(unsigned first, unsigned n, int32_t farSz) {
+    for (unsigned i = first; i < first + n; i++) {
+        const uint32_t xy = s_xy[i];
+        const int x = sx(xy), y = sy(xy);
+        const int32_t z = s_z[i];
+        uint32_t c = z > farSz ? kFar : 0;
+        c |= x < 0 ? kLeft : 0;
+        c |= x > 319 ? kRight : 0;
+        c |= y < 0 ? kTop : 0;
+        c |= y > 239 ? kBottom : 0;
+        c |= z < kNearSz ? kNear : 0;
+        /* a corner inside x -352..671, y -136..375 (a box 1,023 x 511 around the screen): a face of such corners is
+         * never too big (tooBig's width and height tests); outside it, tooBig decides */
+        c |= (unsigned)(x + 352) > 1023u || (unsigned)(y + 136) > 511u ? kUnsafe : 0;
+        s_code[i] = (uint8_t)c;
+    }
+}
+
 inline int32_t cross(uint32_t a, uint32_t b, uint32_t c) {
     return (sy(b) - sy(a)) * (sx(c) - sx(a)) - (sy(c) - sy(a)) * (sx(b) - sx(a));
 }
 
-inline bool tooBig(uint32_t a, uint32_t b, uint32_t c) {
+__attribute__((noinline)) bool tooBig(uint32_t a, uint32_t b, uint32_t c) {
     int x0 = sx(a), x1 = sx(a), y0 = sy(a), y1 = sy(a);
     for (uint32_t p : {b, c}) {
         const int x = sx(p), y = sy(p);
@@ -90,38 +115,134 @@ inline bool tooBig(uint32_t a, uint32_t b, uint32_t c) {
     return x1 - x0 > 1023 || y1 - y0 > 511 || x1 < 0 || y1 < 0 || x0 > 319 || y0 > 239;
 }
 
+struct FaceCtx {
+    uint32_t *q, *qEnd;
+    psyqo::Fragments::ChainEntry *ot;
+    int32_t last, mirror; /* mirror: -1 flips the back-face sign (the game's mirror mode), else 0 */
+    unsigned faces, out, full;
+};
+
+constexpr uint32_t kClutHi[2] = {kClut[0] << 16, kClut[1] << 16}, kTpageHi[2] = {kTpage[0] << 16, kTpage[1] << 16};
+
+/* A limb's faces (RenderCharacterD3D's rules, see the top). A face is five words (pack sections are 4-aligned,
+ * pack_core.c): v0 | v1 << 16, v2 | v3 << 16, the four uv pairs (u | t << 8, the GPU's own halfword) two a word,
+ * then page | flags << 8. */
+__attribute__((noinline)) void limbFaces(const SrCharFace *f, unsigned n, FaceCtx &cx) {
+    static_assert(sizeof(SrCharFace) == 20, "SrCharFace: 5 words");
+    const uint32_t *__restrict xy = s_xy;
+    const uint8_t *__restrict code = s_code;
+    const uint32_t *__restrict rgb = s_rgb;
+    const int32_t m = cx.mirror;
+    uint32_t *q = cx.q;
+    unsigned faces = 0, out = 0, full = 0;
+    for (const SrCharFace *fe = f + n; f < fe; f++) {
+        const uint32_t *w = reinterpret_cast<const uint32_t *>(f);
+        const uint32_t w0 = w[0], w1 = w[1];
+        const unsigned i0 = w0 & 0xffff, i1 = w0 >> 16, i2 = w1 & 0xffff, i3 = w1 >> 16;
+        const uint32_t c0 = code[i0], c1 = code[i1], c2 = code[i2];
+        if (c0 & c1 & c2 & kFar) continue;
+        const uint32_t pf = w[4], flags = pf >> 8 & 0xff;
+        const uint32_t a = xy[i0], b = xy[i1], c = xy[i2], e = xy[i3];
+        if (!(flags & 4)) {
+            /* the game's test (x > 0 = back face; mirror mode: x < 0) */
+            if (((cross(a, b, c) ^ m) - m) > 0) {
+                if ((flags & 3) != 3) continue;
+                if (((cross(a, c, e) ^ m) - m) > 0) continue;
+            }
+        }
+        const bool quad = flags & 1;
+        const uint32_t c3 = quad ? code[i3] : 0;
+        /* tooBig(a, b, c) / (a, c, e): off screen (all three past one edge) or too big; near: any corner */
+        const uint32_t any = c0 | c1 | c2 | c3;
+        constexpr uint32_t kEdges = kLeft | kRight | kTop | kBottom;
+        bool drop;
+        if (any & kNear) drop = true;
+        else if (any & kUnsafe) drop = tooBig(a, b, c) || (quad && tooBig(a, c, e));
+        else drop = (c0 & c1 & c2 & kEdges) || (quad && (c0 & c2 & c3 & kEdges));
+        if (drop) {
+            out++;
+            continue;
+        }
+        if (q + 13 > cx.qEnd) {
+            full++;
+            continue;
+        }
+        const uint32_t page = pf & 1;
+        int32_t sum;
+        uint32_t nw;
+        if (!quad) {
+            q[1] = 0x34000000u | rgb[i0];
+            q[2] = a;
+            const uint32_t uv01 = w[2];
+            q[3] = (uv01 & 0xffff) | kClutHi[page];
+            q[4] = rgb[i1];
+            q[5] = b;
+            q[6] = (uv01 >> 16) | kTpageHi[page];
+            q[7] = rgb[i2];
+            q[8] = c;
+            q[9] = w[3] & 0xffff;
+            sum = s_z[i0] + s_z[i1] + 2 * s_z[i2];
+            nw = 9;
+        } else {
+            /* the game's fan A B C, A C D as the GPU's (v0 v1 v2), (v1 v2 v3): B A C D */
+            q[1] = 0x3c000000u | rgb[i1];
+            q[2] = b;
+            const uint32_t uv01 = w[2], uv23 = w[3];
+            q[3] = (uv01 >> 16) | kClutHi[page];
+            q[4] = rgb[i0];
+            q[5] = a;
+            q[6] = (uv01 & 0xffff) | kTpageHi[page];
+            q[7] = rgb[i2];
+            q[8] = c;
+            q[9] = uv23 & 0xffff;
+            q[10] = rgb[i3];
+            q[11] = e;
+            q[12] = uv23 >> 16;
+            sum = s_z[i0] + s_z[i1] + s_z[i2] + s_z[i3];
+            nw = 12;
+        }
+        int32_t z = sum >> kOtShift;
+        z = z < 1 ? 1 : z > cx.last ? cx.last : z;
+        q[0] = (nw << 24) | (cx.ot[z].head & 0xffffff);
+        cx.ot[z].head = (uint32_t)q & 0xffffff;
+        q += nw + 1;
+        faces++;
+    }
+    cx.q = q;
+    cx.faces += faces, cx.out += out, cx.full += full;
+}
+
 }  // namespace
 
 unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *ot, unsigned buckets,
                     uint32_t *prims, unsigned words, int32_t farSz) {
-    unsigned used = 0, faces = 0, out = 0, full = 0;
-    const int32_t last = (int32_t)buckets - 1;
-    auto link = [&](uint32_t *q, uint32_t nw, int32_t sum) {
-        int32_t z = sum >> kOtShift;
-        z = z < 1 ? 1 : z > last ? last : z;
-        q[0] = (nw << 24) | (ot[z].head & 0xffffff);
-        ot[z].head = (uint32_t)q & 0xffffff;
-    };
+    FaceCtx fc;
+    fc.q = prims, fc.qEnd = prims + words, fc.ot = ot, fc.last = (int32_t)buckets - 1;
+    fc.faces = fc.out = fc.full = 0;
     for (int r = 0; r < n; r++) {
         const SrRacerDraw &rd = d[r];
+        fc.mirror = rd.mirror ? -1 : 0;
         const SrRacerModel &m = *rd.model;
         const unsigned nv = m.info->nverts < kMaxVerts ? m.info->nverts : kMaxVerts;
         /* this frame's colours: the lighting row, plus the course's tint (UpdateVertexLightingPhase) */
-        for (unsigned i = 0; i < nv; i++) {
-            const uint32_t w = rd.light[i];
-            if (!rd.tint) {
-                s_rgb[i] = gpuColour(w);
-                continue;
+        if (!rd.tint) {
+            for (unsigned i = 0; i < nv; i++) s_rgb[i] = gpuColour(rd.light[i]);
+        } else {
+            const int key = (rd.tr & 0x3ff) | (rd.tg & 0x3ff) << 10 | (rd.tb & 0x3ff) << 20;
+            if (key != s_tintKey) {
+                const int t[3] = {rd.tr, rd.tg, rd.tb};
+                for (int k = 0; k < 3; k++)
+                    for (int c = 0; c < 32; c++) {
+                        int b = (c << 3 | c >> 2) + t[k];
+                        b = b < 0 ? 0 : b > 255 ? 255 : b;
+                        s_tint[k][c] = (uint32_t)(b >> 1) << (8 * k);
+                    }
+                s_tintKey = key;
             }
-            int c[3] = {(int)(w & 31), (int)(w >> 5 & 31), (int)(w >> 10 & 31)};
-            const int t[3] = {rd.tr, rd.tg, rd.tb};
-            uint32_t o = 0;
-            for (int k = 0; k < 3; k++) {
-                int b = (c[k] << 3 | c[k] >> 2) + t[k];
-                b = b < 0 ? 0 : b > 255 ? 255 : b;
-                o |= (uint32_t)(b >> 1) << (8 * k);
+            for (unsigned i = 0; i < nv; i++) {
+                const uint32_t w = rd.light[i];
+                s_rgb[i] = s_tint[0][w & 31] | s_tint[1][w >> 5 & 31] | s_tint[2][w >> 10 & 31];
             }
-            s_rgb[i] = o;
         }
         for (unsigned l = 0; l < rd.nlimbs; l++) {
             const SrCharLimb &L = m.limbs[l];
@@ -129,71 +250,15 @@ unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *o
             if (!L.vcount || L.vfirst + L.vcount > nv) continue;
             setLimb(rd.limb[l]);
             transform(m.verts + L.vfirst, L.vcount, s_xy + L.vfirst, s_z + L.vfirst);
-            const SrCharFace *f = m.faces + L.ffirst;
-            for (unsigned k = 0; k < L.fcount; k++, f++) {
-                const bool quad = f->flags & 1;
-                const int32_t za = s_z[f->v0], zb = s_z[f->v1], zc = s_z[f->v2], zd = s_z[f->v3];
-                if (za > farSz && zb > farSz && zc > farSz) continue;
-                const uint32_t a = s_xy[f->v0], b = s_xy[f->v1], c = s_xy[f->v2], e = s_xy[f->v3];
-                if (!(f->flags & 4)) {
-                    const int32_t x1 = cross(a, b, c);
-                    if (rd.mirror ? x1 < 0 : x1 > 0) {
-                        if ((f->flags & 3) != 3) continue;
-                        const int32_t x2 = cross(a, c, e);
-                        if (rd.mirror ? x2 < 0 : x2 > 0) continue;
-                    }
-                }
-                if (za < kNearSz || zb < kNearSz || zc < kNearSz || (quad && zd < kNearSz) || tooBig(a, b, c) ||
-                    (quad && tooBig(a, c, e))) {
-                    out++;
-                    continue;
-                }
-                if (used + 13 > words) {
-                    full++;
-                    continue;
-                }
-                uint32_t *q = prims + used;
-                const uint32_t tp = kTpage[f->page], cl = kClut[f->page];
-                const uint32_t uv0 = f->u0 | (uint32_t)f->t0 << 8, uv1 = f->u1 | (uint32_t)f->t1 << 8,
-                               uv2 = f->u2 | (uint32_t)f->t2 << 8, uv3 = f->u3 | (uint32_t)f->t3 << 8;
-                if (!quad) {
-                    q[1] = 0x34000000u | s_rgb[f->v0];
-                    q[2] = a;
-                    q[3] = uv0 | cl << 16;
-                    q[4] = s_rgb[f->v1];
-                    q[5] = b;
-                    q[6] = uv1 | tp << 16;
-                    q[7] = s_rgb[f->v2];
-                    q[8] = c;
-                    q[9] = uv2;
-                    link(q, 9, za + zb + 2 * zc);
-                    used += 10;
-                } else {
-                    /* the game's fan A B C, A C D as the GPU's (v0 v1 v2), (v1 v2 v3): B A C D */
-                    q[1] = 0x3c000000u | s_rgb[f->v1];
-                    q[2] = b;
-                    q[3] = uv1 | cl << 16;
-                    q[4] = s_rgb[f->v0];
-                    q[5] = a;
-                    q[6] = uv0 | tp << 16;
-                    q[7] = s_rgb[f->v2];
-                    q[8] = c;
-                    q[9] = uv2;
-                    q[10] = s_rgb[f->v3];
-                    q[11] = e;
-                    q[12] = uv3;
-                    link(q, 12, za + zb + zc + zd);
-                    used += 13;
-                }
-                faces++;
-            }
+            codes(L.vfirst, L.vcount, farSz);
+            limbFaces(m.faces + L.ffirst, L.fcount, fc);
         }
     }
     g_srRacerStats[0] = (uint32_t)n;
-    g_srRacerStats[1] = faces;
-    g_srRacerStats[2] = g_srRacerStats[2] + out;
-    g_srRacerStats[3] = g_srRacerStats[3] + full;
-    return used;
+    g_srRacerStats[1] = fc.faces;
+    g_srRacerStats[2] = g_srRacerStats[2] + fc.out;
+    g_srRacerStats[3] = g_srRacerStats[3] + fc.full;
+    return (unsigned)(fc.q - prims);
 }
 
 }  // namespace sr

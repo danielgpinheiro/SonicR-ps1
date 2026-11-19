@@ -41,6 +41,7 @@ void sr_tpageLoaded(int tpage, const char *filename)
 }
 
 #ifdef SONICR_ORACLE /* the test kind */
+extern volatile uint32_t g_srPaced; /* testmode.c: a paced (measurement) run leaves the census out */
 /* the page's file name (pointer), then uvX << 24 | uvY << 16 | (uvW & 0xff) << 8 | (uvH & 0xff) */
 volatile uint32_t g_srHudCensus[2 * 192];
 static int s_inHud;
@@ -63,7 +64,7 @@ void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int 
 {
     if (tpage < 0 || tpage >= 64 || g_tpageStateArray[tpage] != 0x04) return;
 #ifdef SONICR_ORACLE /* the test kind */
-    if (s_inHud) census(tpage, uvX, uvY, uvW, uvH);
+    if (s_inHud && !g_srPaced) census(tpage, uvX, uvY, uvW, uvH);
 #endif
     /* render_helpers.c: x = clipLeft + xPos * projScaleX / 512 at 640 x 480 (its clip test against the clip
      * rectangle); the console's screen is half of it */
@@ -80,14 +81,26 @@ void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int 
     case HUD_PAGE_ICON00: tp = SR_HUD_ICON00_TPAGE, cl = SR_HUD_ICON00_CLUT; break;
     case HUD_PAGE_MISC00: tp = SR_HUD_MISC00_TPAGE, cl = SR_HUD_MISC00_CLUT; break;
     case HUD_PAGE_ICON01: {
-        const struct SrHudRegion *r = srHudRegions, *e = srHudRegions + SR_HUD_NREGIONS;
-        for (; r < e; r++) {
-            const int rw = r->w ? r->w : 256;
-            if (uvX >= r->u && uvX + uvW <= r->u + rw && uvY >= r->v && uvY + uvH <= r->v + r->h) break;
-        }
-        if (r == e) {
-            g_srHudMiss++;
-            return;
+        /* the first region holding the rectangle; a frame asks for the same few rectangles again and again, so the
+         * answer is kept in a small table by rectangle (exact: the regions never change) */
+        static uint32_t s_memoKey[64];
+        static uint8_t s_memoIdx[64];
+        const uint32_t key = (uint32_t)(uvX & 0xff) << 24 | (uint32_t)(uvY & 0xff) << 16 | (uint32_t)(uvW & 0x1ff) << 7 |
+                             (uint32_t)(uvH & 0x7f); /* uvW > 0: never 0 */
+        const unsigned slot = (key * 0x9E3779B1u) >> 26;
+        const struct SrHudRegion *r, *e = srHudRegions + SR_HUD_NREGIONS;
+        if (s_memoKey[slot] == key && uvH < 128) {
+            r = srHudRegions + s_memoIdx[slot];
+        } else {
+            for (r = srHudRegions; r < e; r++) {
+                const int rw = r->w ? r->w : 256;
+                if (uvX >= r->u && uvX + uvW <= r->u + rw && uvY >= r->v && uvY + uvH <= r->v + r->h) break;
+            }
+            if (r == e) {
+                g_srHudMiss++;
+                return;
+            }
+            if (uvH < 128) s_memoKey[slot] = key, s_memoIdx[slot] = (uint8_t)(r - srHudRegions);
         }
         tp = SR_HUD_ATLAS_TPAGE, cl = r->clut, u = r->au + (uvX - r->u), v = r->av + (uvY - r->v);
         break;

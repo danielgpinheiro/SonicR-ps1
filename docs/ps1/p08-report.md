@@ -1,7 +1,7 @@
 # P08 report — first playable race on Resort Island
 
-Status: in progress 2026-11-19: WP0–WP6 done (port `0b7c7fb` … `9ef63d8`); WP7 (fit and pace) and WP8 (parity,
-playability, report) to come.
+Status: in progress 2026-11-19: WP0–WP6 done (port `0b7c7fb` … `9ef63d8`); WP7 measured, its frame stop answered
+(30 fps moves to a later phase); WP8 (parity, playability, report) to come.
 Scope: brief `PS1/docs/ports/sonic-r/execution/p08-first-playable-race.md`, plan
 `PS1/docs/ports/sonic-r/77-sonic-r-ps1-port-plan.md` (D17, D31), the P08 plan of 2026-11-18.
 
@@ -117,6 +117,64 @@ is transfer. Exact levers, not done yet:
 
 **Parity with drawing running.** All 12 logs PASS on DuckStation SCPH-101 (`ps1_trace.sh --ds`). The heap peaks at
 270.6 of 283.0 KiB (race 5), and the main stack keeps at least 3,504 B free. `make -C source/ps1 twin` PASS.
+
+### WP7 — fit and pace (measurement; the speed work moved to a later phase)
+
+**Measurement.** `tools/ps1/ps1_perf.sh NAME` runs a log paced on DuckStation SCPH-101. Each scene frame runs one
+game tick and draws it; the previous frame's GPU work is waited out first; the trace is still checked against the
+oracle. The per-race-frame records (`g_srPerfRec`, test kinds) become `build/ps1/perf_NAME.csv`:
+- lines of logic, world, racers, objects and HUD;
+- the GPU tail;
+- primitive words;
+- the faces and objects dropped.
+
+The summary counts a frame as late when its CPU work, or its GPU tail alone, passes 526 lines: the game overlaps
+the GPU's frame N with the CPU's frame N + 1, and the paced run doesn't. `SR_LOOK="far flat imp"` sets the world's
+look switches for a run. `ps1_trace.sh --prof-scene` samples the drawing side of race frames, and a sampler bucket
+is now split between the functions it holds.
+
+**race_course1, the default look (60 % far)** — lines of 64 µs, a 30 fps frame = 526:
+
+| Part | Median | 95th | Note |
+|---|---|---|---|
+| logic | 140 | 150 | includes the test layer, about 11 lines (`sr_crc32`, `oracle_trace_tick`) |
+| world | 316 | 421 | as P05's lap (308 / 412) |
+| racers | 52 | 293 | 52 while only Sonic is near; about 300 on the start grid and the results |
+| objects | 53 | 68 | |
+| HUD | 37 | 38 | was 65: the test kind's census is off in paced runs, and the ICON01 region search is memoised |
+| CPU | 625 | 782 | in the race proper (frames 200–3000): 623 / 728, 2,423 of 2,800 frames late |
+| GPU tail | 198 | 248 | fits |
+
+**The look ladder in the same frame** (CPU median / 95th over the whole run):
+
+| far / flat / impostors | world | CPU |
+|---|---|---|
+| 60 / off / off (default) | 316 / 421 | 625 / 782 |
+| 50 / off / off | 284 / 375 | 580 / 728 |
+| 50 / off / 40 | 281 / 369 | 575 / 724 |
+| 60 / 50 / off | 306 / 406 | 616 / 774 |
+| 50 / 50 / 40 | 273 / 357 | 568 / 720 |
+| 40 / off / off | 249 / 327 | 546 / 644 |
+| 40 / 50 / 40 | 242 / 317 | 538 / 634 |
+| 30 / off / off | 218 / 285 | 512 / 591 |
+
+No look option closes the gap. The world's cost is mostly fixed (the ground grid, the backdrop, the near track),
+not distance.
+
+**Exact work done:**
+- HUD: the memoised region search, and the census off in paced runs.
+- Racers: a per-limb face function with whole-word face loads (pack sections are 4-aligned), per-vertex
+  out-codes, and the tint as three 32-entry tables. 288 → 293 at the 95th: no gain, but the same faces are drawn,
+  and the code is the base for assembly later.
+
+**Stop and the user's answer (2026-11-19).** The frame stop came up: over two vertical blanks, and the measured
+look options can't close it. The user chose to close P08 as playable, with 30 fps as its own later phase (as G2's
+speed options were), with these as its inputs:
+- the exact work this report lists (logic: `UpdateRaceObjects` 22 %, `roundPack` 11 %, `sr_isqrt64` 7 % of the
+  logic; the world's fixed passes; objects; HUD);
+- then the look ladder above.
+
+P08 records its late frames rather than meeting the 30 fps gate.
 
 ## Open items (so far)
 

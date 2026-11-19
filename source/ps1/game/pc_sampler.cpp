@@ -15,6 +15,8 @@ extern "C" {
 volatile uint16_t g_srPcHist[4096]; /* (pc - 0x80010000) >> 7, saturating (128-byte buckets since P08: 8 KiB) */
 volatile uint32_t g_srPcSamples, g_srPcOutside;
 volatile uint32_t g_srPcGate; /* bit 0: in the game's fiber (fiber.cpp), bit 1: in a race (testmode.c); both = sample */
+/* the gate value sampled: 3 = the race logic (default), 2 = the scene during a race (drawing; P08 WP7) */
+volatile uint32_t g_srPcWant = 3;
 void sr_pcSamplerInstall(void);
 }
 
@@ -28,7 +30,7 @@ int pcSampler()
     uint32_t epc;
     __asm__ volatile("mfc0 %0, $14" : "=r"(epc));
     const uint32_t b = (epc - 0x80010000u) >> 7;
-    if (g_srPcGate != 3) {
+    if (g_srPcGate != g_srPcWant) {
     } else if (b < 4096) {
         if (g_srPcHist[b] != 0xffff) g_srPcHist[b] = g_srPcHist[b] + 1;
     } else {

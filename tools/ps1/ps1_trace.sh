@@ -5,7 +5,8 @@
 #
 # --ds runs it in the windowless DuckStation host on the retail BIOS (tools/ps1/ds_boot.sh; the timing of record)
 # instead of PCSX-Redux.
-# --prof arms the PC sampler (source/ps1/game/pc_sampler.cpp) and prints the functions with the most samples.
+# --prof arms the PC sampler (source/ps1/game/pc_sampler.cpp) and prints the functions with the most samples;
+# --prof-scene samples the scene's side of race frames instead (the drawing, P08).
 # NAME is a log of tests/ps1/inputs (or "attract"), run with the keys tools/ps1/twin_suite.sh gives it. The script
 # writes the run (build/ps1/gametest/srtest/NAME: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT), masters the gametest disc
 # with it, boots it headless (tools/ps1/headless.sh), reads the check words from the RAM dump at the end
@@ -27,6 +28,7 @@ while [ $# -gt 0 ]; do
     --bios) HLARGS+=(--bios "${2:?}"); shift 2 ;;
     --keep) KEEP=1; shift ;;
     --prof) PROF=1; shift ;;
+    --prof-scene) PROF=2; shift ;;
     --ds) DS=1; shift ;;
     *) echo "ps1_trace.sh: unknown option $1" >&2; exit 4 ;;
     esac
@@ -60,9 +62,13 @@ LOG=tests/ps1/inputs/$NAME.txt
 : >"$DIR/ARGS.TXT"
 [ -f "$LOG" ] && grep -q -- '--unlock' "$LOG" && echo "--unlock" >"$DIR/ARGS.TXT"
 [ -n "$RING" ] && echo "$RING" >"$DIR/RING.TXT"
-[ $PROF -eq 1 ] && echo 1 >"$DIR/PROF.TXT"
+[ $PROF -ge 1 ] && echo $PROF >"$DIR/PROF.TXT"
 # P08 pictures (tools/ps1/ps1_shots.sh): SR_SHOTS = trace rows, ascending; the scene holds each one 24 vertical blanks
 [ -n "${SR_SHOTS:-}" ] && echo "$SR_SHOTS" | tr ',' ' ' >"$DIR/SHOTS.TXT"
+# P08 WP7 (tools/ps1/ps1_perf.sh): SR_PACED=1 runs one tick a frame and records each race frame's costs
+[ -n "${SR_PACED:-}" ] && echo 1 >"$DIR/PACED.TXT"
+# SR_LOOK="far flat imp" (percentages, 0 = default): the world's look switches (docs/ps1/renderer.md)
+[ -n "${SR_LOOK:-}" ] && echo "$SR_LOOK" >"$DIR/LOOK.TXT"
 
 SRTEST_DIR=$DIR tools/ps1/mkdisc.sh gametest >"$DIR/../mkdisc.log" 2>&1 || { cat "$DIR/../mkdisc.log" >&2; exit 2; }
 
@@ -164,8 +170,8 @@ if bad:
 print(f"{name}: PASS ({rows} rows, every 8-row CRC equal, sound log {slines} lines equal; {st})")
 PY
 RES=$?
-if [ $PROF -eq 1 ]; then
-    python3 - "$RAM" build/ps1/gametest/sonicr.elf <<'PY'
+if [ $PROF -ge 1 ]; then
+    python3 - "$RAM" build/ps1/gametest/sonicr.elf $PROF <<'PY'
 import struct, subprocess, sys
 mem = open(sys.argv[1], "rb").read()
 syms, funcs = {}, []
@@ -179,17 +185,33 @@ a = lambda s: syms[s] & 0x1fffff
 hist = struct.unpack_from("<4096H", mem, a("g_srPcHist"))
 total, = struct.unpack_from("<I", mem, a("g_srPcSamples"))
 per = {}
+funcs.sort()
+import bisect
+starts = [f[0] for f in funcs]
 for b, c in enumerate(hist):
     if not c: continue
-    pc = 0x80010000 + b * 128 + 64
-    f = next((n for s, z, n in funcs if s <= pc < s + max(z, 1)), f"?{pc:08x}")
-    per[f] = per.get(f, 0) + c
+    lo = 0x80010000 + b * 128
+    hi = lo + 128
+    # a bucket is shared by the functions it overlaps, in proportion to the bytes of each in it
+    i = max(bisect.bisect_right(starts, lo) - 1, 0)
+    parts = []
+    while i < len(funcs) and funcs[i][0] < hi:
+        s0, z, n = funcs[i]
+        ov = min(hi, s0 + z) - max(lo, s0)
+        if ov > 0: parts.append((ov, n))
+        i += 1
+    if not parts: parts = [(128, f"?{lo:08x}")]
+    tot = sum(o for o, _ in parts)
+    for o, n in parts:
+        per[n] = per.get(n, 0) + c * o / tot
 got = sum(hist)
-print(f"PC samples: {got} in race ticks (of {total}); share of the race logic:")
+what = "the scene during races (drawing)" if sys.argv[3] == "2" else "the race logic"
+print(f"PC samples: {got} (of {total}); share of {what}:")
 for n, c in sorted(per.items(), key=lambda kv: -kv[1])[:30]:
     print(f"  {100 * c / max(got, 1):5.1f} %  {n[:90]}")
+print("  (a 128-byte bucket is split between the functions in it, so a small function's share is approximate)")
 PY
 fi
-[ $KEEP -eq 1 ] || [ -n "${SR_SHOTS:-}" ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/gametest/ds
-[ -n "${SR_SHOTS:-}" ] && rm -rf "$OUT" "$OUT.txt" "$DIR"   # ps1_shots.sh reads build/ps1/gametest/ds, then deletes it
+[ $KEEP -eq 1 ] || [ -n "${SR_SHOTS:-}" ] || [ -n "${SR_PACED:-}" ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/gametest/ds
+[ -n "${SR_SHOTS:-}${SR_PACED:-}" ] && rm -rf "$OUT" "$OUT.txt" "$DIR"   # ps1_shots.sh / ps1_perf.sh read build/ps1/gametest/ds, then delete it
 exit $RES

@@ -61,6 +61,9 @@ enum { kMaxShots = 16 };
 static uint32_t s_shotRow[kMaxShots];
 static unsigned s_shots, s_shotNext;
 volatile uint32_t g_srShotHold;
+/* P08 WP7: one game tick per scene frame (two vertical blanks), the GPU tail waited out and each race frame's costs
+ * recorded (demo.cpp g_srPerfRec) instead of the ticks run back to back */
+volatile uint32_t g_srPaced;
 volatile uint32_t g_srShotRows[kMaxShots];
 extern volatile uint32_t g_srPcGate; /* pc_sampler.cpp: bit 1 = a race is being traced */
 static void heapMark(void)
@@ -249,7 +252,26 @@ int sr_testMain(int argc, char *argv[])
     sr_stdioAddDevice(&kSink);
     sr_setEnv(env);
     if (readSmall("SRTEST/RING.TXT", ring, sizeof(ring)) > 0) g_srTrace[kTrRingAt] = (uint32_t)atoi(ring);
-    if (readSmall("SRTEST/PROF.TXT", ring, sizeof(ring)) >= 0) sr_pcSamplerInstall();
+    if (readSmall("SRTEST/PROF.TXT", ring, sizeof(ring)) >= 0) {
+        extern volatile uint32_t g_srPcWant;
+        if (ring[0] == '2') g_srPcWant = 2; /* ps1_trace.sh --prof-scene: the drawing side of race frames */
+        sr_pcSamplerInstall();
+    }
+    if (readSmall("SRTEST/PACED.TXT", ring, sizeof(ring)) >= 0) g_srPaced = 1; /* P08 WP7: tools/ps1/ps1_perf.sh */
+    {
+        /* P08 WP7 (ps1_perf.sh SR_LOOK="far flat imp"): the world's look switches for a measurement run
+         * (docs/ps1/renderer.md; 0 keeps a switch's default) */
+        extern volatile uint32_t g_srFarPct, g_srFlatPct, g_srImpPct;
+        static char look[32];
+        if (readSmall("SRTEST/LOOK.TXT", look, sizeof(look)) > 0) {
+            char *t = look;
+            const uint32_t far = (uint32_t)strtoul(t, &t, 10), flat = (uint32_t)strtoul(t, &t, 10),
+                           imp = (uint32_t)strtoul(t, &t, 10);
+            if (far) g_srFarPct = far;
+            if (flat) g_srFlatPct = flat;
+            if (imp) g_srImpPct = imp;
+        }
+    }
     {
         static char shots[160];
         if (readSmall("SRTEST/SHOTS.TXT", shots, sizeof(shots)) > 0)

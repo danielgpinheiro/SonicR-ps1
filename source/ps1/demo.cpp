@@ -12,6 +12,7 @@
 
 #include "srbuild.h"
 
+#include <psyqo/alloc.h>
 #include <psyqo/fixed-point.hh>
 #include <psyqo/gpu.hh>
 #include <psyqo/gte-kernels.hh>
@@ -50,6 +51,17 @@ volatile int32_t g_srShotCam[kShotSlots][14];
  * in g_srLoadCount, the first race frame's vertical blank in g_srRaceFirst */
 constexpr unsigned kLoadRuns = 16;
 volatile uint32_t g_srLoadRuns[kLoadRuns][2], g_srLoadCount, g_srRaceFirst;
+#endif
+#if SR_TEST && SR_GAME
+/* P08 WP7 (tools/ps1/ps1_perf.sh): the paced run's race frames, 3 words each, lines (64 us) clamped:
+ *   [0] logic 10 bits | world 11 << 10 | racers 11 << 21
+ *   [1] objects 10 | HUD 10 << 10 | GPU tail 12 << 20 (the frame's chain, waited out at the next frame's start)
+ *   [2] vertical blanks 4 | primitive words / 16 11 << 4 | racer faces dropped 9 << 15 | world objects dropped 8 << 24
+ * allocated from the heap in the paced run only (kPerfRecs * 12 bytes) */
+extern volatile uint32_t g_srPaced; /* game/testmode.c */
+extern "C" volatile uint32_t g_srFiberLines; /* fiber.cpp */
+constexpr unsigned kPerfRecs = 3600;
+volatile uint32_t *g_srPerfRec, g_srPerfRecCount;
 #endif
 #if SR_TEST && SR_GAME
 /* per shot: g_fadeLevel, iris quads, HUD quads, prim words left after the HUD, the world's words, its drops */
@@ -151,9 +163,31 @@ void DemoScene::start(StartReason) {
     psyqo::GTE::write<psyqo::GTE::Register::ZSF4, psyqo::GTE::Unsafe>(kOtBuckets / 4);
 }
 
+#if SR_TEST && SR_GAME
+namespace {
+inline uint32_t clampBits(uint32_t v, unsigned bits) { return v < (1u << bits) ? v : (1u << bits) - 1; }
+int s_perfLast = -1; /* the record of the previous race frame (its GPU tail and vertical blanks come next frame) */
+}  // namespace
+#endif
+
 void DemoScene::frame() {
     const uint16_t h0 = lines();
     const uint32_t flip = gpu().getFrameCount();
+#if SR_TEST && SR_GAME
+    if (g_srPaced) {
+        /* the previous frame's chain: wait it out (measurement only; the GPU then works while nothing else runs) */
+        gpu().waitChainIdle();
+        while ((psyqo::Hardware::GPU::Ctrl & 0x04000000u) == 0) {
+        }
+        const uint32_t tail = (uint16_t)(lines() - h0);
+        if (s_perfLast >= 0) {
+            volatile uint32_t *r = g_srPerfRec + 3 * s_perfLast;
+            r[1] = r[1] | clampBits(tail, 12) << 20;
+            r[2] = r[2] | clampBits(flip - m_lastFlip, 4);
+            s_perfLast = -1;
+        }
+    }
+#endif
     const uint32_t vsyncs = flip - m_lastFlip;
     m_lastFlip = flip;
     g_srPerf[kPfVsyncs] = vsyncs;
@@ -181,6 +215,9 @@ void DemoScene::frame() {
         /* a CD wait (game/cdfile.cpp) comes back here at once: run the callbacks and resume until the game reaches
          * its frame wait, or this frame's first vertical blank has passed. The live counter: getFrameCount() is
          * latched once a frame (psyqo gpu.hh), so with it a load (and gametest's whole run) stayed in one frame */
+#if SR_TEST
+        const uint32_t logic0 = g_srFiberLines;
+#endif
         FiberState st = fiberResume();
         while (st == kFiberWaitingFile && gpu().getLiveFrameCount() == flip) {
             gpu().pumpCallbacks();
@@ -190,11 +227,15 @@ void DemoScene::frame() {
 #if SR_TEST
         /* gametest runs its ticks back to back (the oracle's virtual clock paces the game, not the vertical blank):
          * game frames until this frame's two vertical blanks have passed */
-        while ((st == kFiberWaitingFile || st == kFiberYielded) && gpu().getLiveFrameCount() - flip < 2 && !g_srShotHold) {
+        while ((st == kFiberWaitingFile || st == kFiberYielded) && gpu().getLiveFrameCount() - flip < 2 && !g_srShotHold &&
+               !g_srPaced) {
             gpu().pumpCallbacks();
             gameVramService(gpu());
             st = fiberResume();
         }
+#endif
+#if SR_TEST
+        m_logicLines = g_srFiberLines - logic0;
 #endif
         if (st == kFiberDone) g_srGame = 2;
         const uint32_t waits = g_srFiber[2];
@@ -316,8 +357,12 @@ void DemoScene::frame() {
             for (unsigned i = 0; i < 9; i++) c[3 + i] = cam.m[i];
         }
 #endif
+        const uint32_t worldDrops = g_srWorld[kWdDropped];
+        const uint16_t t0 = lines();
         const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrim3d);
         const unsigned worldWords = g_srWorld[kWdWords];
+        const uint16_t t1 = lines();
+        const uint32_t racerDrops0 = g_srRacerStats[3];
         {
             /* P08 WP3: the racers after the world, in the same buffer and ordering table */
             static SrRacerDraw racers[SR_RACERS];
@@ -328,6 +373,7 @@ void DemoScene::frame() {
                                                       kPrim3d - at, cam.far8 * 4);
         }
         const unsigned racerWords = g_srWorld[kWdWords];
+        const uint16_t t2 = lines();
         {
             /* P08 WP4: rings, ring chasers, collect effects, pickup shadows, footprints */
             static SrQuad bills[256];
@@ -338,6 +384,7 @@ void DemoScene::frame() {
                 g_srWorld[kWdWords] = at + drawQuads(bills, nb, st, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
                                                      kPrim3d - at);
         }
+        const uint16_t t3 = lines();
         /* P08 WP5: the HUD (hud_full.c's layout, draw only) in front of everything: the nearest bucket, m_table[1]
          * (psyqo's insert(.., 0); m_table[0] is the chain's tail, re-linked by GPU::chain); the world, the racers and
          * the objects link from m_table + 1 at bucket 1 and up, i.e. from m_table[2] */
@@ -352,6 +399,20 @@ void DemoScene::frame() {
             h[0] = g_fadeLevel, h[1] = g_srIrisCount, h[2] = g_srHudCount, h[3] = (int32_t)kPrimWordsHere - (int32_t)g_srWorld[kWdWords];
             h[4] = (int32_t)worldWords, h[5] = (int32_t)g_srWorld[kWdDropped];
             h[6] = (int32_t)racerWords, h[7] = (int32_t)g_srRacerStats[3];
+        }
+        if (g_srPaced) {
+            const uint16_t t4 = lines();
+            if (!g_srPerfRec) g_srPerfRec = static_cast<volatile uint32_t *>(psyqo_malloc(kPerfRecs * 12));
+            if (g_srPerfRec && g_srPerfRecCount < kPerfRecs) {
+                volatile uint32_t *r = g_srPerfRec + 3 * g_srPerfRecCount;
+                r[0] = clampBits(m_logicLines, 10) | clampBits((uint16_t)(t1 - t0), 11) << 10 |
+                       clampBits((uint16_t)(t2 - t1), 11) << 21;
+                r[1] = clampBits((uint16_t)(t3 - t2), 10) | clampBits((uint16_t)(t4 - t3), 10) << 10;
+                r[2] = clampBits(g_srWorld[kWdWords] / 16, 11) << 4 | clampBits(g_srRacerStats[3] - racerDrops0, 9) << 15 |
+                       clampBits(g_srWorld[kWdDropped] - worldDrops, 8) << 24;
+                s_perfLast = (int)g_srPerfRecCount;
+                g_srPerfRecCount = g_srPerfRecCount + 1;
+            }
         }
 #endif
         g_srDrawFrames = g_srDrawFrames + 1;
