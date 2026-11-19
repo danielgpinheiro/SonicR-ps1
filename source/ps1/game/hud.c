@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "game/hud.h"
+#define SR_HUD_DEFINE
 #include "gen/srhud.h"
 #include "sonicr_types.h"
 #include "sonicr_globals.h"

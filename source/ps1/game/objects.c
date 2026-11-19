@@ -24,6 +24,7 @@
  * The game's draw functions write screen positions back into the shadow buffers; nothing here writes game state.
  * The fog fade is left out (the console's far cut is nearer, 60 %).
  */
+#include "gen/srhud.h"
 #include "game/objects.h"
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
@@ -31,6 +32,9 @@
 #include "sr_imath.h"
 
 extern OtherParticle g_particleArray[]; /* weather.c, 64 */
+extern GroundParticle g_particleSlots[]; /* weather.c, 16: rain splashes / leaves on the ground */
+extern int g_particleAge[];
+extern int g_renderStateBlock[];         /* globals_extra.c: slot in use (SrFrameLogic clears it) */
 extern int g_footShadowCtrl[];
 extern int g_footShadowVerts[];
 extern int g_pickupShadowVerts[];
@@ -205,10 +209,39 @@ static int racerShadow(const Player *player, int farDepth8, struct SrQuad *o)
     return 1;
 }
 
+/* hud_full.c DrawGroundParticlesD3D: a ground quad at y = 0 (the game's), each corner culled by depth, no back face
+ * cull, all corners off one edge dropped; depth + 16; texels (224 .. 255, 32 (age / 2) ..) of the ICON01 composite,
+ * i.e. the HUD atlas's splash regions; colour 0x80FFFFFF: half blended */
+static int splash(const GroundParticle *gp, int age, int farDepth8, struct SrQuad *o)
+{
+    int sx[4], sy[4], cz[4], sum = 0;
+    for (int k = 0; k < 4; k++) {
+        if (!corner(gp->corners[k].x, 0, gp->corners[k].z, farDepth8, &sx[k], &sy[k], &cz[k])) return 0;
+        sum += cz[k] + 16;
+    }
+    int l = 0, r = 0, t = 0, b = 0;
+    for (int k = 0; k < 4; k++) l += sx[k] < 0, r += sx[k] > 319, t += sy[k] < 0, b += sy[k] > 239;
+    if (l == 4 || r == 4 || t == 4 || b == 4) return 0;
+    int x0 = sx[0], x1 = sx[0], y0 = sy[0], y1 = sy[0];
+    for (int k = 1; k < 4; k++)
+        x0 = sx[k] < x0 ? sx[k] : x0, x1 = sx[k] > x1 ? sx[k] : x1, y0 = sy[k] < y0 ? sy[k] : y0, y1 = sy[k] > y1 ? sy[k] : y1;
+    if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
+    const int f = age >> 1;
+    if (f < 0 || f > 6) return 0;
+    const struct SrHudRegion *rg = &srHudRegions[SR_HUD_SPLASH0 + f];
+    static const int8_t gpu[4] = {0, 1, 3, 2}; /* corners 0 1 2 3 carry u (0,1,1,0) v (0,0,1,1) */
+    for (int k = 0; k < 4; k++) o->x[k] = (int16_t)sx[gpu[k]], o->y[k] = (int16_t)sy[gpu[k]];
+    o->depth = sum >> 2;
+    o->u0 = rg->au, o->u1 = (uint8_t)(rg->au + 31), o->v0 = rg->av, o->v1 = (uint8_t)(rg->av + 31);
+    o->page = SR_PAGE_HUD, o->blend = SR_BLEND_HALF, o->clut = rg->clut;
+    return 1;
+}
+
 int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st)
 {
     int n = 0;
     st->rings = st->chasers = st->effects = st->effectsOtherPage = st->footprints = st->pickupShadows = st->racerShadows = 0;
+    st->splashes = 0;
     /* rings */
     if (g_objectStructArray && g_ringSpawnArray && g_raceType != RACE_TIMEATTACK && g_raceSubMode != SUBMODE_TAG) {
         const int *obj = (const int *)g_objectStructArray;
@@ -296,6 +329,11 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
             if (groundQuad(v, 3, 20, farDepth8, &out[n])) n++, st->pickupShadows++;
         }
     }
+    /* the ground particles (RenderHUD: courses other than Radiant Emerald, after the pickup shadows) */
+    if (g_trackId != TRACK_RADIANT_EMERALD)
+        for (int i = 0; i < 16 && n < max; i++)
+            if (g_renderStateBlock[i] != 0 && splash(&g_particleSlots[i], g_particleAge[i], farDepth8, &out[n]))
+                n++, st->splashes++;
     if (g_postRaceCameraMode == 0) {
         const int *c = g_footShadowCtrl, *v = g_footShadowVerts;
         for (int i = 0; i < 80 && n < max; i++, c += 4, v += 64)

@@ -117,7 +117,8 @@ def uploads(data, cid, vi):
         for j in range(h):
             texels[(av - ATLAS_V0 + j) * 256 + au:(av - ATLAS_V0 + j) * 256 + au + w] = idx[j * w:(j + 1) * w]
         o = (cy - CLUT_Y0) * 64 + (cx - CLUT_X)
-        clut[o:o + 16] = [T.word(c, key, i) for i, c in enumerate(pal)]
+        stp = 0x8000 if name.startswith("splash") else 0  # drawn half blended (the PC's alpha 0x80): STP per texel
+        clut[o:o + 16] = [T.word(c, key, i) | (stp if T.word(c, key, i) else 0) for i, c in enumerate(pal)]
         errs.append((name, mean, p99))
     return [(CLUT_X, CLUT_Y0, 64, CLUT_ROWS, clut),
             (ATLAS_X, ATLAS_V0, 64, ATLAS_V1 - ATLAS_V0, T.pack_texels(texels, 4))], errs
@@ -139,8 +140,12 @@ def header_c():
     L += [
          "/* w = 0: 256 wide */",
          f"#define SR_HUD_NREGIONS {len(layout())}",
-         "static const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS] = {"]
+         f"#define SR_HUD_SPLASH0 {[r[0] for r in layout()].index('splash0')} /* splash0..6, consecutive */",
+         "#ifdef __cplusplus", "extern \"C\" const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS];", "#else",
+         "extern const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS];", "#endif",
+         "#ifdef SR_HUD_DEFINE /* one file defines the table (game/hud.c) */",
+         "const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS] = {"]
     for name, u, v, w, h, au, av, cx, cy in layout():
         L.append(f"    {{{u}, {v}, {w & 0xff}, {h}, {au}, {av}, 0x{T.clut_word(cx, cy):04x}}}, /* {name} */")
-    L += ["};", ""]
+    L += ["};", "#endif", ""]
     return "\n".join(L)

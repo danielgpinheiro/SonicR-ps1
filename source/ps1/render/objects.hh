@@ -5,7 +5,7 @@
 #include "game/objects.h"
 #include "psyqo/fragments.hh"
 
-extern volatile uint32_t g_srObjStats[9];
+extern volatile uint32_t g_srObjStats[10];
 
 namespace sr {
 unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragments::ChainEntry *ot, unsigned buckets,

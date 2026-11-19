@@ -84,7 +84,7 @@ PC shows. `hud.py` builds that page (env-map left out: no HUD rectangle reads it
 | `head0-9` | (16 c, 0xD8) 16 x 16 | position list | up to 1.1 / 8.1 |
 | `rank1-5` | (0x90 + 16 p, 0xE0) 16 x 8 | "1ST".."5TH" | small |
 | `bighead0-9` | (24 c, 0xE8) 24 x 24 | the viewport racer, finishers | up to 2.3 / 11.2 |
-| `splash0-6` | (224, 32 k) 32 x 32 | ground particles (`DrawGroundParticlesD3D`) | small |
+| `splash0-6` | (224, 32 k) 32 x 32 | ground particles: `game/objects.c` `splash` (the game's `DrawGroundParticlesD3D`: y = 0, depth + 16, frame age / 2), half blended (STP set in their CLUTs) | small |
 | `map` | (0x80,0) 0x60 x 0x50 | course map | exact (11 colours) |
 | `dot0-9` | ((c % 5) 16 + 0x80, (c / 5) 16 + 0x50) 16 x 16 | map dots | small |
 

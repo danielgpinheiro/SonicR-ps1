@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { SR_PAGE_MISC00 = 0, SR_PAGE_MISC01, SR_PAGE_COUNT };
+enum { SR_PAGE_MISC00 = 0, SR_PAGE_MISC01, SR_PAGE_HUD, SR_PAGE_COUNT }; /* HUD: the HUD atlas (4-bit, clut) */
 enum { SR_BLEND_NONE = 0, SR_BLEND_HALF = 1, SR_BLEND_ADD = 2 };
 
 /* A textured quad in screen space (320 x 240): corners in the GPU's order (top left, top right, bottom left,
@@ -15,11 +15,12 @@ struct SrQuad {
     int16_t x[4], y[4];
     int32_t depth; /* camera depth, world units (the ordering bucket) */
     uint8_t u0, v0, u1, v1;
-    uint8_t page, blend, pad[2];
+    uint8_t page, blend;
+    uint16_t clut; /* SR_PAGE_HUD: its region's CLUT attribute */
 };
 
 struct SrObjStats {
-    uint32_t rings, chasers, effects, effectsOtherPage, footprints, pickupShadows, racerShadows;
+    uint32_t rings, chasers, effects, effectsOtherPage, footprints, pickupShadows, racerShadows, splashes;
 };
 
 /* the quads to draw this frame -> count (at most max); farDepth8 = far in world units */

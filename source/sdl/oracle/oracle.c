@@ -42,10 +42,61 @@ static void copy_str(char *dst, size_t n, const char *src)
 #ifdef SONICR_PS1_CONSOLE
 /* The console's gametest (P07 WP4): 2 MiB has no room for the script expanded per frame (course 5: 82 KiB, twice
  * that while realloc grows it), so it keeps the script's lines as runs, which the recorded logs write in frame
- * order without overlaps (checked here), and oracle_pads walks them forward. Same pad words on every frame; the
- * oracle and the twin never compile this. */
-static struct ScriptRun { long start, end; unsigned short w[4]; } *s_runs;
-static long s_nruns, s_runAt;
+ * order without overlaps (checked here), and oracle_pads walks them forward. P08: 8 bytes a run (was 16; course 5's
+ * 1,361 runs: 10.6 KiB less heap): the frames since the previous run's end and the run's length (16 bits; a longer
+ * one is split, a longer gap gets a run of no buttons), pad 1, and pads 2-4 as an index into a table of their
+ * distinct triples. Same pad words on every frame; the oracle and the twin never compile this. */
+struct ScriptRun { unsigned short gap, count, w0, rest; };
+static struct ScriptRun *s_runs;
+static long s_nruns, s_runAt, s_runStart, s_runEnd;
+static unsigned short s_rest[16][3];
+static int s_nrest;
+
+static int rest_index(const unsigned int w[4])
+{
+    for (int i = 0; i < s_nrest; i++)
+        if (s_rest[i][0] == w[1] && s_rest[i][1] == w[2] && s_rest[i][2] == w[3]) return i;
+    if (s_nrest == 16) {
+        fprintf(stderr, "oracle: input script: more than 16 distinct pad 2-4 words\n");
+        exit(2);
+    }
+    s_rest[s_nrest][0] = (unsigned short)w[1], s_rest[s_nrest][1] = (unsigned short)w[2];
+    s_rest[s_nrest][2] = (unsigned short)w[3];
+    return s_nrest++;
+}
+
+/* pass 0 counts the runs, pass 1 stores them */
+static long script_pass(FILE *f, int store)
+{
+    char line[256];
+    long n = 0, prevEnd = 0;
+    while (fgets(line, sizeof(line), f)) {
+        long start, count;
+        unsigned int w[4] = {0, 0, 0, 0};
+        if (line[0] == '#' || line[0] == '\n') continue;
+        int k = sscanf(line, "%ld %ld %x %x %x %x", &start, &count, &w[0], &w[1], &w[2], &w[3]);
+        if (k < 3 || start < 0 || count < 1 || start < prevEnd) {
+            fprintf(stderr, "oracle: bad input script line (the console needs runs in order): %s", line);
+            exit(2);
+        }
+        const long end = start + count;
+        long gap = start - prevEnd;
+        while (gap > 0xffff) { /* a run of no buttons over most of the gap */
+            if (store) s_runs[n] = (struct ScriptRun){0, 0xffff, 0, (unsigned short)rest_index((unsigned int[4]){0})};
+            n++, gap -= 0xffff;
+        }
+        const int ri = store ? rest_index(w) : 0;
+        while (count > 0) {
+            const long c = count > 0xffff ? 0xffff : count;
+            if (store) s_runs[n] = (struct ScriptRun){(unsigned short)gap, (unsigned short)c, (unsigned short)w[0],
+                                                      (unsigned short)ri};
+            n++, gap = 0, count -= c;
+        }
+        prevEnd = end;
+        if (end > s_scriptFrames) s_scriptFrames = end;
+    }
+    return n;
+}
 
 static void load_script(const char *path)
 {
@@ -54,28 +105,13 @@ static void load_script(const char *path)
         fprintf(stderr, "oracle: cannot open input script %s\n", path);
         exit(2);
     }
-    char line[256];
-    long lines = 0;
-    while (fgets(line, sizeof(line), f)) lines++;
-    s_runs = malloc((size_t)(lines ? lines : 1) * sizeof(*s_runs));
+    const long n = script_pass(f, 0);
+    s_runs = malloc((size_t)(n ? n : 1) * sizeof(*s_runs));
     if (!s_runs) exit(2);
     fseek(f, 0, SEEK_SET);
-    while (fgets(line, sizeof(line), f)) {
-        long start, count;
-        unsigned int w[4] = {0, 0, 0, 0};
-        if (line[0] == '#' || line[0] == '\n') continue;
-        int n = sscanf(line, "%ld %ld %x %x %x %x", &start, &count, &w[0], &w[1], &w[2], &w[3]);
-        if (n < 3 || start < 0 || count < 1 || (s_nruns && start < s_runs[s_nruns - 1].end)) {
-            fprintf(stderr, "oracle: bad input script line (the console needs runs in order): %s", line);
-            exit(2);
-        }
-        struct ScriptRun *r = &s_runs[s_nruns++];
-        r->start = start;
-        r->end = start + count;
-        for (int k = 0; k < 4; k++) r->w[k] = (unsigned short)w[k];
-        if (r->end > s_scriptFrames) s_scriptFrames = r->end;
-    }
+    s_nruns = script_pass(f, 1);
     fclose(f);
+    s_runAt = 0, s_runStart = s_nruns ? s_runs[0].gap : 0, s_runEnd = s_runStart + (s_nruns ? s_runs[0].count : 0);
 }
 #else
 static void load_script(const char *path)
@@ -270,9 +306,13 @@ void oracle_pads(unsigned short pad[4])
     if (s_padFrame != s_frame) {
         s_padFrame = s_frame;
 #ifdef SONICR_PS1_CONSOLE
-        while (s_runAt < s_nruns && s_runs[s_runAt].end <= s_frame) s_runAt++;
-        const int on = s_runAt < s_nruns && s_runs[s_runAt].start <= s_frame;
-        for (int k = 0; k < 4; k++) s_pad[k] = on ? s_runs[s_runAt].w[k] : 0;
+        while (s_runAt < s_nruns && s_runEnd <= s_frame) {
+            if (++s_runAt < s_nruns) s_runStart = s_runEnd + s_runs[s_runAt].gap, s_runEnd = s_runStart + s_runs[s_runAt].count;
+        }
+        const int on = s_runAt < s_nruns && s_runStart <= s_frame;
+        const struct ScriptRun *r = &s_runs[on ? s_runAt : 0];
+        s_pad[0] = on ? r->w0 : 0;
+        for (int k = 1; k < 4; k++) s_pad[k] = on ? s_rest[r->rest][k - 1] : 0;
 #else
         for (int k = 0; k < 4; k++) s_pad[k] = s_frame < s_scriptFrames ? s_script[s_frame][k] : 0;
 #endif

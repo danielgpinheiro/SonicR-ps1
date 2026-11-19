@@ -6,14 +6,16 @@
  */
 #include "render/objects.hh"
 
-volatile uint32_t g_srObjStats[9]; /* rings, chasers, effects, effects on another page, footprints, pickup shadows,
-                                     drawn, buffer full, racer shadows */
+#include "gen/srhud.h"
+
+volatile uint32_t g_srObjStats[10]; /* rings, chasers, effects, effects on another page, footprints, pickup shadows,
+                                     drawn, buffer full, racer shadows, ground splashes */
 
 namespace sr {
 
 namespace {
-constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7), (704 / 64) | (1 << 4)};
-constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6};
+constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7), (704 / 64) | (1 << 4), SR_HUD_ATLAS_TPAGE};
+constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6, 0};
 inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y << 16); }
 }  // namespace
 
@@ -32,7 +34,9 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
         const uint32_t abr = o.blend == SR_BLEND_ADD ? 1u : 0u;
         q[1] = ((0x2cu | semi) << 24) | 0x808080u;
         q[2] = xy(o.x[0], o.y[0]);
-        const uint32_t clut = o.page == SR_PAGE_MISC01 ? kClut[o.page] | ((o.v0 >> 6) * 4 + (o.u0 >> 6)) : kClut[o.page];
+        const uint32_t clut = o.page == SR_PAGE_MISC01 ? kClut[o.page] | ((o.v0 >> 6) * 4 + (o.u0 >> 6))
+                              : o.page == SR_PAGE_HUD  ? o.clut
+                                                       : kClut[o.page];
         q[3] = o.u0 | (uint32_t)o.v0 << 8 | clut << 16;
         q[4] = xy(o.x[1], o.y[1]);
         q[5] = o.u1 | (uint32_t)o.v0 << 8 | (kTpage[o.page] | abr << 5) << 16;
@@ -53,6 +57,7 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
     g_srObjStats[6] = (uint32_t)n - full;
     g_srObjStats[7] = g_srObjStats[7] + full;
     g_srObjStats[8] = st.racerShadows;
+    g_srObjStats[9] = st.splashes;
     return used;
 }
 

@@ -17,7 +17,14 @@ struct SrHudRegion {
 #define SR_HUD_MISC00_CLUT 0x7f00u
 /* w = 0: 256 wide */
 #define SR_HUD_NREGIONS 62
-static const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS] = {
+#define SR_HUD_SPLASH0 44 /* splash0..6, consecutive */
+#ifdef __cplusplus
+extern "C" const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS];
+#else
+extern const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS];
+#endif
+#ifdef SR_HUD_DEFINE /* one file defines the table (game/hud.c) */
+const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS] = {
     {0, 136, 83, 16, 48, 176, 0x0c3c}, /* digits */
     {86, 136, 8, 16, 131, 176, 0x0c3d}, /* rdigit0 */
     {94, 136, 8, 16, 139, 176, 0x0c3e}, /* rdigit1 */
@@ -81,3 +88,4 @@ static const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS] = {
     {176, 96, 16, 16, 96, 216, 0x0ffc}, /* dot8 */
     {192, 96, 16, 16, 112, 216, 0x0ffd}, /* dot9 */
 };
+#endif
