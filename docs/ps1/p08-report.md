@@ -1,7 +1,7 @@
 # P08 report — first playable race on Resort Island
 
-Status: in progress 2026-11-19: WP0–WP6 done (port `0b7c7fb` … `9ef63d8`); WP7 measured, its frame stop answered
-(30 fps moves to a later phase); WP8 (parity, playability, report) to come.
+Status: done 2026-11-19, playable without the 30 fps gate (plan D32: 30 fps moves to a later speed phase); WP0–WP8
+(port `0b7c7fb` … this report's commit).
 Scope: brief `PS1/docs/ports/sonic-r/execution/p08-first-playable-race.md`, plan
 `PS1/docs/ports/sonic-r/77-sonic-r-ps1-port-plan.md` (D17, D31), the P08 plan of 2026-11-18.
 
@@ -13,6 +13,29 @@ The console draws the race from the game's own state, in the game's order:
 - the fade iris.
 
 The game's logic is unchanged: every input log still gives the oracle's trace.
+
+## Exit gate
+
+| Check (brief) | Result |
+|---|---|
+| Playable race from the start grid to the results | met (WP8) |
+| Trace parity with drawing, both emulators, 2 MiB | met: 12 logs on each |
+| Pictures | met: 12 rows, described (WP8) |
+| 30 fps, every frame within two vertical blanks | **not met**: CPU 625 / 782 median / 95th of 526 at 60 % far. The user moved it to a later speed phase (D32, WP7) |
+| Memory against D31 | met: 9.7 % / 7.5 % counted as D31 does (WP7, `docs/ps1/memory-map.md` § P08) |
+| Retail BIOS | met: the game kind races in the attract demos on SCPH-101 |
+| Release inert | met (WP8) |
+
+## Simplifications (D17: simplified, never removed)
+
+- MISC01 (effects) as a 4-bit page with a CLUT per 64 × 64 cell: mean 1.38, worst cell p99 11.8 steps.
+- The ground LOD page 4-bit, a CLUT per cell: mean 0.13–0.64, worst cell p99 7.1.
+- ICON00 at 8 bits.
+- The HUD's ICON01 regions at 16 colours each: the 24 × 24 heads and the results digits are the weakest, about
+  2–2.8 steps mean.
+- The fade iris's outer ring pulled to a third: the same black on screen.
+- The PC's fog fade is not drawn: P09's look work.
+- Racer lighting at 15 bits (D19).
 
 ## A correction to read first
 
@@ -187,7 +210,21 @@ speed options were), with these as its inputs:
 
 P08 records its late frames rather than meeting the 30 fps gate.
 
-## Open items (so far)
+### WP8 — parity, playability, pictures, retail BIOS
+
+| Check | Result |
+|---|---|
+| Trace parity with drawing running | **all 12 logs PASS** on the DuckStation host (SCPH-101) and on PCSX-Redux (OpenBIOS): every 8-row CRC and the sound log equal; heap peak 270.6 KiB (race 5, gametest) |
+| Shared code | `make -C source/ps1 twin` PASS (twin = oracle on every log) |
+| Playable | race_course1 driven by its pad script in the paced, drawing kind (`ps1_perf.sh`) from the start grid to the results, the trace equal to the oracle's to the last row; 30 fps not met (WP7, D32) |
+| Pictures | 12 rows of race_course1 beside `srconv preview` at the recorded camera (60, 150, 215, 400, 800, 1200, 1600, 2000, 2400, 2800, 3086, 3200): world matching the preview at every row; the racers, rings counter, timer, lap times, placings and course map in place; READY at 150, the start at 215, water splashes at 1200 / 1600 / 2800, the finish with the iris closing at 3086, CONGRATULATIONS 1ST with the finishers' heads at 3200; no object or face dropped in any (scratch only, deleted) |
+| Retail BIOS | the game kind (no test layer) boots through SCPH-101 on the windowless DuckStation host. Idle, the title times out and the attract demos are drawn: Resort Island, Radical City, Regal Ruin; 4,057 race frames in 24,000 vertical blanks, the iris and LOADING between them |
+| Test hooks | the game kind has none: the paced records, read log, load records, census, shot holds and sampler are `SR_TEST` only (the load records moved there in WP8) |
+| Release kind | the P05 bench EXE (two same-length worktrees at `ee99549` and this commit, one forced stamp): it changes only in P08's renderer and pack work (`World::draw` / `drawGrid` for format 9's 4-bit LOD page, `sr_packCheckRead` and its padding check, the racer section table); no test symbol in it |
+
+The game kind no longer draws the build stamp and pad word over a race frame (they stay on the other frames).
+
+## Open items
 
 - **30 fps** (plan D32): a later speed phase, inputs in WP7.
 - **The ghost cap** (D31): the deciding memory lever once the sound buffers are real (P09 / P10).

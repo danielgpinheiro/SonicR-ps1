@@ -44,8 +44,9 @@ extern "C" int g_fadeLevel;
 #define g_srShotFar g_farClipDepth
 volatile int32_t g_srShotCam[kShotSlots][14];
 #endif
-#if SR_GAME
-/* P08 WP6: the game's loads. A run = consecutive scene frames in which the fiber waited on the CD (the game yields
+#if SR_GAME && SR_TEST
+/* P08 WP6 (test kinds; the scene's own m_loadStart drives the LOADING indicator in every game kind): the game's
+ * loads. A run = consecutive scene frames in which the fiber waited on the CD (the game yields
  * between its reads, so a frame that read anything counts): [k][0] its first vertical blank, [k][1] its length in
  * vertical blanks; the last kLoadRuns runs, the count
  * in g_srLoadCount, the first race frame's vertical blank in g_srRaceFirst */
@@ -244,15 +245,17 @@ void DemoScene::frame() {
             m_fileWaits = waits;
             if (!m_loadStart) m_loadStart = flip ? flip : 1;
         } else if (m_loadStart) {
+#if SR_TEST
             volatile uint32_t *r = g_srLoadRuns[g_srLoadCount % kLoadRuns];
             r[0] = m_loadStart, r[1] = gpu().getLiveFrameCount() - m_loadStart;
             g_srLoadCount = g_srLoadCount + 1;
+#endif
             m_loadStart = 0;
         }
         if (fiberGuardBroken()) stop("game stack overflow");
         m_raceFrame = gameFrameReady() && gameWorldBind(m_world);
-        if (m_raceFrame && !g_srRaceFirst) g_srRaceFirst = gpu().getLiveFrameCount();
 #if SR_TEST
+        if (m_raceFrame && !g_srRaceFirst) g_srRaceFirst = gpu().getLiveFrameCount();
         if (g_srShotHold && !m_raceFrame) g_srShotHold = 0; /* no race frame to hold */
 #endif
     }
@@ -486,8 +489,10 @@ void DemoScene::frame() {
     }
 
     const psyqo::Color grey = {{.r = 0xc0, .g = 0xc0, .b = 0xc0}};
-    m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);
-    m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
+    if (!(SR_GAME && world)) { /* the build stamp and pad word: not over a race frame (P08) */
+        m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);
+        m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
+    }
 #if SR_GAME
     if (m_loadStart && !m_raceFrame) {
         const uint32_t t = gpu().getLiveFrameCount() - m_loadStart; /* vertical blanks, 60 a second */
