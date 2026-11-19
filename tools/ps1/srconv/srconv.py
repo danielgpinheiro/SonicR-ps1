@@ -29,6 +29,7 @@ sys.path.insert(0, HERE)
 import course as C  # noqa: E402
 import formats as F  # noqa: E402
 import tex as T  # noqa: E402
+import hud as H  # noqa: E402
 import check  # noqa: E402
 import impostor as I  # noqa: E402
 
@@ -187,7 +188,7 @@ def course_pack(c, lay, extra=()):
         secs.append(("GTRF", F.pack_many("TexRef", [T.tile_texref(lay, t) for t in range(120)])))
         if lay["lod"]:
             (lx, ly), (cx, cy) = lay["lod"]["xy"], lay["lod"]["clut"]
-            secs.append(("GLOD", F.pack_rec("GridLod", tpage=T.tpage_word(lx, ly, 8), clut=T.clut_word(cx, cy),
+            secs.append(("GLOD", F.pack_rec("GridLod", tpage=T.tpage_word(lx, ly, 4), clut=T.clut_word(cx, cy),
                                             x=lx, y=ly)))
     secs += list(extra)
     blob = F.build(F.KIND_COURSE, secs)
@@ -343,6 +344,10 @@ def main():
         os.makedirs(os.path.dirname(p), exist_ok=True)
         with open(p, "w") as fh:
             fh.write(F.header_c() + "\n")
+        print(p)
+        p = os.path.join(REPO, "source/ps1/gen/srhud.h")
+        with open(p, "w") as fh:
+            fh.write(H.header_c())
         print(p)
         return
     if a.cmd == "doc":

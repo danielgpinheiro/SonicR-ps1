@@ -1,0 +1,131 @@
+/*
+ * P08 WP5: the race HUD on the console. hud_full.c's 2D layout (DrawTimerAndStatus and what it calls) and
+ * pause_menu.c's DrawPauseOverlay run for the console as they are, without hud_full.c's state writes
+ * (SONICR_PS1_CONSOLE: SrFrameLogic makes them, frame_logic.c), called from the scene after the fiber has yielded, as
+ * RenderHUD calls them (outside demos). Their one drawing call, DrawTexturedQuad, lands here: the game's 640 x 480
+ * rectangle halved, its page mapped to the console's (docs/ps1/hud-layout.md): ICON00 and MISC00 as they are (shared
+ * pages), the ICON01 composite through the HUD atlas's regions (gen/srhud.h). render/hud.cpp draws the list.
+ * Test kind: g_srHudCensus records every distinct (page file, texel rectangle) the HUD asks for.
+ */
+#include <string.h>
+
+#include "game/hud.h"
+#include "gen/srhud.h"
+#include "sonicr_types.h"
+#include "sonicr_globals.h"
+#include "sonicr_functions.h"
+
+struct SrHudQuad g_srHudQuads[SR_HUD_QUADS];
+int g_srHudCount;
+
+uint32_t g_srHudMiss;
+
+/* what each texture page holds, from the file texture.c's LoadTPageRGB loaded into it (no-draw build) */
+enum { HUD_PAGE_NONE, HUD_PAGE_ICON00, HUD_PAGE_ICON01, HUD_PAGE_MISC00 };
+static uint8_t s_pageKind[64];
+#ifdef SONICR_ORACLE
+const char *g_srTpageFile[64];
+#endif
+void sr_tpageLoaded(int tpage, const char *filename)
+{
+    if (tpage < 0 || tpage >= 64) return;
+#ifdef SONICR_ORACLE
+    g_srTpageFile[tpage] = filename;
+#endif
+    const char *b = strrchr(filename, '/');
+    b = b ? b + 1 : filename;
+    s_pageKind[tpage] = !strcmp(b, "ICON00.RAW") ? HUD_PAGE_ICON00
+                        : !strcmp(b, "ICON01.RAW") ? HUD_PAGE_ICON01
+                        : !strcmp(b, "MISC00.RAW") ? HUD_PAGE_MISC00 : HUD_PAGE_NONE;
+}
+
+#ifdef SONICR_ORACLE /* the test kind */
+/* the page's file name (pointer), then uvX << 24 | uvY << 16 | (uvW & 0xff) << 8 | (uvH & 0xff) */
+volatile uint32_t g_srHudCensus[2 * 192];
+static int s_inHud;
+volatile uint32_t g_srHudCensusN;
+static void census(int tpage, int u, int v, int w, int h)
+{
+    const uint32_t a = (uint32_t)(uintptr_t)(tpage >= 0 && tpage < 64 ? g_srTpageFile[tpage] : 0);
+    const uint32_t b = (uint32_t)(u & 0xff) << 24 | (uint32_t)(v & 0xff) << 16 | (uint32_t)(w & 0xff) << 8 | (uint32_t)(h & 0xff);
+    for (uint32_t i = 0; i < g_srHudCensusN; i++)
+        if (g_srHudCensus[2 * i] == a && g_srHudCensus[2 * i + 1] == b) return;
+    if (g_srHudCensusN < 192) {
+        g_srHudCensus[2 * g_srHudCensusN] = a, g_srHudCensus[2 * g_srHudCensusN + 1] = b;
+        g_srHudCensusN++;
+    }
+}
+#endif
+
+void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int tpage, int uvX, int uvY, int uvW,
+                      int uvH, unsigned int color)
+{
+    if (tpage < 0 || tpage >= 64 || g_tpageStateArray[tpage] != 0x04) return;
+#ifdef SONICR_ORACLE /* the test kind */
+    if (s_inHud) census(tpage, uvX, uvY, uvW, uvH);
+#endif
+    /* render_helpers.c: x = clipLeft + xPos * projScaleX / 512 at 640 x 480 (its clip test against the clip
+     * rectangle); the console's screen is half of it */
+    const int sx0 = g_clipLeft + (xPos * g_projScaleXCurrent) / 512, sy0 = g_clipTop + (yPos * g_projScaleY) / 512;
+    const int sx1 = sx0 + (width * g_projScaleXCurrent) / 512, sy1 = sy0 + (height * g_projScaleY) / 512;
+    if (sx1 < g_clipLeft || sx0 > g_clipRight || sy1 < g_clipTop || sy0 > g_clipBottom) return;
+    if (uvW <= 0 || uvH <= 0 || uvW > 256 || uvH > 256 || g_srHudCount == SR_HUD_QUADS) {
+        g_srHudMiss++;
+        return;
+    }
+    uint16_t tp, cl;
+    int u = uvX, v = uvY;
+    switch (s_pageKind[tpage]) {
+    case HUD_PAGE_ICON00: tp = SR_HUD_ICON00_TPAGE, cl = SR_HUD_ICON00_CLUT; break;
+    case HUD_PAGE_MISC00: tp = SR_HUD_MISC00_TPAGE, cl = SR_HUD_MISC00_CLUT; break;
+    case HUD_PAGE_ICON01: {
+        const struct SrHudRegion *r = srHudRegions, *e = srHudRegions + SR_HUD_NREGIONS;
+        for (; r < e; r++) {
+            const int rw = r->w ? r->w : 256;
+            if (uvX >= r->u && uvX + uvW <= r->u + rw && uvY >= r->v && uvY + uvH <= r->v + r->h) break;
+        }
+        if (r == e) {
+            g_srHudMiss++;
+            return;
+        }
+        tp = SR_HUD_ATLAS_TPAGE, cl = r->clut, u = r->au + (uvX - r->u), v = r->av + (uvY - r->v);
+        break;
+    }
+    default: g_srHudMiss++; return;
+    }
+    if (u < 0 || v < 0 || u + uvW > 256 || v + uvH > 256) {
+        g_srHudMiss++;
+        return;
+    }
+    struct SrHudQuad *q = &g_srHudQuads[g_srHudCount++];
+    q->x0 = (int16_t)(sx0 >> 1), q->y0 = (int16_t)(sy0 >> 1), q->x1 = (int16_t)(sx1 >> 1), q->y1 = (int16_t)(sy1 >> 1);
+    q->tpage = tp, q->clut = cl, q->u = (uint8_t)u, q->v = (uint8_t)v, q->w = (uint16_t)uvW, q->h = (uint16_t)uvH;
+    /* the game's ARGB: modulated in D3D (white = the texel); the GPU's 0x80 = 1.0 */
+    q->colour = ((color >> 17) & 0x7f) | ((color >> 9) & 0x7f) << 8 | ((color >> 1) & 0x7f) << 16;
+    if ((color & 0xffffff) == 0xffffff) q->colour = 0x808080;
+    q->depth = depth;
+}
+
+int sr_hudFrame(void)
+{
+    g_srHudCount = 0;
+    if (g_demoMode == DEMO_NONE) {
+        const int vp = (g_isNetworkGame != 0) ? g_localPlayerIndex : 0;
+#ifdef SONICR_ORACLE
+        s_inHud = 1;
+#endif
+        DrawTimerAndStatus(vp);
+#ifdef SONICR_ORACLE
+        s_inHud = 0;
+#endif
+    }
+    DrawPauseOverlay(); /* RenderHUD's full-screen overlays (its demo branch: the replay mark) */
+    /* the game's depth test: nearer quads over farther ones, call order among equals (insertion sort, stable) */
+    for (int i = 1; i < g_srHudCount; i++) {
+        const struct SrHudQuad t = g_srHudQuads[i];
+        int j = i;
+        for (; j > 0 && g_srHudQuads[j - 1].depth < t.depth; j--) g_srHudQuads[j] = g_srHudQuads[j - 1];
+        g_srHudQuads[j] = t;
+    }
+    return g_srHudCount;
+}

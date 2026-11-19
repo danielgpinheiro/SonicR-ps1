@@ -245,6 +245,9 @@ void LoadTPageRGB(int tpage, const char *filename)
     SR_TPAGE_MARK_PIXELS(tpage);
     ClaimTpage(tpage, imgW, imgH, 1);
     g_tpageStateArray[tpage] = 4;  /* texture ready */
+#ifdef SONICR_PS1_CONSOLE
+    { extern void sr_tpageLoaded(int tpage, const char *filename); sr_tpageLoaded(tpage, filename); } /* the HUD's pages (P08) */
+#endif
     return;
 #endif
 

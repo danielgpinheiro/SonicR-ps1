@@ -1638,7 +1638,7 @@ bool lodBlock(Ctx &x, unsigned bc, unsigned br, uint32_t colour, uint32_t clut, 
     uint32_t *q = x.prims + x.used;
     q[1] = 0x2c000000u | c;
     q[2] = xy[0];
-    q[3] = u0 | v0 | clut;
+    q[3] = u0 | v0 | (clut + ((((br >> 3) << 2) + (bc >> 3)) << 16)); /* 4-bit page (P08): a CLUT per 64 x 64 cell */
     q[4] = xy[1];
     q[5] = u1 | v0 | page;
     q[6] = xy[2];

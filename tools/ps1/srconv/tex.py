@@ -9,14 +9,17 @@ VRAM (1024x512 halfwords), fixed for every course and variant:
   slots              64x256 at x = 320 + 64c (c = 0..10), y = 0 / 256
     row 1, c 9-10    sky: one 8-bit page (four 256x64 panels)
     row 1, c 7-8     ground tiles: two 4-bit pages laid out as the game's (tile t at cell t % 64)
-    row 0, c 10      system: the program's font at (960,0) 64x48 and the boot scene's test texture (960,64);
-                     never a course page (main.cpp, demo.cpp place them there)
-    the rest         course atlas pages from slot 0: 4-bit = one slot, 8-bit = two slots of one row, then the
-                     ground LOD page (P05b, courses with a grid): one 8-bit page, 2 x 2 texels a ground tile
+    row 0, c 10      system: the program's font at (960,0) 64x48 (main.cpp); the game kinds: the HUD atlas's CLUTs
+                     (960,48) 64x16 and texels (960,64) 64x192 (P08 WP5, hud.py: per course, in its texture pack);
+                     the other kinds: the boot scene's test texture at (960,64) (demo.cpp)
+    row 0, c 8-9     ICON00, the HUD's 8-bit page (P08 WP5, a shared set)
+    row 0, c 0-7     course atlas pages from slot 0: 4-bit = one slot, 8-bit = two slots of one row, then the
+                     ground LOD page (P05b, courses with a grid): one 4-bit page (P08: was 8-bit; a 16-colour CLUT
+                     per 64 x 64 cell), 2 x 2 texels a ground tile, then the impostor page (P05d)
   row 1, c 0-6      shared sets (P08, srconv chars -> SHR.PAK, uploaded once): PLAYER00 8-bit at c 0-1,
                      PLAYER01 8-bit at c 2-3, MISC00 8-bit at c 4-5, MISC01 4-bit at c 6; course atlas pages use row 0 only
-  CLUT strip rows 27-30 (VRAM rows 507-510): shared sets' CLUTs (rows 507 / 508 / 509 / 510 x 0-255 = MISC01 / MISC00 / PLAYER00 / PLAYER01);
-                     a course's CLUTs use rows 0-26
+  CLUT strip rows 26-30 (VRAM rows 506-510): shared sets' CLUTs (rows 506 / 507 / 508 / 509 / 510 x 0-255 = ICON00 /
+                     MISC01 / MISC00 / PLAYER00 / PLAYER01); a course's CLUTs use rows 0-25
 
 Colour: the game converts 24-bit texels to 15 bits by >> 3; so does the converter. Key green (r5 0, g5 31,
 b5 0; IS_COLOR_KEY_RGB5) becomes CLUT index 0 = the transparent word 0x0000; opaque black is stored as 0x8000.
@@ -30,23 +33,25 @@ sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
 import texcensus  # noqa: E402
 
 import course as C  # noqa: E402
+import hud as H  # noqa: E402
 
 KEY = (0, 31, 0)
 OK_MEAN, OK_P99 = texcensus.OK_MEAN, texcensus.OK_P99
 SLOT_X = [320 + 64 * c for c in range(11)]
 SKY_XY = (SLOT_X[9], 256)
 TILE_XY = [(SLOT_X[7], 256), (SLOT_X[8], 256)]
-CLUT_YS = list(range(240, 256)) + list(range(496, 507))  # strip row r -> VRAM row (507-510: shared sets, P08)
-SHARED_CLUT_YS = list(range(507, 511))
+CLUT_YS = list(range(240, 256)) + list(range(496, 506))  # strip row r -> VRAM row (506-510: shared sets, P08)
+SHARED_CLUT_YS = list(range(506, 511))
 CLUT_ROWS = len(CLUT_YS)
 FRAMEBUFFERS = ((0, 0, 320, 240), (0, 256, 320, 240))
 SKY_CLUT = (0, 511)
-SYSTEM_RECT = (SLOT_X[10], 0, 64, 256)
-ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(10)]  # P08: row 1 c 0-6 hold the shared sets
+SYSTEM_RECT = (SLOT_X[10], 0, 64, 48)  # the font; rows 48-255: the HUD atlas (hud.py, a course's texture pack)
+ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(8)]  # P08: row 1 c 0-6 hold the shared sets, row 0 c 8-9 ICON00
 # page, CLUT, depth. 8-bit: one 256-colour CLUT. 4-bit (MISC01: one slot left in row 1): a 16-colour CLUT per
 # 64x64 cell (cell = (v >> 6) * 4 + (u >> 6) at CLUT x = 16 * cell); the game's effects never cross a cell (P08 WP4)
 SHARED_PAGES = {"PLAYER00": ((SLOT_X[0], 256), (0, 509), 8), "PLAYER01": ((SLOT_X[2], 256), (0, 510), 8),
-                "MISC00": ((SLOT_X[4], 256), (0, 508), 8), "MISC01": ((SLOT_X[6], 256), (0, 507), 4)}
+                "MISC00": ((SLOT_X[4], 256), (0, 508), 8), "MISC01": ((SLOT_X[6], 256), (0, 507), 4),
+                "ICON00": ((SLOT_X[8], 0), (0, 506), 8)}
 VARIANTS = ("normal", "snow")
 NAMES = {1: "Resort Island", 2: "Radical City", 3: "Regal Ruin", 4: "Reactive Factory", 5: "Radiant Emerald"}
 SKY_LETTER = {1: "I", 2: "C", 3: "R", 4: "F"}
@@ -185,15 +190,13 @@ def layout(data, c):
             raise ValueError(f"{c['name']}: VRAM atlas slots exhausted")
         pg["xy"] = ATLAS_SLOTS[si]
         si += 2 if pg["depth"] == 8 else 1
-    # the ground LOD page (P05b): the next 8-bit pair of slots after the atlas
+    # the ground LOD page (P05b; 4-bit since P08): the next slot after the atlas
     lod = None
     if c["map"] is not None:
-        if si + 1 < len(ATLAS_SLOTS) and ATLAS_SLOTS[si][1] != ATLAS_SLOTS[si + 1][1]:
-            si += 1
-        if si + 1 >= len(ATLAS_SLOTS):
+        if si >= len(ATLAS_SLOTS):
             raise ValueError(f"{c['name']}: VRAM slots exhausted at the ground LOD page")
         lod = {"xy": ATLAS_SLOTS[si]}
-        si += 2
+        si += 1
     # the impostor page (P05d, plan D22): the next free 4-bit slot; filled only when the course has impostors
     imp = {"xy": ATLAS_SLOTS[si]} if si < len(ATLAS_SLOTS) else None
     # CLUTs: one 256-entry row per 8-bit page (and the LOD page), then 16-entry CLUTs (one per 4-bit block, one
@@ -345,9 +348,12 @@ def tex_uploads(data, c, lay, vi):
         keymask = bytes(mask)
         if lay["lod"]:
             pal, texels, mean, p99 = lod_image(c, img)
-            errs.append(("ground LOD", 1, mean, p99))
+            errs.append(("ground LOD", 16, mean, p99))
             put_clut(lay["lod"]["clut"], pal)
-            ups.append(lay["lod"]["xy"] + (128, 256, pack_texels(texels, 8)))
+            ups.append(lay["lod"]["xy"] + (64, 256, pack_texels(texels, 4)))
+    hud_ups, hud_errs = H.uploads(data, cid, vi)  # P08 WP5: the HUD atlas in the system slot
+    ups += hud_ups
+    errs += [("HUD " + n, 1, m, p) for n, m, p in hud_errs]
     ups.append((0, CLUT_YS[0], 320, 16, clut_strip[:320 * 16]))
     ups.append((0, CLUT_YS[16], 320, CLUT_ROWS - 16, clut_strip[320 * 16:]))
     return ups, keymask, errs
@@ -357,7 +363,9 @@ def lod_image(c, img):
     """The ground LOD image (P05b; the Dreamcast port's BuildGridLODTex, render_grid_d3d.c): 2 x 2 texels a ground
     tile, tile (column x, row z) at texels (2x + qx, 2z + qy); a texel is the mean of quadrant (qx, qy) of the
     tile's 32 x 32 texels without the key, or transparent when fewer than half are opaque or the tile is not
-    drawn (number >= 120 or hidden on this course). -> (256 CLUT words, 256 x 256 indices, mean, p99 error)."""
+    drawn (number >= 120 or hidden on this course). 4-bit (P08): a 16-colour CLUT per 64 x 64 cell (cell = (v >> 6) * 4
+    + (u >> 6) at CLUT x = 16 * cell; a far block's 8 x 8 texels never cross a cell), index 0 the key.
+    -> (256 CLUT words, 256 x 256 indices, mean, worst-cell p99 error)."""
     vis = C.grid_params(c["id"])["vis"]
     quad = {}
     for t in range(120):
@@ -383,9 +391,17 @@ def lod_image(c, img):
                 t = tmap[z * 256 + x]
                 for qx in range(2):
                     cols.append(quad[t, qx, qy] if t < 120 and vis[t] else KEY)
-    pal, idx, mean, p99, _hk = quantise(cols + [KEY], 256)  # one key texel more: index 0 is always the key
-    idx = idx[:-1]
-    return [word(pal[j], True, j) for j in range(len(pal))] + [0] * (256 - len(pal)), idx, mean, p99
+    idx, clut, acc, n, worst = [0] * (256 * 256), [], 0.0, 0, 0.0
+    for cell in range(16):
+        u0, v0 = (cell % 4) * 64, (cell // 4) * 64
+        cpx = [cols[(v0 + y) * 256 + u0 + x] for y in range(64) for x in range(64)]
+        pal, cidx, mean, p99, _hk = quantise(cpx + [KEY], 16)  # one key texel more: index 0 is always the key
+        for k in range(64 * 64):
+            idx[(v0 + k // 64) * 256 + u0 + k % 64] = cidx[k]
+        clut += [word(pal[j], True, j) for j in range(len(pal))] + [0] * (16 - len(pal))
+        opaque = sum(1 for p in cpx if p != KEY)
+        acc, n, worst = acc + mean * opaque, n + opaque, max(worst, p99)
+    return clut, idx, acc / max(n, 1), worst
 
 
 def place(texels, lay, i, idx):

@@ -24,6 +24,7 @@
 #include "game/draw_frame.hh"
 #include "render/racers.hh"
 #include "render/objects.hh"
+#include "render/hud.hh"
 #endif
 #include "fiber.hh"
 #include "platform/arena.hh"
@@ -197,7 +198,7 @@ void DemoScene::frame() {
 #endif
     const uint16_t h1 = lines();
     if (!m_texReady) {
-        uploadTexture();
+        if (!SR_GAME) uploadTexture(); /* the game kinds: the HUD atlas holds (960, 48..255) (P08 WP5) */
         m_texReady = true;
     }
     const int parity = gpu().getParity();
@@ -216,7 +217,7 @@ void DemoScene::frame() {
                                               : psyqo::Color{{.r = 0x10, .g = 0x18, .b = 0x30}});
     gpu().chain(clear);
 
-#if SR_TEST
+#if SR_TEST && SR_GAME
     /* P08 shot tag: a white cell, then the shot number in 6 cells (white = 1), 8x8 at (4 + 10 i, 20) */
     if (world && SR_GAME && g_srShotHold) {
         for (unsigned i = 0; i < 7; i++) {
@@ -302,6 +303,14 @@ void DemoScene::frame() {
             if (nb > 0 && at < kPrimWordsHere)
                 g_srWorld[kWdWords] = at + drawQuads(bills, nb, st, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
                                                      kPrimWordsHere - at);
+        }
+        /* P08 WP5: the HUD (hud_full.c's layout, draw only) in front of everything: the nearest bucket, m_table[1]
+         * (psyqo's insert(.., 0); m_table[0] is the chain's tail, re-linked by GPU::chain); the world, the racers and
+         * the objects link from m_table + 1 at bucket 1 and up, i.e. from m_table[2] */
+        if (sr_hudFrame() > 0) {
+            const unsigned at = g_srWorld[kWdWords];
+            if (at < kPrimWordsHere)
+                g_srWorld[kWdWords] = at + drawHud(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
         }
         g_srDrawFrames = g_srDrawFrames + 1;
 #else

@@ -315,11 +315,11 @@ def vram(out, show):
             lod = 1 if lay.get("lod") else 0
             imp = 1 if lay.get("imp") else 0  # the impostor page (P05d, plan D22)
             nimp = lay.get("imp_count", 0)
-            used = p4 + 2 * p8 + tiles + 2 + 2 * lod + imp
-            free = 512 - len(lay["tiles_clut"]) - sum(1 for b in lay["blocks"] if b["depth"] == 4) - 16 * (p8 + lod) \
-                - nimp
+            used = p4 + 2 * p8 + tiles + 2 + lod + imp  # P08: the LOD page is 4-bit (one slot)
+            c16 = len(lay["tiles_clut"]) + sum(1 for b in lay["blocks"] if b["depth"] == 4) + nimp
+            free = T.CLUT_ROWS * 20 - 16 * (p8 + lod) - c16  # a 256-entry row keeps x 256-319: 4 small CLUTs
             print(f"| {cid} | {T.VARIANTS[vi]} | {p4} | {p8} | {used} | "
-                  f"{len(lay['tiles_clut']) + sum(1 for b in lay['blocks'] if b['depth'] == 4) + nimp} / {free} | "
+                  f"{c16} / {free} | "
                   f"{'OK' if not bad else '; '.join(bad)} |")
             if show and vi == 0:
                 grid = [["." for _ in range(32)] for _ in range(16)]

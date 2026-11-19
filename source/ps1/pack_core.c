@@ -31,13 +31,13 @@ static int overlaps(int x, int y, int w, int h, int x2, int y2, int w2, int h2)
     return x < x2 + w2 && x2 < x + w && y < y2 + h2 && y2 < y + h;
 }
 
-/* An upload rectangle may land anywhere but psyqo's framebuffers (0,0) and (0,256), 320x240 each, and the system
- * slot (960,0) 64x256 (tools/ps1/srconv/tex.py FRAMEBUFFERS, SYSTEM_RECT: the font and the boot scene's texture). */
+/* An upload rectangle may land anywhere but psyqo's framebuffers (0,0) and (0,256), 320x240 each, and the font at
+ * (960,0) 64x48 (tools/ps1/srconv/tex.py FRAMEBUFFERS, SYSTEM_RECT; the rest of that slot: P08's HUD atlas). */
 static int rectOk(int x, int y, int w, int h)
 {
     if (w <= 0 || h <= 0 || x < 0 || y < 0 || x + w > 1024 || y + h > 512 || ((w * h) & 1)) return 0;
     return !overlaps(x, y, w, h, 0, 0, 320, 240) && !overlaps(x, y, w, h, 0, 256, 320, 240) &&
-           !overlaps(x, y, w, h, 960, 0, 64, 256);
+           !overlaps(x, y, w, h, 960, 0, 64, 48);
 }
 
 /* A section of count records of size rec: null when count is 0 and the section is absent; *ok cleared on a size

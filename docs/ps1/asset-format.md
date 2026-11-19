@@ -1,6 +1,6 @@
-# Asset format — the packs `srconv` writes (format version 8)
+# Asset format — the packs `srconv` writes (format version 9)
 
-Date: 2026-11-15 (P04-A); format 6 (ground LOD page) 2026-11-16, P05b; 7 (impostors) P05d; 8 (`CourseInfo.nsrcdv`) 2026-11-16, P06. Single definition: `tools/ps1/srconv/formats.py`; the console's header
+Date: 2026-11-15 (P04-A); format 6 (ground LOD page) 2026-11-16, P05b; 7 (impostors) P05d; 8 (`CourseInfo.nsrcdv`) 2026-11-16, P06; 9 (ground LOD page 4-bit, HUD atlas in the texture pack) 2026-11-19, P08. Single definition: `tools/ps1/srconv/formats.py`; the console's header
 `source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
 to a record changes `VERSION` there, the header and this document in the same commit. The console's reader is
 `source/ps1/pack.{hh,cpp}`.
@@ -76,15 +76,16 @@ reference, every upload rectangle inside VRAM and outside the framebuffers and t
 | Area | Where | What |
 |---|---|---|
 | Framebuffers | (0,0) and (0,256), 320×240 | psyqo's double buffer (the second one covers rows 256–495) |
-| CLUT strip | (0,240) 320×16 + (0,496) 320×15 | texture pack, two uploads: 16-colour CLUTs (blocks, ground tiles) and the 8-bit pages' 256-colour CLUTs; strip row r is VRAM row 240 + r (r < 16) or 480 + r. Until P05 the strip was (0,480) 320×31, under the second framebuffer |
+| CLUT strip | (0,240) 320×16 + (0,496) 320×10 | texture pack, two uploads: 16-colour CLUTs (blocks, ground tiles) and the 8-bit pages' 256-colour CLUTs; strip row r is VRAM row 240 + r (r < 16) or 480 + r (rows 506–510: the shared sets' CLUTs, P08). Until P05 the strip was (0,480) 320×31, under the second framebuffer |
 | Sky CLUT | (0,511) 256×1 | sky pack |
 | Slots | 64×256 at x = 320 + 64c, y = 0 / 256 | 22 one-page slots |
 | Atlas pages | from slot (320,0) on: 4-bit = one slot, 8-bit = two of one row | course textures, 32×32 cells merged into blocks of up to 2×2 cells |
 | Ground tiles | row 1, slots 7–8 (768,256) | two 4-bit pages, tile t at cell t % 64 (the game's layout), a CLUT per tile |
 | Sky | row 1, slots 9–10 (896,256) | one 8-bit page: the 832×64 half-resolution image as four 256×64 panels |
-| Ground LOD | the next two slots of one row after the atlas (P05b) | one 8-bit page, 2×2 texels a ground tile (the mean of each 16×16 quadrant without the key; transparent when under half opaque or the tile is not drawn), its 256-colour CLUT on the next strip row; far ground blocks are drawn from it as one quad (`docs/ps1/renderer.md`) |
+| Ground LOD | the next slot after the atlas (P05b; one 4-bit slot since P08, was two 8-bit) | one 4-bit page, 2×2 texels a ground tile (the mean of each 16×16 quadrant without the key; transparent when under half opaque or the tile is not drawn), a 16-colour CLUT per 64×64 cell (16 CLUTs on the next strip row, cell (v >> 6) · 4 + (u >> 6)); far ground blocks are drawn from it as one quad (`docs/ps1/renderer.md`) |
 | Impostors | the next slot after the ground LOD page (P05d, plan D22) | one 4-bit page (only rows in use are uploaded), 8 yaw views per far whole decoration drawn by `tools/ps1/srconv/impostor.py` from the packs, a 16-colour CLUT each from the free CLUT16 spots; only courses with a camera path (`build/ps1data/CAMn.BIN`, `tools/ps1/campath.py`) get them |
-| System | row 0, slot 10 (960,0) 64×256 | the program's font (960,0) and the boot scene's texture (960,64); never a course page |
+| HUD page | row 0, slots 8–9 (832,0) | ICON00 8-bit, CLUT (0,506), a shared set (SHR.PAK, P08 WP5; `docs/ps1/hud-layout.md`); course pages use row 0 slots 0–7 |
+| System | row 0, slot 10 (960,0) 64×256 | the program's font (960,0) 64×48; the game kinds: the HUD atlas, uploaded by the texture pack (CLUTs (960,48) 64×16, texels (960,64) 64×192: the ICON01 composite's 62 regions, `tools/ps1/srconv/hud.py`); the other kinds: the boot scene's texture (960,64) |
 
 `srconv.py vram --map` prints the map of every course and variant and checks overlaps (P05b: 6–13 slots used, the
 LOD page included; P04-A: 6–11;
@@ -92,6 +93,68 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 (320..767, 256) in Regal Ruin, the fullest course).
 
 ## Records and sections (generated)
+
+**CharInfo** (22 bytes) — flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more)
+
+| Field | Type |
+|---|---|
+| `chr` | `uint8_t` |
+| `flags` | `uint8_t` |
+| `nlimbs` | `uint16_t` |
+| `nverts` | `uint16_t` |
+| `nfaces` | `uint16_t` |
+| `nentries` | `uint16_t` |
+| `nanims` | `uint16_t` |
+| `usedw` | `uint16_t` |
+| `bx` | `int16_t` |
+| `by` | `int16_t` |
+| `bz` | `int16_t` |
+| `reserved` | `uint16_t` |
+
+**CharLimb** (8 bytes) — the limb's vertices and faces (triangles, then quads, as the game stores them), in the racer's own index space
+
+| Field | Type |
+|---|---|
+| `vfirst` | `uint16_t` |
+| `vcount` | `uint16_t` |
+| `ffirst` | `uint16_t` |
+| `fcount` | `uint16_t` |
+
+**CharVertex** (8 bytes) — model position (the file's shorts)
+
+| Field | Type |
+|---|---|
+| `x` | `int16_t` |
+| `y` | `int16_t` |
+| `z` | `int16_t` |
+| `reserved` | `uint16_t` |
+
+**CharFace** (20 bytes) — the game's face slots 0x20..0x26 (triangles C B A A, quads D C B A) as racer vertex indices; u / t = the UV bytes in the same slot order; page 0 = PLAYER00, 1 = PLAYER01 after RemapCharacterTpages (track_init.c); flags = the game's byte 0x2E ((file flags * 2) | quad)
+
+| Field | Type |
+|---|---|
+| `v0` | `uint16_t` |
+| `v1` | `uint16_t` |
+| `v2` | `uint16_t` |
+| `v3` | `uint16_t` |
+| `u0` | `uint8_t` |
+| `t0` | `uint8_t` |
+| `u1` | `uint8_t` |
+| `t1` | `uint8_t` |
+| `u2` | `uint8_t` |
+| `t2` | `uint8_t` |
+| `u3` | `uint8_t` |
+| `t3` | `uint8_t` |
+| `page` | `uint8_t` |
+| `flags` | `uint8_t` |
+| `reserved` | `uint16_t` |
+
+**CharAnim** (4 bytes) — one animation file: its first entry and entries, in load order
+
+| Field | Type |
+|---|---|
+| `first` | `uint16_t` |
+| `count` | `uint16_t` |
 
 **PackHeader** (32 bytes) — 32 bytes; flags: kind-specific
 
@@ -239,7 +302,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `rgb` | `uint16_t` |
 | `reserved` | `uint16_t` |
 
-**GridLod** (8 bytes) — ground LOD page (P05b): texpage attribute (8-bit) and CLUT word; its VRAM position. Tile (column c, row r) is texels (2c .. 2c + 1, 2r .. 2r + 1); index 0 is transparent (tile not drawn)
+**GridLod** (8 bytes) — ground LOD page (P05b): texpage attribute (4-bit since P08: CLUT word + cell (v >> 6) * 4 + (u >> 6)) and CLUT word; its VRAM position. Tile (column c, row r) is texels (2c .. 2c + 1, 2r .. 2r + 1); index 0 is transparent (tile not drawn)
 
 | Field | Type |
 |---|---|
@@ -342,7 +405,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `GRID` | GridInfo | the ground grid (not on Radiant Emerald) |
 | `GVIS` | bytes | 120 bytes: tile t is drawn when byte t != 0 (the game's g_gridColorTable row) |
 | `GTRF` | TexRef | 120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT |
-| `GLOD` | GridLod | the ground LOD page: far blocks of 4 x 4 tiles drawn as one quad (the texture pack uploads it) |
+| `GLOD` | GridLod | the ground LOD page: far blocks of 4 x 4 tiles drawn as one quad (the texture pack uploads it; 4-bit, CLUT + cell (v >> 6) * 4 + (u >> 6), P08) |
 | `IMPI` | ImpInfo | the impostor page (only when the course has impostors; the texture pack uploads it) |
 | `IMPO` | Impostor | impostors, by decoration index |
 | `IMPV` | ImpView | impostor views |
@@ -356,6 +419,18 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `RECT` | Rect | VRAM uploads |
 | `PIXL` | bytes | pixel data of the uploads |
 | `KEYM` | bytes | ground-tile key mask: 120 tiles x 32 rows x 32 bits (bit x of row y = key green) |
+
+**Sections of a racer pack (kind 4)**
+
+| Id | Record | Content |
+|---|---|---|
+| `INFO` | CharInfo | counts |
+| `LIMB` | CharLimb | limbs |
+| `CVTX` | CharVertex | vertices |
+| `CFAC` | CharFace | faces |
+| `LGHT` | bytes | lighting: 32 heading directions x nverts 15-bit colours (r | g << 5 | b << 10 of the GRD bytes >> 3), direction-major as the GRD file |
+| `ANIM` | CharAnim | animation files |
+| `FRAM` | bytes | nentries x (x, y, z, three angles): 9 bytes of 12-bit fields, or 6 x int32 when INFO flags bit0 |
 
 **Sections of a sky pack (kind 3)**
 

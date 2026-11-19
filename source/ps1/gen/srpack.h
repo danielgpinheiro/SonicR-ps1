@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 8
+#define SRPK_VERSION 9
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -220,7 +220,7 @@ struct SrGridInfo {
 };
 static_assert(sizeof(struct SrGridInfo) == 20, "SrGridInfo");
 
-/* ground LOD page (P05b): texpage attribute (8-bit) and CLUT word; its VRAM position. Tile (column c, row r) is texels (2c .. 2c + 1, 2r .. 2r + 1); index 0 is transparent (tile not drawn) */
+/* ground LOD page (P05b): texpage attribute (4-bit since P08: CLUT word + cell (v >> 6) * 4 + (u >> 6)) and CLUT word; its VRAM position. Tile (column c, row r) is texels (2c .. 2c + 1, 2r .. 2r + 1); index 0 is transparent (tile not drawn) */
 struct SrGridLod {
     uint16_t tpage;
     uint16_t clut;

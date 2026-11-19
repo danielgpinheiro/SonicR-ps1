@@ -302,6 +302,7 @@ void DrawLapTime(int xPos, int yPos, int lapTimeValue)
                      (centiseconds % 10) * 6 + baseX, 0x80, 6, 8, HUD_COLOR);
 }
 
+#ifndef SONICR_PS1_CONSOLE /* the console draws these itself (source/ps1/game/objects.c, demo.cpp) and runs RenderHUD's state through SrFrameLogic */
 /**
  * DrawItemBoxD3D — 0x0044F98C — 56 bytes (outer loop)
  * Iterates 32 item box entries (stride 0x20) from g_ringChaseArray (0x907B20).
@@ -780,6 +781,8 @@ void RenderHUD(void)
     EndFrame();
 }
 
+#endif /* SONICR_PS1_CONSOLE */
+
 /* Character footstep-shadow billboards — populated by BuildFootShadowQuad (0x482BFC),
  * drawn by DrawFootShadows, cleared at race start by the 80-entry loops in
  * InitTrackCommon / SetupSpecialRace / AdvanceGrandPrixTrack. */
@@ -787,6 +790,7 @@ int g_footShadowCtrl[80 * 4];    /* 0x00908E20 — 80 entries × 4 ints, visibil
 int g_footShadowVerts[80 * 64];  /* 0x00909320 — 80 entries × 4 verts × 16 ints */
 
 
+#ifndef SONICR_PS1_CONSOLE /* the console draws these itself (source/ps1/game/objects.c, demo.cpp) and runs RenderHUD's state through SrFrameLogic */
 /**
  * DrawFootShadows — 0x00458E6C — 2896 bytes — VALIDATED
  *
@@ -998,6 +1002,8 @@ void DrawFootShadows(void)
     }
     R_SetDepthWrite(1);
 }
+
+#endif /* SONICR_PS1_CONSOLE */
 
 /* Token-challenge rival per track — see the identical table in
  * track_anim_init.c for the derivation. The binary's ring-token counter is
@@ -1539,6 +1545,7 @@ subMode2_loop_exit:
      * machine with vpIndex = g_localPlayerIndex (see caller ~line 334), so a
      * non-host client (player 1/2/3) would be silenced by the vpIndex==0 gate.
      * Network play never double-fires, so allow it unconditionally there. */
+#ifndef SONICR_PS1_CONSOLE /* the console's draw-only HUD: SrFrameLogic plays these (frame_logic.c StatusLogic) */
     if (g_isNetworkGame != 0 || vpIndex == 0) {                 /* 0x4D38FA: test ebx; jne skip */
         if (g_introCountdown == 0x3B) {
             PlaySoundEffect(0x35, 0, 0);                                   /* 0x4D390C: "READY" */
@@ -1551,6 +1558,7 @@ subMode2_loop_exit:
             PlaySoundEffect(0x37, 0, 0);                                   /* 0x4D3928: "GO" */
         }
     }
+#endif
 
     /* Countdown graphic — 0x4D3936-0x4D3B10
      * Animated READY / SET / GO text quad, centered on screen.
@@ -1685,6 +1693,7 @@ void DrawReverseIndicator(Player *pl)
         }
     }
 
+#ifndef SONICR_PS1_CONSOLE /* the console's draw-only HUD: SrFrameLogic runs this (frame_logic.c WrongWayLogic) */
     /* Wrong-way detection (0x4D2633-0x4D2697) */
     /* Progress wraps in 32-bit two's complement; the binary adds the thresholds
      * with a plain ADD and compares with JAE (UNSIGNED) at 0x4D2643/0x4D264F.
@@ -1710,6 +1719,7 @@ void DrawReverseIndicator(Player *pl)
             pl->progressHighWater = (int)progress;                     /* 0x4D2651: reset (way too far) */
         }
     }
+#endif
 
     /* Draw REVERSE indicator (0x4D2698-0x4D26F2) */
     int displayCount = pl->_unk_0x1E4; /* 0x4D2698: P_INT(0x1E2)>>16 = _unk_0x1E4 */
@@ -1728,11 +1738,13 @@ void DrawReverseIndicator(Player *pl)
                          0x40, 0xB8, 0x38, 0x1A, VERTEX_WHITE);
     }
 
+#ifndef SONICR_PS1_CONSOLE
     /* Counter decay (0x4D26F3-0x4D2710) */
     displayCount = pl->_unk_0x1E4;                     /* 0x4D26F3: P_INT(0x1E2)>>16 = _unk_0x1E4 */
     if (displayCount > 0 && g_isPaused == 0) {             /* 0x4D26FE, 0x4D2700 */
         pl->_unk_0x1E4 -= 1;                               /* 0x4D2709: dec word */
     }
+#endif
 }
 
 /* =====================================================================
@@ -1855,6 +1867,7 @@ void DrawMinimapWidget(char *vpPlayer)  /* EAX = current viewport's player point
     }
 }
 
+#ifndef SONICR_PS1_CONSOLE /* the console draws these itself (source/ps1/game/objects.c, demo.cpp) and runs RenderHUD's state through SrFrameLogic */
 /* =====================================================================
  * DrawMovingPickupShadow — FUN_0045B15C — 3369 bytes
  *
@@ -2348,6 +2361,8 @@ void DrawGroundParticlesD3D(int vpIdx)
         ;  /* continue to next slot */
     }
 }
+
+#endif /* SONICR_PS1_CONSOLE */
 
 /**
  * DrawCheckpointComparison — 0x004C5D60 — 455 bytes
