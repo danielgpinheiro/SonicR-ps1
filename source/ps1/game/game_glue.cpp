@@ -6,6 +6,7 @@
 #include <psyqo/advancedpad.hh>
 #include <psyqo/gpu.hh>
 
+#include "game/draw_frame.hh"
 #include "game/sr_console.h"
 #include "pad_bits.h"
 #include "platform/arena.hh"
@@ -24,14 +25,36 @@ extern "C" void sr_consoleStop(const char *message) { sr::stop(message); }
 
 extern psyqo::GPU *g_ps1GPU; /* main.cpp */
 
-/* P08: a course load's texels into VRAM (game/sr_course.c streams the texture and sky packs). The previous frame's
- * chain may still be going to the GPU: one GPU DMA at a time, and the copy blocks until it is done. */
+/* P08: a course load's texels into VRAM (game/sr_course.c streams the texture and sky packs). The fiber never calls a
+ * psyqo wait (AGENTS.md, P07): psyqo's blocking uploadToVRAM pumps the scene's callbacks from inside the game's
+ * stack, and waitChainIdle waits on a chain the scene sent. Since the scene draws frames during loads (P08 WP6),
+ * that hung the attract run at its second course load (vertical-blank IRQ masked, the scene stalled). So the fiber
+ * hands the copy to the scene (gameVramService, main context, before each resume and at the start of a frame) and
+ * waits for it like a CD read. */
+namespace {
+struct VramJob {
+    const void *data;
+    int16_t x, y, w, h;
+};
+VramJob s_vram;
+volatile bool s_vramPending = false;
+}  // namespace
+
 extern "C" void sr_consoleVramUpload(const void *data, int x, int y, int w, int h)
 {
-    g_ps1GPU->waitChainIdle();
-    g_ps1GPU->waitReady();
-    g_ps1GPU->uploadToVRAM(static_cast<const uint16_t *>(data),
-                           {.pos = {{.x = int16_t(x), .y = int16_t(y)}}, .size = {{.w = int16_t(w), .h = int16_t(h)}}});
+    s_vram = {data, int16_t(x), int16_t(y), int16_t(w), int16_t(h)};
+    s_vramPending = true;
+    while (s_vramPending) sr_consoleFileWait();
+}
+
+void sr::gameVramService(psyqo::GPU &gpu)
+{
+    if (!s_vramPending) return;
+    gpu.waitChainIdle(); /* the previous frame's chain may still be going to the GPU: one GPU DMA at a time */
+    gpu.waitReady();
+    gpu.uploadToVRAM(static_cast<const uint16_t *>(s_vram.data),
+                     {.pos = {{.x = s_vram.x, .y = s_vram.y}}, .size = {{.w = s_vram.w, .h = s_vram.h}}});
+    s_vramPending = false;
 }
 
 /* docs/ps1/controls.md: D-pad steers, Cross jumps, Square accelerates (and backs out of menus, as the PC's key),

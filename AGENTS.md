@@ -91,6 +91,11 @@ the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility
   `sr_consoleFileWait` while the scene pumps callbacks. Nothing on the fiber calls a psyqo wait.
 - Files come from the CD device (`game/cdfile.cpp`); the console has 8 FILEs: a file the game never closes must be
   closed behind `SONICR_PS1` (the course loads did: `track_load.c`).
+- Inside `frame()`, `gpu().getFrameCount()` is latched (psyqo `gpu.hh`): a wait on vertical blanks uses
+  `getLiveFrameCount()`. With the latched one the fiber loops never ended a frame, so until P08 WP6 a load (and
+  gametest's whole run) stayed inside one `frame()` and trace runs did not draw.
+- The fiber's VRAM copies go to the scene (`sr_consoleVramUpload` → `gameVramService`, `game/game_glue.cpp`): a psyqo
+  wait on the fiber pumps the scene's callbacks from the game's stack (it hung the attract run at a course load).
 - Every log must pass `tools/ps1/ps1_trace.sh` (all 12 with `--ds` in about a minute; `basic_pause` since P08) after shared-code or console
   changes, besides `make -C source/ps1 twin`. Never rebuild gametest or edit `ps1_trace.sh` while it runs.
 

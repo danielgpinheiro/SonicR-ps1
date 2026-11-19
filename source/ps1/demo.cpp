@@ -42,6 +42,16 @@ extern "C" int g_farClipDepth;
 extern "C" int g_fadeLevel;
 #define g_srShotFar g_farClipDepth
 volatile int32_t g_srShotCam[kShotSlots][14];
+#endif
+#if SR_GAME
+/* P08 WP6: the game's loads. A run = consecutive scene frames in which the fiber waited on the CD (the game yields
+ * between its reads, so a frame that read anything counts): [k][0] its first vertical blank, [k][1] its length in
+ * vertical blanks; the last kLoadRuns runs, the count
+ * in g_srLoadCount, the first race frame's vertical blank in g_srRaceFirst */
+constexpr unsigned kLoadRuns = 16;
+volatile uint32_t g_srLoadRuns[kLoadRuns][2], g_srLoadCount, g_srRaceFirst;
+#endif
+#if SR_TEST && SR_GAME
 /* per shot: g_fadeLevel, iris quads, HUD quads, prim words left after the HUD, the world's words, its drops */
 volatile int32_t g_srShotHud[kShotSlots][8]; /* + words after the racers, racer faces not drawn: buffer full */
 #endif
@@ -153,6 +163,9 @@ void DemoScene::frame() {
     if (!vramPoll(gpu())) return; /* a VRAM readback owns this frame */
 #endif
     packService(gpu()); /* a texture / sky pack the boot loaded: into VRAM before anything is chained */
+#if SR_GAME
+    gameVramService(gpu()); /* a course load's copy the fiber asked for (game_glue.cpp) */
+#endif
     /* P07: one game frame on its fiber (fiber.hh); it comes back at its frame wait */
 #if SR_GAME
 #if SR_TEST
@@ -166,23 +179,37 @@ void DemoScene::frame() {
 #endif
     if (g_srGame == 1) {
         /* a CD wait (game/cdfile.cpp) comes back here at once: run the callbacks and resume until the game reaches
-         * its frame wait, or this frame's first vertical blank has passed */
+         * its frame wait, or this frame's first vertical blank has passed. The live counter: getFrameCount() is
+         * latched once a frame (psyqo gpu.hh), so with it a load (and gametest's whole run) stayed in one frame */
         FiberState st = fiberResume();
-        while (st == kFiberWaitingFile && gpu().getFrameCount() == flip) {
+        while (st == kFiberWaitingFile && gpu().getLiveFrameCount() == flip) {
             gpu().pumpCallbacks();
+            gameVramService(gpu());
             st = fiberResume();
         }
 #if SR_TEST
         /* gametest runs its ticks back to back (the oracle's virtual clock paces the game, not the vertical blank):
          * game frames until this frame's two vertical blanks have passed */
-        while ((st == kFiberWaitingFile || st == kFiberYielded) && gpu().getFrameCount() - flip < 2 && !g_srShotHold) {
+        while ((st == kFiberWaitingFile || st == kFiberYielded) && gpu().getLiveFrameCount() - flip < 2 && !g_srShotHold) {
             gpu().pumpCallbacks();
+            gameVramService(gpu());
             st = fiberResume();
         }
 #endif
         if (st == kFiberDone) g_srGame = 2;
+        const uint32_t waits = g_srFiber[2];
+        if (waits != m_fileWaits) {
+            m_fileWaits = waits;
+            if (!m_loadStart) m_loadStart = flip ? flip : 1;
+        } else if (m_loadStart) {
+            volatile uint32_t *r = g_srLoadRuns[g_srLoadCount % kLoadRuns];
+            r[0] = m_loadStart, r[1] = gpu().getLiveFrameCount() - m_loadStart;
+            g_srLoadCount = g_srLoadCount + 1;
+            m_loadStart = 0;
+        }
         if (fiberGuardBroken()) stop("game stack overflow");
         m_raceFrame = gameFrameReady() && gameWorldBind(m_world);
+        if (m_raceFrame && !g_srRaceFirst) g_srRaceFirst = gpu().getLiveFrameCount();
 #if SR_TEST
         if (g_srShotHold && !m_raceFrame) g_srShotHold = 0; /* no race frame to hold */
 #endif
@@ -335,6 +362,10 @@ void DemoScene::frame() {
         words += g_srWorld[kWdWords];
         if (faces > 0) g_srPass = g_srPass | (1u << kTestCube);
         gpu().chain(ot);
+    } else if (SR_GAME) {
+        /* P08 WP6: the game kinds' other frames (loads; the front end until its phase) are black, and a load that
+         * has lasted a quarter of a second shows LOADING and its seconds (the workspace's load indicator) */
+        gpu().chain(ot);
     } else {
     /* Cube. */
     psyqo::GTE::write<psyqo::GTE::Register::OFX, psyqo::GTE::Unsafe>(psyqo::FixedPoint<16>(160.0).raw());
@@ -395,6 +426,13 @@ void DemoScene::frame() {
     const psyqo::Color grey = {{.r = 0xc0, .g = 0xc0, .b = 0xc0}};
     m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);
     m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
+#if SR_GAME
+    if (m_loadStart && !m_raceFrame) {
+        const uint32_t t = gpu().getLiveFrameCount() - m_loadStart; /* vertical blanks, 60 a second */
+        if (t >= 15) m_font->chainprintf(gpu(), {{.x = 216, .y = 208}}, grey, "LOADING %u.%u", (unsigned)(t / 60),
+                                         (unsigned)(t % 60 / 6));
+    }
+#endif
 #if SR_PERF
     m_font->chainprintf(gpu(), {{.x = 120, .y = 8}}, grey, "cpu %u gpu %u prims %u", (unsigned)g_srPerf[kPfBuildLines],
                         (unsigned)g_srPerf[kPfGpuTail], (unsigned)g_srPerf[kPfPrims]);
