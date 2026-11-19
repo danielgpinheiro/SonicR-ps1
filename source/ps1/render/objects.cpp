@@ -6,7 +6,8 @@
  */
 #include "render/objects.hh"
 
-volatile uint32_t g_srObjStats[6]; /* rings, chasers, effects, effects on another page, drawn, buffer full */
+volatile uint32_t g_srObjStats[9]; /* rings, chasers, effects, effects on another page, footprints, pickup shadows,
+                                     drawn, buffer full, racer shadows */
 
 namespace sr {
 
@@ -16,7 +17,7 @@ constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6};
 inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y << 16); }
 }  // namespace
 
-unsigned drawBills(const SrBill *b, int n, const SrObjStats &st, psyqo::Fragments::ChainEntry *ot, unsigned buckets,
+unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragments::ChainEntry *ot, unsigned buckets,
                    uint32_t *prims, unsigned words) {
     unsigned used = 0, full = 0;
     const int32_t last = (int32_t)buckets - 1;
@@ -25,19 +26,19 @@ unsigned drawBills(const SrBill *b, int n, const SrObjStats &st, psyqo::Fragment
             full++;
             continue;
         }
-        const SrBill &o = b[i];
+        const SrQuad &o = b[i];
         uint32_t *q = prims + used;
         const uint32_t semi = o.blend != SR_BLEND_NONE ? 2u : 0u;
         const uint32_t abr = o.blend == SR_BLEND_ADD ? 1u : 0u;
         q[1] = ((0x2cu | semi) << 24) | 0x808080u;
-        q[2] = xy(o.x0, o.y0);
+        q[2] = xy(o.x[0], o.y[0]);
         const uint32_t clut = o.page == SR_PAGE_MISC01 ? kClut[o.page] | ((o.v0 >> 6) * 4 + (o.u0 >> 6)) : kClut[o.page];
         q[3] = o.u0 | (uint32_t)o.v0 << 8 | clut << 16;
-        q[4] = xy(o.x1, o.y0);
+        q[4] = xy(o.x[1], o.y[1]);
         q[5] = o.u1 | (uint32_t)o.v0 << 8 | (kTpage[o.page] | abr << 5) << 16;
-        q[6] = xy(o.x0, o.y1);
+        q[6] = xy(o.x[2], o.y[2]);
         q[7] = o.u0 | (uint32_t)o.v1 << 8;
-        q[8] = xy(o.x1, o.y1);
+        q[8] = xy(o.x[3], o.y[3]);
         q[9] = o.u1 | (uint32_t)o.v1 << 8;
         /* the bucket of a face whose four corners are at this depth (sum of four SZ, quarter units, >> 6) */
         int32_t z = (16 * o.depth) >> 6;
@@ -48,8 +49,10 @@ unsigned drawBills(const SrBill *b, int n, const SrObjStats &st, psyqo::Fragment
     }
     g_srObjStats[0] = st.rings, g_srObjStats[1] = st.chasers, g_srObjStats[2] = st.effects;
     g_srObjStats[3] = g_srObjStats[3] + st.effectsOtherPage;
-    g_srObjStats[4] = (uint32_t)n - full;
-    g_srObjStats[5] = g_srObjStats[5] + full;
+    g_srObjStats[4] = st.footprints, g_srObjStats[5] = st.pickupShadows;
+    g_srObjStats[6] = (uint32_t)n - full;
+    g_srObjStats[7] = g_srObjStats[7] + full;
+    g_srObjStats[8] = st.racerShadows;
     return used;
 }
 

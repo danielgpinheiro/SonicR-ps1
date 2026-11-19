@@ -8,17 +8,48 @@
  *   - ring chasers (DrawItemBoxD3D, hud_full.c): the 32 rings flying to a racer, the same billboard;
  *   - collect effects (DrawCollectEffectsD3D): 64 entries, their own size and animated UVs; alpha flag 0x10 = half,
  *     0x20 = additive (the sparkles), the rest opaque. Effects on another page than MISC00 / MISC01 are counted, not drawn.
+ *   - footprints (DrawFootShadows): the 80 ground quads BuildFootShadowQuad leaves behind the racers (5 x 16 slots),
+ *     drawn while visible, culled per corner as the game does (behind, far, depth bias 0x1C, back face, all corners
+ *     off one edge), the disc at MISC00 (0..31, 48..79), half blend (the game's alpha 0xC0);
+ *   - pickup shadows (DrawPickupShadows -> SubmitGroundShadow): the course's baked quads of the pickups still there,
+ *     the same disc at alpha 0x80 (half blend). Reactive Factory's two moving emerald shadows ask the terrain height
+ *     (QueryTerrainHeight writes logic state) and are not drawn yet.
+ *   - the racers' own shadows (RenderAllCharacterModels -> SetupCharacterShadowQuad, render_character_d3d.c): for a
+ *     racer on the ground (yOffset 0 or 0x60000), a quad of the model's bounding size laid on the surface normal,
+ *     the game's integer matrices with the two angles from sr_atan2Steps (rounded, as the game's lrint), its corner
+ *     culls (depth bias 0x18) and back face; the disc at MISC00 (0, 48) (Amy and Egg Robo: (224, 176); a racer
+ *     lifted by the emerald: the animated row at v 16), half blend (the game's alpha 0xC0).
+ * The game's draw functions write screen positions back into the shadow buffers; nothing here writes game state.
  * The fog fade is left out (the console's far cut is nearer, 60 %).
  */
 #include "game/objects.h"
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
 #include "collect_effect.h"
+#include "sr_imath.h"
+
+extern int g_footShadowCtrl[];
+extern int g_footShadowVerts[];
+extern int g_pickupShadowVerts[];
+
+/* hud_full.c s_pickupShadow*: (visibility offset in the object array, buffer index), per course */
+typedef struct { int visOff; int bufIdx; } PickupShadowItem;
+static const PickupShadowItem kShIsland[] = {
+    {0x8472,5}, {0xA122,0}, {0xA166,1}, {0x8582,2}, {0xA09A,3}, {0xA0DE,4}, {0x9FCE,7}, {0x84FA,8}, {-1,0}};
+static const PickupShadowItem kShCity[] = {
+    {0xEE2A,5}, {0xEE6E,6}, {0x10DC6,0}, {0x10D82,1}, {0x10D3E,2}, {0x10CFA,3}, {0xEEB2,4}, {0x107AA,7}, {0x10766,8},
+    {0xBBF6,9}, {-1,0}};
+static const PickupShadowItem kShRuin[] = {
+    {0xD686,5}, {0xD6CA,6}, {0xD026,0}, {0x10656,1}, {0x1069A,2}, {0x106DE,3}, {0x10722,4}, {0xCF5A,7}, {0x104BE,8},
+    {0x10502,9}, {-1,0}};
+static const PickupShadowItem kShFactory[] = {
+    {0xCF16,0}, {0x104BE,1}, {0x10502,2}, {0x10546,3}, {0x1058A,4}, {0xCED2,7}, {0x10436,8}, {0x1047A,9}, {-1,0}};
+static const PickupShadowItem *const kShTables[] = {0, kShIsland, kShCity, kShRuin, kShFactory, 0};
 
 #define BILLBOARD_HALF 12
 
 /* camera space of a game position (x, y, z as the game's billboards pass them) -> 0 when culled */
-static int project(int x, int y, int z, int half, int farDepth8, struct SrBill *o)
+static int project(int x, int y, int z, int half, int farDepth8, struct SrQuad *o)
 {
     const int dx = x - g_camIntX, dz = y - g_camIntY, dy = z - g_camIntZ;
     const int cz = (int)(((long long)g_viewMtx02 * dx + (long long)g_viewMtx12 * dz + (long long)g_viewMtx22 * dy) >> 12);
@@ -30,22 +61,145 @@ static int project(int x, int y, int z, int half, int farDepth8, struct SrBill *
     const int y0 = 120 - (256 * (cy + half)) / cz, y1 = 120 - (256 * (cy - half)) / cz;
     if (x0 > 319 || x1 < 0 || y0 > 239 || y1 < 0) return 0;
     if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
-    o->x0 = (int16_t)x0, o->y0 = (int16_t)y0, o->x1 = (int16_t)x1, o->y1 = (int16_t)y1;
+    o->x[0] = o->x[2] = (int16_t)x0, o->x[1] = o->x[3] = (int16_t)x1;
+    o->y[0] = o->y[1] = (int16_t)y0, o->y[2] = o->y[3] = (int16_t)y1;
     o->depth = cz;
     return 1;
 }
 
-static void ringUV(struct SrBill *o)
+/* one world corner -> screen, camera depth; 0 when behind or past the far distance */
+static int corner(int x, int y, int z, int farDepth8, int *sx, int *sy, int *cz)
+{
+    const int dx = x - g_camIntX, dy = y - g_camIntY, dz = z - g_camIntZ;
+    const int c = (int)(((long long)g_viewMtx02 * dx + (long long)g_viewMtx12 * dy + (long long)g_viewMtx22 * dz) >> 12);
+    if (c < 1 || c > farDepth8) return 0;
+    const int cx = (int)(((long long)g_viewMtx00 * dx + (long long)g_viewMtx10 * dy + (long long)g_viewMtx20 * dz) >> 12);
+    const int cy = (int)(((long long)g_viewMtx01 * dx + (long long)g_viewMtx11 * dy + (long long)g_viewMtx21 * dz) >> 12);
+    *sx = 160 + (256 * cx) / c, *sy = 120 - (256 * cy) / c, *cz = c;
+    return 1;
+}
+
+/* a ground quad (corners 0..3 as the game gives them, 3 ints each at stride 'step') with the shadow disc; the game's
+ * corner culls, depth bias 'bias', back face (mirror flips), all corners off one edge -> 0 when dropped */
+static int groundQuad(const int *v, int step, int bias, int farDepth8, struct SrQuad *o)
+{
+    int sx[4], sy[4], cz[4], sum = 0;
+    for (int k = 0; k < 4; k++) {
+        const int *p = v + k * step;
+        if (!corner(p[0], p[1], p[2], farDepth8, &sx[k], &sy[k], &cz[k]) || cz[k] - bias < 1) return 0;
+        sum += cz[k] - bias;
+    }
+    const int cross = (sy[0] - sy[1]) * (sx[2] - sx[1]) - (sx[0] - sx[1]) * (sy[2] - sy[1]);
+    if (g_mirrorMode ? cross > 0 : cross < 0) return 0;
+    int l = 0, r = 0, t = 0, b = 0;
+    for (int k = 0; k < 4; k++) l += sx[k] < 0, r += sx[k] > 319, t += sy[k] < 0, b += sy[k] > 239;
+    if (l == 4 || r == 4 || t == 4 || b == 4) return 0;
+    int x0 = sx[0], x1 = sx[0], y0 = sy[0], y1 = sy[0];
+    for (int k = 1; k < 4; k++)
+        x0 = sx[k] < x0 ? sx[k] : x0, x1 = sx[k] > x1 ? sx[k] : x1, y0 = sy[k] < y0 ? sy[k] : y0, y1 = sy[k] > y1 ? sy[k] : y1;
+    if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
+    /* the game's corners 0 1 2 3 carry u (0,1,1,0) v (0,0,1,1): the GPU's order is 0 1 3 2 */
+    static const int8_t gpu[4] = {0, 1, 3, 2};
+    for (int k = 0; k < 4; k++) o->x[k] = (int16_t)sx[gpu[k]], o->y[k] = (int16_t)sy[gpu[k]];
+    o->depth = sum >> 2;
+    o->u0 = 0, o->u1 = 31, o->v0 = 48, o->v1 = 79;
+    o->page = SR_PAGE_MISC00, o->blend = SR_BLEND_HALF;
+    return 1;
+}
+
+static void ringUV(struct SrQuad *o)
 {
     const int f = g_ringAnimFrame & 15;
     o->u0 = (uint8_t)(f * 16), o->u1 = (uint8_t)(f * 16 + 15), o->v0 = 0, o->v1 = 15;
     o->page = SR_PAGE_MISC00, o->blend = SR_BLEND_NONE;
 }
 
-int sr_objectsFrame(struct SrBill *out, int max, int farDepth8, struct SrObjStats *st)
+static int fdiv(int v) { return (v + ((v >> 31) & 0xFFF)) >> 12; } /* the game's signed / 4096 */
+
+static int racerShadow(const Player *player, int farDepth8, struct SrQuad *o)
+{
+    int nX, nY, nZ;
+    if (player->loopMode != 0) {
+        const int terrIdx = player->_unk_0x94;
+        const int surfEntry = (int)((const TerLoopEntry *)g_terLoopTable)[terrIdx].vtxBase + player->_unk_0xBC;
+        const char *vtx = (const char *)g_terUnknown74 + ((surfEntry << 4) + surfEntry) * 2;
+        nX = *(const short *)(vtx + 0x18), nY = -*(const short *)(vtx + 0x1A), nZ = *(const short *)(vtx + 0x1C);
+    } else {
+        nX = (int)player->surfNormX, nY = -(int)player->surfNormY, nZ = (int)player->surfNormZ;
+    }
+    const int *cosTab = g_cosTable;
+    const int yawAngle = sr_atan2Steps(nZ, nY, SR_ANG_ROUND) & 0xFFF;
+    const int yawComp = 0xFFF - yawAngle;
+    const int hProj = fdiv((cosTab[yawComp] >> 2) * nY - (g_sinTable[yawComp] >> 2) * nZ);
+    const int pitchAngle = sr_atan2Steps(nX, hProj, SR_ANG_ROUND) & 0xFFF;
+    const int pitchComp = 0xFFF - pitchAngle;
+    const int sinYaw = g_sinTable[yawAngle] >> 2, cosYaw = cosTab[yawAngle] >> 2;
+    const int headIdx = (player->angleYaw + player->pitchCombo) & 0xFFF;
+    const int sinHead = g_sinTable[headIdx] >> 2, cosHead = cosTab[headIdx] >> 2;
+    const int cosPC = cosTab[pitchComp] >> 2, sinPC = g_sinTable[pitchComp] >> 2;
+    const int m01d = (cosHead * sinPC) >> 12;
+    const int r0c2 = (m01d * cosYaw - (-sinHead) * sinYaw) >> 12;
+    const int r0c0 = (cosHead * cosPC) >> 12;
+    const int r0c1 = ((-sinHead) * cosYaw + m01d * sinYaw) >> 12;
+    const int r2c0 = (sinHead * cosPC) >> 12;
+    const int m21d = (sinPC * sinHead) >> 12;
+    const int r2c1 = (m21d * cosYaw - cosHead * sinYaw) >> 12;
+    const int r2c2 = (sinYaw * m21d + cosYaw * cosHead) >> 12;
+    const int camDx = (player->posX - g_camOrientX) >> 12;
+    const int camDy = (-player->groundHeight - g_camOrientY) >> 12;
+    const int camDz = (player->posZ - g_camOrientZ) >> 12;
+    const int a0 = (r0c0 * g_viewMtx00 + r0c2 * g_viewMtx10 + r0c1 * g_viewMtx20) >> 12;
+    const int a1 = (r0c0 * g_viewMtx01 + r0c2 * g_viewMtx11 + r0c1 * g_viewMtx21) >> 12;
+    const int a2 = (r0c0 * g_viewMtx02 + r0c2 * g_viewMtx12 + r0c1 * g_viewMtx22) >> 12;
+    const int b0 = (r2c0 * g_viewMtx00 + r2c1 * g_viewMtx10 + r2c2 * g_viewMtx20) >> 12;
+    const int b1 = (r2c0 * g_viewMtx01 + r2c1 * g_viewMtx11 + r2c2 * g_viewMtx21) >> 12;
+    const int b2 = (r2c0 * g_viewMtx02 + r2c1 * g_viewMtx12 + r2c2 * g_viewMtx22) >> 12;
+    const int t0 = (camDx * g_viewMtx00 + camDy * g_viewMtx10 + camDz * g_viewMtx20) >> 12;
+    const int t1 = (camDx * g_viewMtx01 + camDy * g_viewMtx11 + camDz * g_viewMtx21) >> 12;
+    const int t2 = (camDx * g_viewMtx02 + camDy * g_viewMtx12 + camDz * g_viewMtx22) >> 12;
+    const int charId = (int)player->charId;
+    const int bound = g_modelMeta[charId].lightGroup;
+    const int half = charId == CHAR_AMY ? (bound * 4) / 3 : bound;
+    /* corners (a, b) = (-bound, half), (bound, half), (bound, -half), (-bound, -half): top left, top right, bottom
+     * right, bottom left of the disc */
+    static const int8_t ca[4] = {-1, 1, 1, -1}, cb[4] = {1, 1, -1, -1};
+    int sx[4], sy[4], d[4], sum = 0;
+    for (int k = 0; k < 4; k++) {
+        const int ea = ca[k] * bound, eb = cb[k] * half;
+        d[k] = fdiv(ea * a2 + eb * b2 + (t2 << 12));
+        if (d[k] < 1 || d[k] > farDepth8) return 0;
+        const int x = fdiv(ea * a0 + eb * b0 + (t0 << 12)), y = fdiv(ea * a1 + eb * b1 + (t1 << 12));
+        sx[k] = 160 + (256 * x) / d[k], sy[k] = 120 - (256 * y) / d[k];
+    }
+    for (int k = 0; k < 4; k++) {
+        d[k] -= 0x18;
+        if (d[k] < 1) return 0;
+        sum += d[k];
+    }
+    int l = 0, r = 0, t = 0, b = 0;
+    for (int k = 0; k < 4; k++) l += sx[k] < 0, r += sx[k] > 319, t += sy[k] < 0, b += sy[k] > 239;
+    if (l == 4 || r == 4 || t == 4 || b == 4) return 0;
+    const int cross = (sy[0] - sy[1]) * (sx[2] - sx[1]) - (sy[2] - sy[1]) * (sx[0] - sx[1]);
+    if (g_mirrorMode ? cross > 0 : cross < 0) return 0;
+    int x0 = sx[0], x1 = sx[0], y0 = sy[0], y1 = sy[0];
+    for (int k = 1; k < 4; k++)
+        x0 = sx[k] < x0 ? sx[k] : x0, x1 = sx[k] > x1 ? sx[k] : x1, y0 = sy[k] < y0 ? sy[k] : y0, y1 = sy[k] > y1 ? sy[k] : y1;
+    if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
+    static const int8_t gpu[4] = {0, 1, 3, 2};
+    for (int k = 0; k < 4; k++) o->x[k] = (int16_t)sx[gpu[k]], o->y[k] = (int16_t)sy[gpu[k]];
+    o->depth = sum >> 2;
+    int u = 0, v = 48;
+    if (player->yOffset >= 0x30000) u = (g_emeraldAnimFrame1 << 5) & 0xFF, v = 16;
+    else if (charId == CHAR_AMY || charId == CHAR_EGG_ROBO) u = 224, v = 176;
+    o->u0 = (uint8_t)u, o->u1 = (uint8_t)(u + 31), o->v0 = (uint8_t)v, o->v1 = (uint8_t)(v + 31);
+    o->page = SR_PAGE_MISC00, o->blend = SR_BLEND_HALF;
+    return 1;
+}
+
+int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st)
 {
     int n = 0;
-    st->rings = st->chasers = st->effects = st->effectsOtherPage = 0;
+    st->rings = st->chasers = st->effects = st->effectsOtherPage = st->footprints = st->pickupShadows = st->racerShadows = 0;
     /* rings */
     if (g_objectStructArray && g_ringSpawnArray && g_raceType != RACE_TIMEATTACK && g_raceSubMode != SUBMODE_TAG) {
         const int *obj = (const int *)g_objectStructArray;
@@ -76,7 +230,7 @@ int sr_objectsFrame(struct SrBill *out, int max, int farDepth8, struct SrObjStat
     const CollectEffect *e = g_collectEffectBuf;
     for (int i = 0; i < COLLECT_EFFECT_COUNT && n < max; i++, e++) {
         if (e->lifetime == 0) continue;
-        struct SrBill *o = &out[n];
+        struct SrQuad *o = &out[n];
         if (!project(e->posX >> 8, (-e->posY) >> 8, e->posZ >> 8, e->billboardSize, farDepth8, o)) continue;
         if (o->depth - 0x48 < 1) continue; /* the game's depth bias (adjZ) */
         /* the particle pages (sonicr_globals.h): 1 = MISC00 (g_tpageCharBase), 2 = MISC01 (g_tpagePlayfield2) */
@@ -97,6 +251,25 @@ int sr_objectsFrame(struct SrBill *out, int max, int farDepth8, struct SrObjStat
         o->depth -= 0x48; /* drawn in front of the model it belongs to */
         n++;
         st->effects++;
+    }
+    /* the racers' shadows */
+    for (int i = 0; i < g_numPlayers && n < max; i++) {
+        const Player *pl = &g_playerBase[i];
+        if ((pl->yOffset == 0 || pl->yOffset == 0x60000) && racerShadow(pl, farDepth8, &out[n])) n++, st->racerShadows++;
+    }
+    /* pickup shadows (Resort Island .. Reactive Factory), then footprints (outside the post-race camera) */
+    if (g_objectStructArray && g_trackId >= 1 && g_trackId <= 4) {
+        for (const PickupShadowItem *it = kShTables[g_trackId]; it->visOff != -1 && n < max; it++) {
+            if (*(const short *)((const char *)g_objectStructArray + it->visOff + 2) == -1) continue;
+            const int *v = &g_pickupShadowVerts[it->bufIdx * 12];
+            /* SubmitGroundShadow's far test: the mean depth of corners 0 and 2 (/ 16) + 12 against the far depth */
+            if (groundQuad(v, 3, 20, farDepth8, &out[n])) n++, st->pickupShadows++;
+        }
+    }
+    if (g_postRaceCameraMode == 0) {
+        const int *c = g_footShadowCtrl, *v = g_footShadowVerts;
+        for (int i = 0; i < 80 && n < max; i++, c += 4, v += 64)
+            if (c[3] != 0 && groundQuad(v + 5, 16, 0x1C, farDepth8, &out[n])) n++, st->footprints++;
     }
     return n;
 }

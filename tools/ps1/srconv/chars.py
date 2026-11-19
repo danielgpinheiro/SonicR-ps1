@@ -223,7 +223,8 @@ def shared_pack(data):
             pal, idx, mean, p99, key = T.quantise(img.px, 256)
             pal = pal + [(0, 0, 0)] * (256 - len(pal))
             ups.append((px, py, 128, 256, T.pack_texels(idx, 8)))
-            ups.append((cx, cy, 256, 1, [T.word(c, key, i) for i, c in enumerate(pal)]))
+            stp = 0x8000 if name.startswith("MISC") else 0  # blended effects / shadows: semi-transparency per texel
+            ups.append((cx, cy, 256, 1, [T.word(c, key, i) | (stp if T.word(c, key, i) else 0) for i, c in enumerate(pal)]))
             stats.append((name, depth, mean, p99))
             continue
         idx, clut, means, p99s = [0] * (256 * 256), [], [], []
@@ -234,7 +235,7 @@ def shared_pack(data):
             pal = pal + [(0, 0, 0)] * (16 - len(pal))
             for k, i in enumerate(cidx):
                 idx[(v0 + k // 64) * 256 + u0 + k % 64] = i
-            clut += [T.word(c, key, i) for i, c in enumerate(pal)]
+            clut += [T.word(c, key, i) | (0x8000 if T.word(c, key, i) else 0) for i, c in enumerate(pal)]
             means.append(mean), p99s.append(p99)
         ups.append((px, py, 64, 256, T.pack_texels(idx, 4)))
         ups.append((cx, cy, 256, 1, clut))

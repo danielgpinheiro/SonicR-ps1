@@ -9,20 +9,21 @@ extern "C" {
 enum { SR_PAGE_MISC00 = 0, SR_PAGE_MISC01, SR_PAGE_COUNT };
 enum { SR_BLEND_NONE = 0, SR_BLEND_HALF = 1, SR_BLEND_ADD = 2 };
 
-/* A billboard in screen space (320 x 240): rectangle, depth, texels u0..u1 x v0..v1 (inclusive) of a shared page */
-struct SrBill {
-    int16_t x0, y0, x1, y1;
+/* A textured quad in screen space (320 x 240): corners in the GPU's order (top left, top right, bottom left,
+ * bottom right of the texel rectangle u0..u1 x v0..v1, inclusive) of a shared page */
+struct SrQuad {
+    int16_t x[4], y[4];
     int32_t depth; /* camera depth, world units (the ordering bucket) */
     uint8_t u0, v0, u1, v1;
     uint8_t page, blend, pad[2];
 };
 
 struct SrObjStats {
-    uint32_t rings, chasers, effects, effectsOtherPage;
+    uint32_t rings, chasers, effects, effectsOtherPage, footprints, pickupShadows, racerShadows;
 };
 
-/* the billboards to draw this frame -> count (at most max); farDepth8 = far in world units */
-int sr_objectsFrame(struct SrBill *out, int max, int farDepth8, struct SrObjStats *st);
+/* the quads to draw this frame -> count (at most max); farDepth8 = far in world units */
+int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st);
 
 #ifdef __cplusplus
 }
