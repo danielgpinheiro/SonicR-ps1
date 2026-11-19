@@ -1,0 +1,12 @@
+# Grand Prix, Resort Island, Sonic: hold accelerate, pause with start at frame 1300, start again at 1400 (P08: the
+# pause overlay is drawn); the race starts at frame 942
+# front end: title -> Grand Prix -> character -> course
+400 4 0800
+500 4 0400
+580 4 0400
+720 4 0400
+950 350 0100
+1300 4 0800
+1304 96 0000
+1400 4 0800
+1404 296 0100

@@ -91,7 +91,7 @@ the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility
   `sr_consoleFileWait` while the scene pumps callbacks. Nothing on the fiber calls a psyqo wait.
 - Files come from the CD device (`game/cdfile.cpp`); the console has 8 FILEs: a file the game never closes must be
   closed behind `SONICR_PS1` (the course loads did: `track_load.c`).
-- Every log must pass `tools/ps1/ps1_trace.sh` (all 11 with `--ds` in about a minute) after shared-code or console
+- Every log must pass `tools/ps1/ps1_trace.sh` (all 12 with `--ds` in about a minute; `basic_pause` since P08) after shared-code or console
   changes, besides `make -C source/ps1 twin`. Never rebuild gametest or edit `ps1_trace.sh` while it runs.
 
 ## Data rules

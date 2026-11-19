@@ -89,6 +89,7 @@ Logs in `tests/ps1/inputs/` (pad words only, no game data):
 |---|---|---|
 | `race_course1..5.txt` | full 3-lap Grand Prix race per course from boot (course 5 needs `--unlock`, the header line says so) | 3,356 / 5,010 / 4,852 / 3,436 / 5,361 |
 | `basic_idle`, `basic_accel`, `basic_accel_left`, `basic_accel_right`, `basic_jump` | Resort Island, Sonic, short scripted inputs; run with `frames=1700` | 948 |
+| `basic_pause` | as `basic_accel`, with start at frames 1300 and 1400: paused at rows 549–648 (P08, the pause overlay) | 948 |
 
 `tools/ps1/oracle_gate.sh [--san]` runs every log twice plus the attract demos and compares the trace hashes.
 
