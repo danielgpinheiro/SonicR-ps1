@@ -1,11 +1,57 @@
-# Memory map — the console image (P07)
+# Memory map — the console image (P07, P08)
 
-Status: P07 measurement, 2026-11-18 (port `4b0c2ab`). Scope: main RAM of the game kind (`make -C source/ps1
+Status: P07 measurement, 2026-11-18 (port `4b0c2ab`); P08's drawing race measured 2026-11-19 (section "P08", first). Scope: main RAM of the game kind (`make -C source/ps1
 GAME=1`: the shared game code on its fiber, no-draw data set D27), what the full race will add (P08–P11), and the
 reserve against plan 77 §6. Host-side store sizes and pool peaks: `docs/ps1/memory-model.md` (P06).
 
 Tools: `python3 -I tools/ps1/memmap.py build/ps1/game/sonicr.map [--md]` (link map by origin); `tools/ps1/ps1_trace.sh
 NAME [--ds]` prints the run-time marks (heap peak, both stacks' free bytes) at the end of an input log.
+
+## P08: the drawing race (measured 2026-11-19)
+
+The game kind now draws: racer packs on the heap, two primitive buffers, the HUD and object lists.
+
+| Image | End | Heap room at 2 MiB |
+|---|---|---|
+| game kind (`GAME=1`) | `0x801acf54`, 1,715.8 KiB with the BIOS area | 332.2 KiB |
+| gametest (+ oracle layer, trace sink, read log, perf records on the heap when paced) | `0x801bb324`, 1,772.8 KiB | 275.2 KiB |
+
+Largest arrays (game kind):
+- course arena 544;
+- primitive buffers 183 (2 × 23,424 words);
+- object structs 76.5;
+- ghost recording 64;
+- config slots 34.7;
+- scene object 22.4;
+- sine table 20;
+- foot-shadow store 20.
+
+**Heap break per race.** It is gametest's peak (`ps1_trace.sh --ds`, all 12 logs) less the input script, 8 B a
+run. Most of it is the five racer packs and the course's working set.
+
+| Courses | gametest peak | game kind | Free at 2 MiB | With the front end as an overlay (P11, −82, as D31's projection counts it) |
+|---|---:|---:|---:|---:|
+| 1–3 (Resort Island, Radical City, Regal Ruin) | 221.9–226.7 | 216.5 | 115.7 = 5.6 % | 197.7 = **9.7 %** |
+| 4–5 (Reactive Factory, Radiant Emerald) | 265.6–270.6 | 260.0 | 72.2 = 3.5 % | 154.2 = **7.5 %** |
+
+Against D31's accepted ~7 %: met on every course once the front end is an overlay. The 16 KiB of SPU / CD transfer
+buffers still inferred in the projection would bring courses 4–5 to about 6.7 %. That is where the ghost cap
+(up to −48 KiB, the user's choice by D31) becomes the deciding lever: P09 / P10, when the sound buffers are real.
+
+**Stacks.** The main stack (8 KiB, the renderer's) keeps at least 3,464 B free (race 5). The game stack (8 KiB,
+the fiber) keeps 3,328 B free.
+
+**Levers applied in P08:**
+- the D31 set at WP0 / WP1 (racer stores to a sink, stacks 8 / 8 KiB, 2 KiB placeholder arenas, the logo's
+  env-map models out of the no-draw build);
+- WP5's 8-byte input runs (gametest);
+- WP7, behaviour-free:
+  - the P05 bench's lap records out of the game kinds (`kLapFrames` 1, −19 KiB);
+  - the disc scan's directory queue on top of the course arena at boot, given back after the walk (−8 KiB);
+  - the PC sampler's histogram from the heap in `--prof` runs only (gametest −8 KiB).
+
+These paid for the primitive buffers growing from 20,480 to 23,424 words: race_course1's worst frame, the start
+grid, needs 22,752, and no face is dropped now (it was 227 in the worst frame).
 
 ## The P07 image (measured)
 

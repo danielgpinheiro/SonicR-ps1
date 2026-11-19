@@ -34,6 +34,9 @@ class Arena {
     uint8_t *alloc(uint32_t bytes, uint32_t align = 4);
     uint8_t *allocOrStop(uint32_t bytes, const char *what, uint32_t align = 4);
     uint32_t room() const { return (uint32_t)(m_end - m_low); }
+    /* a short-lived block on top: mark(), alloc, then release(mark) gives the room back (nothing allocated since) */
+    uint8_t *mark() const { return m_low; }
+    void release(uint8_t *mark) { m_low = mark; }
 
   private:
     void note();

@@ -97,8 +97,9 @@ using namespace psyqo::trig_literals;
  * the no-draw build, plan D31) */
 #if SR_GAME
 /* P08: the world's measured lap peak is 13,315 words at 60 % far (docs/ps1/p05-report.md) and the racers use up to
- * 13 a face; 20,480 words leaves 7,165 for the racers, objects and HUD (the racer block takes the rest; WP7 measures) */
-constexpr unsigned kPrimBuffers = 2, kPrimWordsHere = 20480;
+ * 13 a face. WP7 measured race_course1's worst frame (the start grid in the intro) at the 3D share of 20,480 words
+ * full with 227 racer faces left over (2,951 words at most): 20,480 + 2,944 words hold it */
+constexpr unsigned kPrimBuffers = 2, kPrimWordsHere = 20480 + 2944;
 #else
 constexpr unsigned kPrimBuffers = 2, kPrimWordsHere = kPrimWords;
 #endif

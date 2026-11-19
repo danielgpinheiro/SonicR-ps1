@@ -10,9 +10,12 @@
 #include "common/hardware/counters.h"
 #include "common/psxlibc/handlers.h"
 #include "common/syscalls/syscalls.h"
+#include "psyqo/alloc.h"
 
 extern "C" {
-volatile uint16_t g_srPcHist[4096]; /* (pc - 0x80010000) >> 7, saturating (128-byte buckets since P08: 8 KiB) */
+/* (pc - 0x80010000) >> 7, saturating (128-byte buckets since P08: 8 KiB), from the heap when the sampler is armed
+ * (P08 WP7: a run without --prof keeps the 8 KiB) */
+volatile uint16_t *g_srPcHist;
 volatile uint32_t g_srPcSamples, g_srPcOutside;
 volatile uint32_t g_srPcGate; /* bit 0: in the game's fiber (fiber.cpp), bit 1: in a race (testmode.c); both = sample */
 /* the gate value sampled: 3 = the race logic (default), 2 = the scene during a race (drawing; P08 WP7) */
@@ -30,7 +33,7 @@ int pcSampler()
     uint32_t epc;
     __asm__ volatile("mfc0 %0, $14" : "=r"(epc));
     const uint32_t b = (epc - 0x80010000u) >> 7;
-    if (g_srPcGate != g_srPcWant) {
+    if (g_srPcGate != g_srPcWant || !g_srPcHist) {
     } else if (b < 4096) {
         if (g_srPcHist[b] != 0xffff) g_srPcHist[b] = g_srPcHist[b] + 1;
     } else {
@@ -46,6 +49,9 @@ HandlerInfo s_pcSampler = {nullptr, nullptr, pcSampler, 0};
 
 void sr_pcSamplerInstall(void)
 {
+    g_srPcHist = static_cast<volatile uint16_t *>(psyqo_malloc(4096 * 2));
+    if (!g_srPcHist) return;
+    __builtin_memset(const_cast<uint16_t *>(g_srPcHist), 0, 4096 * 2);
     syscall_sysEnqIntRP(0, &s_pcSampler);
     COUNTERS[0].target = 8000;
     COUNTERS[0].mode = (1 << 3) | (1 << 4) | (1 << 6); /* reset at target, IRQ at target, repeatedly; system clock */

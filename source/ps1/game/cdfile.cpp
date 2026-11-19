@@ -10,6 +10,7 @@
 
 #include "game/sr_console.h"
 #include "srbuild.h"
+#include "platform/arena.hh"
 #include "libc/include/sr_fdev.h"
 
 extern psyqo::CDRomDevice *g_ps1CDRom; /* main.cpp */
@@ -146,7 +147,9 @@ struct Dir {
     psyqo::ISO9660Parser::DirEntry entry;
     char path[kPathBytes];
 };
-Dir s_dirs[kMaxDirs]; /* boot only: the walk's queue */
+/* boot only: the walk's queue, on top of the course arena (no course is loaded yet), given back after the walk
+ * (P08 WP7: -8 KiB) */
+Dir *s_dirs;
 
 }  // namespace
 
@@ -154,7 +157,13 @@ psyqo::Coroutine<bool> sr::cdFilesScan(psyqo::ISO9660Parser &iso)
 {
     unsigned head = 0, tail = 0;
     s_nfiles = 0;
-    if (!co_await iso.getDirentry("", &s_dirs[0].entry)) co_return false;
+    Arena &arena = g_arena[kArCourse];
+    uint8_t *const mark = arena.mark();
+    s_dirs = reinterpret_cast<Dir *>(arena.allocOrStop(kMaxDirs * sizeof(Dir), "disc: directory queue"));
+    if (!co_await iso.getDirentry("", &s_dirs[0].entry)) {
+        arena.release(mark);
+        co_return false;
+    }
     s_dirs[0].path[0] = 0;
     tail = 1;
     bool ok = true;
@@ -219,5 +228,7 @@ psyqo::Coroutine<bool> sr::cdFilesScan(psyqo::ISO9660Parser &iso)
     g_srCd[0] = s_nfiles;
     g_srCd[1] = tail;
     if (ok) sr_stdioAddDevice(&kCdDevice);
+    arena.release(mark); /* the queue's room goes back to the course arena */
+    s_dirs = nullptr;
     co_return ok;
 }

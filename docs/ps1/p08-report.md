@@ -167,6 +167,17 @@ not distance.
   out-codes, and the tint as three 32-entry tables. 288 → 293 at the 95th: no gain, but the same faces are drawn,
   and the code is the base for assembly later.
 
+**Primitive buffers and memory.** The buffers went from 20,480 to 23,424 words each. The start grid's worst frame
+now uses 22,752 and drops nothing (81 frames dropped racer faces before, up to 227 in one frame). Three
+behaviour-free levers paid for them: the bench's lap records out of the game kinds, the disc scan's queue on the
+course arena, and the sampler's histogram on the heap. The reserve in `docs/ps1/memory-map.md` § P08, counted as
+D31 counts it (the front end an overlay):
+- courses 1–3: 9.7 %;
+- courses 4–5: 7.5 %;
+- about 6.7 % once the SPU / CD buffers are real. That is where the ghost cap becomes the lever (P09 / P10).
+
+No memory stop.
+
 **Stop and the user's answer (2026-11-19).** The frame stop came up: over two vertical blanks, and the measured
 look options can't close it. The user chose to close P08 as playable, with 30 fps as its own later phase (as G2's
 speed options were), with these as its inputs:
@@ -178,10 +189,11 @@ P08 records its late frames rather than meeting the 30 fps gate.
 
 ## Open items (so far)
 
-- **Primitive buffer at the start grid.** The intro and start-grid frames need about 25,000 words (world 11,600,
-  racers 7,700, plus about 500 dropped faces) against 20,480 a buffer, so racer faces are dropped there. WP7 sizes
-  the buffers from the whole race's need against the D31 reserve.
+- **30 fps** (plan D32): a later speed phase, inputs in WP7.
+- **The ghost cap** (D31): the deciding memory lever once the sound buffers are real (P09 / P10).
 - The replay "R", the time-attack checkpoint pictures, the results screen and the menus come with their phases.
 - Effects on course pages 0 / 3, Reactive Factory's emerald shadows, racer face UV animation, racer near clipping.
-- Load levers (above); the preview-vs-console camera mismatch seen at race_course1 row 600 (the console view is
+- Load levers (above): a racer pack's three reads (header, whole sectors, tail) are mostly drive latency, about
+  8 vertical blanks each; merging them needs up to 2 KiB more heap a pack or a reordered load (later, with the
+  front end's overlay); the preview-vs-console camera mismatch seen at race_course1 row 600 (the console view is
   right, the preview's differs).

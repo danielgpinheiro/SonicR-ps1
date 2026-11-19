@@ -92,7 +92,7 @@ extern volatile uint32_t g_srPose, g_srFarPct;
  * of the first pass: g_srLap[i] = build lines | GPU tail << 16 (the tail is the frame's own: PERF waits it out at
  * the next frame's start); g_srLapCount the frames recorded, g_srLapMost the most world words. */
 constexpr uint32_t kPoseLap = 0xffff;
-constexpr unsigned kLapFrames = 1200;
+constexpr unsigned kLapFrames = SR_GAME ? 1 : 1200; /* the P05 bench's lap records; unused in the game kinds (P08 WP7: -19 KiB) */
 extern volatile uint32_t g_srLapCount;
 #if SR_TEST || SR_PERF
 extern volatile uint32_t g_srLap[kLapFrames];

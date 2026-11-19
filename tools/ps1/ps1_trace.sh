@@ -182,7 +182,7 @@ for line in subprocess.run(["mipsel-none-elf-nm", "-S", "--size-sort", "-C", sys
         syms[p[3]] = int(p[0], 16)
         if p[2] in "tTwW": funcs.append((int(p[0], 16), int(p[1], 16), p[3]))
 a = lambda s: syms[s] & 0x1fffff
-hist = struct.unpack_from("<4096H", mem, a("g_srPcHist"))
+hist = struct.unpack_from("<4096H", mem, struct.unpack_from("<I", mem, a("g_srPcHist"))[0] & 0x1fffff)
 total, = struct.unpack_from("<I", mem, a("g_srPcSamples"))
 per = {}
 funcs.sort()
