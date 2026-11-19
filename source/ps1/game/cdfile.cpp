@@ -9,11 +9,19 @@
 #include <psyqo/xprintf.h>
 
 #include "game/sr_console.h"
+#include "srbuild.h"
 #include "libc/include/sr_fdev.h"
 
 extern psyqo::CDRomDevice *g_ps1CDRom; /* main.cpp */
 
 volatile uint32_t g_srCd[6]; /* files in the table, directories, reads, sectors read, cache hits, retries */
+#if SR_TEST
+#include <psyqo/gpu.hh>
+extern psyqo::GPU *g_ps1GPU; /* main.cpp */
+/* P08 WP6 load study: the last 512 reads, {lba, sectors, live vertical blank at the issue, vertical blanks to done}
+ * (tools/ps1 load report: the host names the files from the disc's directory) */
+volatile uint32_t g_srCdLog[512][4], g_srCdLogCount;
+#endif
 
 namespace {
 
@@ -58,6 +66,9 @@ uint32_t s_cacheLba = 0, s_cacheCount = 0;
  * sr_consoleFileWait (the scene resumes it as soon as callbacks have run). */
 void readSectors(uint32_t lba, uint32_t count, void *dst)
 {
+#if SR_TEST
+    const uint32_t t0 = g_ps1GPU->getLiveFrameCount();
+#endif
     for (int attempt = 0;; attempt++) {
         volatile bool done = false, ok = false;
         g_ps1CDRom->readSectors(lba, count, dst, [&done, &ok](bool success) {
@@ -67,6 +78,13 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
         while (!done) sr_consoleFileWait();
         g_srCd[2]++;
         g_srCd[3] += count;
+#if SR_TEST
+        if (ok) {
+            volatile uint32_t *e = g_srCdLog[g_srCdLogCount % 512];
+            e[0] = lba, e[1] = count, e[2] = t0, e[3] = g_ps1GPU->getLiveFrameCount() - t0;
+            g_srCdLogCount = g_srCdLogCount + 1;
+        }
+#endif
         if (ok) return;
         g_srCd[5]++;
         if (attempt >= 3) sr_consoleStop("CD read failed");
