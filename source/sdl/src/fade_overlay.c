@@ -206,12 +206,18 @@ void RenderFadeOverlay(void)
              (s_quadY0 <= g_clipBottom || s_quadY1 <= g_clipBottom ||
               s_quadY2 <= g_clipBottom || s_quadY3 <= g_clipBottom)))
         {
+#ifdef SONICR_PS1_CONSOLE
+            /* the console's HUD list (source/ps1/game/hud.c): integer corners, black, over the HUD */
+            extern void sr_irisQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3);
+            sr_irisQuad(s_quadX0, s_quadY0, s_quadX1, s_quadY1, s_quadX2, s_quadY2, s_quadX3, s_quadY3);
+#else
             RenderIrisQuad(
                 (float)s_quadX0, (float)s_quadY0,
                 (float)s_quadX1, (float)s_quadY1,
                 (float)s_quadX2, (float)s_quadY2,
                 (float)s_quadX3, (float)s_quadY3,
                 1.1f); /* 0x3f8ccccd == 1.1f */
+#endif
         }
 
         outerIdx++;

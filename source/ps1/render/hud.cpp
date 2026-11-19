@@ -16,6 +16,20 @@ inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y 
 
 unsigned drawHud(psyqo::Fragments::ChainEntry &bucket, uint32_t *prims, unsigned words) {
     unsigned used = 0, quads = 0, full = 0;
+    /* the iris first: linked first, drawn last (over the HUD); flat black quads (GP0 28h) */
+    for (int i = 0; i < g_srIrisCount; i++) {
+        if (used + 6 > words) {
+            full++;
+            continue;
+        }
+        const SrIrisQuad &o = g_srIris[i];
+        uint32_t *q = prims + used;
+        q[1] = 0x28000000u;
+        for (int k = 0; k < 4; k++) q[2 + k] = xy(o.x[k], o.y[k]);
+        q[0] = (5u << 24) | (bucket.head & 0xffffff);
+        bucket.head = (uint32_t)q & 0xffffff;
+        used += 6;
+    }
     const int n = g_srHudCount;
     /* a bucket's chain runs from its head: link nearest first so the farthest is drawn first */
     for (int i = n - 1; i >= 0; i--) {

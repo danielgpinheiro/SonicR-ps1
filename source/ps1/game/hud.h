@@ -22,8 +22,17 @@ extern int g_srHudCount;
 /* quads the HUD asked for and the console cannot draw (a page or a rectangle the atlas does not hold) */
 extern uint32_t g_srHudMiss;
 
-/* the HUD of this frame (RenderHUD's DrawTimerAndStatus, then DrawPauseOverlay; draw only) -> g_srHudQuads,
- * sorted far to near (stable) */
+/* the fade iris (fade_overlay.c RenderFadeOverlay): 32 black quads at most, corners in the GPU's order, 320 x 240 */
+struct SrIrisQuad {
+    int16_t x[4], y[4];
+};
+#define SR_IRIS_QUADS 32
+extern struct SrIrisQuad g_srIris[SR_IRIS_QUADS];
+extern int g_srIrisCount;
+
+/* the HUD of this frame (RenderHUD's DrawTimerAndStatus, then DrawPauseOverlay, then RenderFadeOverlay while
+ * g_fadeLevel < 0; draw only) -> g_srHudQuads, sorted far to near (stable), and g_srIris; returns the number of
+ * both */
 int sr_hudFrame(void);
 
 #ifdef __cplusplus

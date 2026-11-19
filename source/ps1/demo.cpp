@@ -39,8 +39,11 @@ extern volatile uint32_t g_srShotHold; /* game/testmode.c */
 constexpr unsigned kShotSlots = 16, kHoldFrames = 12;
 /* the camera each held shot drew with: x y z, view rows x / y / z (4.12), the game's far clip, far % */
 extern "C" int g_farClipDepth;
+extern "C" int g_fadeLevel;
 #define g_srShotFar g_farClipDepth
 volatile int32_t g_srShotCam[kShotSlots][14];
+/* per shot: g_fadeLevel, iris quads, HUD quads, prim words left after the HUD, the world's words, its drops */
+volatile int32_t g_srShotHud[kShotSlots][8]; /* + words after the racers, racer faces not drawn: buffer full */
 #endif
 
 extern volatile uint32_t g_srGame;
@@ -78,6 +81,8 @@ constexpr unsigned kPrimBuffers = 2, kPrimWordsHere = 20480;
 constexpr unsigned kPrimBuffers = 2, kPrimWordsHere = kPrimWords;
 #endif
 uint32_t s_prims[kPrimBuffers][kPrimWordsHere];
+/* the HUD's and the iris's share, kept from the 3D passes (96 quads of 10 words + 32 iris quads of 6) */
+constexpr unsigned kHudWords = 1216, kPrim3d = kPrimWordsHere - kHudWords;
 
 /* The texture: 64x64 texels, 4 bits each (16 halfwords a row), at VRAM (640, 0); its 16 colours at (640, 64). */
 /* The system slot (row 0, x 960; tools/ps1/srconv/tex.py SYSTEM_RECT): the font is at (960,0) 64x48, this texture
@@ -284,25 +289,27 @@ void DemoScene::frame() {
             for (unsigned i = 0; i < 9; i++) c[3 + i] = cam.m[i];
         }
 #endif
-        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWordsHere);
+        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrim3d);
+        const unsigned worldWords = g_srWorld[kWdWords];
         {
             /* P08 WP3: the racers after the world, in the same buffer and ordering table */
             static SrRacerDraw racers[SR_RACERS];
             const int nr = sr_racersFrame(racers, cam.far8);
             const unsigned at = g_srWorld[kWdWords];
-            if (nr > 0 && at < kPrimWordsHere)
+            if (nr > 0 && at < kPrim3d)
                 g_srWorld[kWdWords] = at + drawRacers(racers, nr, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
-                                                      kPrimWordsHere - at, cam.far8 * 4);
+                                                      kPrim3d - at, cam.far8 * 4);
         }
+        const unsigned racerWords = g_srWorld[kWdWords];
         {
             /* P08 WP4: rings, ring chasers, collect effects, pickup shadows, footprints */
             static SrQuad bills[256];
             SrObjStats st;
             const int nb = sr_objectsFrame(bills, 256, cam.far8, &st);
             const unsigned at = g_srWorld[kWdWords];
-            if (nb > 0 && at < kPrimWordsHere)
+            if (nb > 0 && at < kPrim3d)
                 g_srWorld[kWdWords] = at + drawQuads(bills, nb, st, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
-                                                     kPrimWordsHere - at);
+                                                     kPrim3d - at);
         }
         /* P08 WP5: the HUD (hud_full.c's layout, draw only) in front of everything: the nearest bucket, m_table[1]
          * (psyqo's insert(.., 0); m_table[0] is the chain's tail, re-linked by GPU::chain); the world, the racers and
@@ -312,6 +319,14 @@ void DemoScene::frame() {
             if (at < kPrimWordsHere)
                 g_srWorld[kWdWords] = at + drawHud(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
         }
+#if SR_TEST
+        if (g_srShotHold && g_srShotHold <= kShotSlots) {
+            volatile int32_t *h = g_srShotHud[g_srShotHold - 1];
+            h[0] = g_fadeLevel, h[1] = g_srIrisCount, h[2] = g_srHudCount, h[3] = (int32_t)kPrimWordsHere - (int32_t)g_srWorld[kWdWords];
+            h[4] = (int32_t)worldWords, h[5] = (int32_t)g_srWorld[kWdDropped];
+            h[6] = (int32_t)racerWords, h[7] = (int32_t)g_srRacerStats[3];
+        }
+#endif
         g_srDrawFrames = g_srDrawFrames + 1;
 #else
         const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWords);

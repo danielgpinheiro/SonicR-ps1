@@ -107,9 +107,28 @@ void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int 
     q->depth = depth;
 }
 
+struct SrIrisQuad g_srIris[SR_IRIS_QUADS];
+int g_srIrisCount;
+
+/* RenderFadeOverlay's quad: corners inner i, outer i, outer i + 1, inner i + 1 (a ring segment) at 640 x 480 ->
+ * the GPU's order (0 1 3 2), halved. The game's outer ring is 2,000 PC pixels from the centre (its sin table is
+ * 16384 for 1): 1,000 console pixels, past the GPU's 11-bit coordinates and its 1023 x 511 polygon size. It is
+ * pulled to a third around the centre (about 333 pixels, outside the screen's corners at 200 and the open inner
+ * ring's 267 x 200): the segments still tile the ring, so the screen shows the same black. */
+void sr_irisQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3)
+{
+    if (g_srIrisCount >= SR_IRIS_QUADS) return;
+    const int cx = g_screenCenterX, cy = g_screenCenterY;
+    x1 = cx + (x1 - cx) / 3, y1 = cy + (y1 - cy) / 3, x2 = cx + (x2 - cx) / 3, y2 = cy + (y2 - cy) / 3;
+    struct SrIrisQuad *q = &g_srIris[g_srIrisCount++];
+    q->x[0] = (int16_t)(x0 >> 1), q->y[0] = (int16_t)(y0 >> 1), q->x[1] = (int16_t)(x1 >> 1), q->y[1] = (int16_t)(y1 >> 1);
+    q->x[2] = (int16_t)(x3 >> 1), q->y[2] = (int16_t)(y3 >> 1), q->x[3] = (int16_t)(x2 >> 1), q->y[3] = (int16_t)(y2 >> 1);
+}
+
 int sr_hudFrame(void)
 {
     g_srHudCount = 0;
+    g_srIrisCount = 0;
     if (g_demoMode == DEMO_NONE) {
         const int vp = (g_isNetworkGame != 0) ? g_localPlayerIndex : 0;
 #ifdef SONICR_ORACLE
@@ -128,5 +147,6 @@ int sr_hudFrame(void)
         for (; j > 0 && g_srHudQuads[j - 1].depth < t.depth; j--) g_srHudQuads[j] = g_srHudQuads[j - 1];
         g_srHudQuads[j] = t;
     }
-    return g_srHudCount;
+    if (g_fadeLevel < 0) RenderFadeOverlay(); /* RenderHUD: the iris, last */
+    return g_srHudCount + g_srIrisCount;
 }

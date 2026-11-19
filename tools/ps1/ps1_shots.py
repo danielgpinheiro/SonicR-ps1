@@ -90,6 +90,11 @@ def main():
         os.remove(tmp)
         print(f"ps1_shots: shot {k} row {row}: camera ({c[0]}, {c[1]}, {c[2]}) far {c[12]} at {c[13]} %, "
               f"preview {ntri} triangles -> {dst}")
+        if "g_srShotHud" in sym:
+            h = struct.unpack_from("<8i", ram, (sym["g_srShotHud"] & 0x1FFFFF) + 32 * (k - 1))
+            print(f"           fade level {h[0]}, iris quads {h[1]}, HUD quads {h[2]}, prim words left {h[3]}, "
+                  f"words after world / racers {h[4]} / {h[6]}, world objects dropped {h[5]}, "
+                  f"racer faces dropped (total) {h[7]}")
     sys.exit(1 if bad else 0)
 
 

@@ -98,6 +98,23 @@ A quad maps to the first region that holds its whole texel rectangle. The system
 64 x 48 plus the HUD atlas below it. The game kinds no longer upload the boot scene's test texture there
 (`demo.cpp`), and `pack_core.c` forbids only the font.
 
+## The fade iris
+
+`RenderFadeOverlay` (`fade_overlay.c`) runs as it is while `g_fadeLevel < 0`, as `RenderHUD` calls it, after the
+pause overlay. Its 32 ring segments go to `sr_irisQuad` (`game/hud.c`) in place of the float `RenderIrisQuad`
+(`SONICR_PS1_CONSOLE`): integer corners, halved, in the GPU's order. `render/hud.cpp` links them first into bucket 1,
+so they are drawn last, over the HUD, as flat black quads (GP0 28h).
+
+The game's outer ring is 2,000 PC pixels from the centre (its sin table has 16384 for 1), 1,000 on the console,
+which is past the GPU's 11-bit coordinates and its 1023 x 511 polygon size. The outer corners are pulled to a third
+around the centre (about 333 pixels), which is still outside the screen's corners (200) and the open inner ring
+(267 x 200). The segments still tile the ring, so the screen shows the same black: closed at a fade level of -219
+and below, opening to nothing at 0 (fade speed 12 a frame).
+
+The 3D passes (world, racers, objects) get the primitive buffer less 1,216 words (`kHudWords`: 96 HUD quads of 10
+words and 32 iris quads of 6). Without that share, the start grid's racers filled the buffer and the closed iris
+was lost (`ps1_shots.sh` records the fade level, the iris and HUD quads, and the words of each pass with each shot).
+
 ## Checks
 
 | Check | Result |
@@ -111,5 +128,9 @@ A quad maps to the first region that holds its whole texel rectangle. The system
 
 - The results screen, the menus and the time-attack checkpoint pictures (`DrawCheckpointComparison`,
   `DrawLapCheckpoint`, `DrawPlayerCheckpoint`: page 18, the mode's own files) come with their phases.
-- `RenderFadeOverlay` (the iris) and the replay "R" (`RenderEnvMappedModel3D`) are not drawn yet (WP6).
+- The replay "R" (`RenderEnvMappedModel3D`) is not drawn yet.
+- The start grid's frames need about 25,000 primitive words (world 11,600, racers 7,700 plus about 500 faces
+  dropped at 12 words) against the game kinds' 20,480 a buffer (two buffers, 160 KiB): racer faces are dropped
+  there (`g_srRacerStats[3]`), most under the closed iris. WP7 sizes the buffers from the whole race's need, per
+  frame, against the D31 reserve.
 - The region lookup is a linear walk over 62 regions per composite quad (about 40 quads a frame); WP7 measures it.
