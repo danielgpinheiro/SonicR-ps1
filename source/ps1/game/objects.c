@@ -7,7 +7,7 @@
  *     MISC00's top row;
  *   - ring chasers (DrawItemBoxD3D, hud_full.c): the 32 rings flying to a racer, the same billboard;
  *   - collect effects (DrawCollectEffectsD3D): 64 entries, their own size and animated UVs; alpha flag 0x10 = half,
- *     0x20 = additive (the sparkles), the rest opaque. Effects on another page than MISC00 are counted, not drawn.
+ *     0x20 = additive (the sparkles), the rest opaque. Effects on another page than MISC00 / MISC01 are counted, not drawn.
  * The fog fade is left out (the console's far cut is nearer, 60 %).
  */
 #include "game/objects.h"
@@ -79,7 +79,11 @@ int sr_objectsFrame(struct SrBill *out, int max, int farDepth8, struct SrObjStat
         struct SrBill *o = &out[n];
         if (!project(e->posX >> 8, (-e->posY) >> 8, e->posZ >> 8, e->billboardSize, farDepth8, o)) continue;
         if (o->depth - 0x48 < 1) continue; /* the game's depth bias (adjZ) */
-        if (e->tpage != (unsigned char)g_tpageCharBase) {
+        /* the particle pages (sonicr_globals.h): 1 = MISC00 (g_tpageCharBase), 2 = MISC01 (g_tpagePlayfield2) */
+        int page;
+        if (e->tpage == (unsigned char)g_tpageCharBase) page = SR_PAGE_MISC00;
+        else if (e->tpage == (unsigned char)g_tpagePlayfield2) page = SR_PAGE_MISC01;
+        else {
             st->effectsOtherPage++;
             continue;
         }
@@ -87,7 +91,7 @@ int sr_objectsFrame(struct SrBill *out, int max, int farDepth8, struct SrObjStat
         const int u = e->uvBaseX + frame * e->uvSpan, v = e->uvBaseY, s = e->uvSpan;
         if (s <= 0 || u + s > 256 || v + s > 256) continue;
         o->u0 = (uint8_t)u, o->u1 = (uint8_t)(u + s - 1), o->v0 = (uint8_t)v, o->v1 = (uint8_t)(v + s - 1);
-        o->page = SR_PAGE_MISC00;
+        o->page = (uint8_t)page;
         const unsigned char a = (unsigned char)e->halfW;
         o->blend = (a & 0x20) ? SR_BLEND_ADD : (a & 0x10) ? SR_BLEND_HALF : SR_BLEND_NONE;
         o->depth -= 0x48; /* drawn in front of the model it belongs to */

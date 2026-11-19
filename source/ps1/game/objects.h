@@ -6,7 +6,7 @@
 extern "C" {
 #endif
 
-enum { SR_PAGE_MISC00 = 0, SR_PAGE_COUNT };
+enum { SR_PAGE_MISC00 = 0, SR_PAGE_MISC01, SR_PAGE_COUNT };
 enum { SR_BLEND_NONE = 0, SR_BLEND_HALF = 1, SR_BLEND_ADD = 2 };
 
 /* A billboard in screen space (320 x 240): rectangle, depth, texels u0..u1 x v0..v1 (inclusive) of a shared page */

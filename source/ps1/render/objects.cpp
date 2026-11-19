@@ -1,7 +1,8 @@
 /*
  * P08 WP4: race objects into the world's ordering table: one textured quad a billboard (game/objects.c gives them
  * in screen space) from a shared page (tools/ps1/srconv/tex.py SHARED_PAGES): MISC00 8-bit at (576, 256), CLUT
- * (0, 508). Half (alpha 0x80) and additive blends are the GPU's modes 0 and 1.
+ * (0, 508); MISC01 4-bit at (704, 256), a 16-colour
+ * CLUT per 64 x 64 cell at (16 * cell, 507). Half (alpha 0x80) and additive blends are the GPU's modes 0 and 1.
  */
 #include "render/objects.hh"
 
@@ -10,8 +11,8 @@ volatile uint32_t g_srObjStats[6]; /* rings, chasers, effects, effects on anothe
 namespace sr {
 
 namespace {
-constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7)};
-constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6};
+constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7), (704 / 64) | (1 << 4)};
+constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6};
 inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y << 16); }
 }  // namespace
 
@@ -30,7 +31,8 @@ unsigned drawBills(const SrBill *b, int n, const SrObjStats &st, psyqo::Fragment
         const uint32_t abr = o.blend == SR_BLEND_ADD ? 1u : 0u;
         q[1] = ((0x2cu | semi) << 24) | 0x808080u;
         q[2] = xy(o.x0, o.y0);
-        q[3] = o.u0 | (uint32_t)o.v0 << 8 | kClut[o.page] << 16;
+        const uint32_t clut = o.page == SR_PAGE_MISC01 ? kClut[o.page] | ((o.v0 >> 6) * 4 + (o.u0 >> 6)) : kClut[o.page];
+        q[3] = o.u0 | (uint32_t)o.v0 << 8 | clut << 16;
         q[4] = xy(o.x1, o.y0);
         q[5] = o.u1 | (uint32_t)o.v0 << 8 | (kTpage[o.page] | abr << 5) << 16;
         q[6] = xy(o.x0, o.y1);
