@@ -8,6 +8,8 @@
  *   - ring chasers (DrawItemBoxD3D, hud_full.c): the 32 rings flying to a racer, the same billboard;
  *   - collect effects (DrawCollectEffectsD3D): 64 entries, their own size and animated UVs; alpha flag 0x10 = half,
  *     0x20 = additive (the sparkles), the rest opaque. Effects on another page than MISC00 / MISC01 are counted, not drawn.
+ *   - particles (DrawOtherParticles, weather.c: rain, snow, splashes, sparkles): 64 entries, w x h halves, texels
+ *     uvX / uvY + uvStep; flag 0x20 additive, 0x10 half, else opaque; on a course page (0, 3) counted, not drawn yet;
  *   - footprints (DrawFootShadows): the 80 ground quads BuildFootShadowQuad leaves behind the racers (5 x 16 slots),
  *     drawn while visible, culled per corner as the game does (behind, far, depth bias 0x1C, back face, all corners
  *     off one edge), the disc at MISC00 (0..31, 48..79), half blend (the game's alpha 0xC0);
@@ -28,6 +30,7 @@
 #include "collect_effect.h"
 #include "sr_imath.h"
 
+extern OtherParticle g_particleArray[]; /* weather.c, 64 */
 extern int g_footShadowCtrl[];
 extern int g_footShadowVerts[];
 extern int g_pickupShadowVerts[];
@@ -49,7 +52,13 @@ static const PickupShadowItem *const kShTables[] = {0, kShIsland, kShCity, kShRu
 #define BILLBOARD_HALF 12
 
 /* camera space of a game position (x, y, z as the game's billboards pass them) -> 0 when culled */
+static int projectWH(int x, int y, int z, int hw, int hh, int farDepth8, struct SrQuad *o);
 static int project(int x, int y, int z, int half, int farDepth8, struct SrQuad *o)
+{
+    return projectWH(x, y, z, half, half, farDepth8, o);
+}
+
+static int projectWH(int x, int y, int z, int hw, int hh, int farDepth8, struct SrQuad *o)
 {
     const int dx = x - g_camIntX, dz = y - g_camIntY, dy = z - g_camIntZ;
     const int cz = (int)(((long long)g_viewMtx02 * dx + (long long)g_viewMtx12 * dz + (long long)g_viewMtx22 * dy) >> 12);
@@ -57,8 +66,8 @@ static int project(int x, int y, int z, int half, int farDepth8, struct SrQuad *
     const int cx = (int)(((long long)g_viewMtx00 * dx + (long long)g_viewMtx10 * dz + (long long)g_viewMtx20 * dy) >> 12);
     const int cy = (int)(((long long)g_viewMtx01 * dx + (long long)g_viewMtx11 * dz + (long long)g_viewMtx21 * dy) >> 12);
     /* 320 x 240: the game's 640 x 480 projection halved (H 256, as the world) */
-    const int x0 = 160 + (256 * (cx - half)) / cz, x1 = 160 + (256 * (cx + half)) / cz;
-    const int y0 = 120 - (256 * (cy + half)) / cz, y1 = 120 - (256 * (cy - half)) / cz;
+    const int x0 = 160 + (256 * (cx - hw)) / cz, x1 = 160 + (256 * (cx + hw)) / cz;
+    const int y0 = 120 - (256 * (cy + hh)) / cz, y1 = 120 - (256 * (cy - hh)) / cz;
     if (x0 > 319 || x1 < 0 || y0 > 239 || y1 < 0) return 0;
     if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
     o->x[0] = o->x[2] = (int16_t)x0, o->x[1] = o->x[3] = (int16_t)x1;
@@ -249,6 +258,27 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
         const unsigned char a = (unsigned char)e->halfW;
         o->blend = (a & 0x20) ? SR_BLEND_ADD : (a & 0x10) ? SR_BLEND_HALF : SR_BLEND_NONE;
         o->depth -= 0x48; /* drawn in front of the model it belongs to */
+        n++;
+        st->effects++;
+    }
+    /* particles */
+    for (int i = 0; i < 64 && n < max; i++) {
+        const OtherParticle *p = &g_particleArray[i];
+        if (!p->active || !p->lifetime) continue;
+        int page;
+        if (p->tpage == (unsigned char)g_tpageCharBase) page = SR_PAGE_MISC00;
+        else if (p->tpage == (unsigned char)g_tpagePlayfield2) page = SR_PAGE_MISC01;
+        else {
+            st->effectsOtherPage++;
+            continue;
+        }
+        struct SrQuad *o = &out[n];
+        if (!projectWH(p->posX >> 8, p->posY >> 8, p->posZ >> 8, p->width, p->height, farDepth8, o)) continue;
+        int u1 = p->uvX + p->uvStep - 1, v1 = p->uvY + p->uvStep - 1;
+        u1 = u1 < 0 ? 0 : u1 > 255 ? 255 : u1, v1 = v1 < 0 ? 0 : v1 > 255 ? 255 : v1;
+        o->u0 = p->uvX, o->v0 = p->uvY, o->u1 = (uint8_t)u1, o->v1 = (uint8_t)v1;
+        o->page = (uint8_t)page;
+        o->blend = (p->flags & 0x20) ? SR_BLEND_ADD : (p->flags & 0x10) ? SR_BLEND_HALF : SR_BLEND_NONE;
         n++;
         st->effects++;
     }
