@@ -238,3 +238,63 @@ the GTE's rotation and projection are a P16 lever. The "R" is drawn only in demo
 triangles 0.6, buckets 0.6. All of P09 so far: the game kind's image ends at `0x801b106c` (315.9 KiB of heap room,
 P08 332.2). Heap peaks of the 14 logs (gametest): courses 1–3 at most 211.2 KiB, courses 4–5 255.1 (WP2's music
 buffer gave 16 KiB back). Counted as D31 counts it: courses 1–3 **9.6 %**, courses 4–5 **7.5 %** (P08: 9.7 / 7.5).
+
+## 5. Blend order, the racers' attached sprites, mask bits, fades (WP5)
+
+**Found missing and added: the racers' attached sprites.** RenderAllCharacterModels draws four sprites with each
+racer (render_char_sprites.c), and the console drew none of them. `game/objects.c` now builds them with the game's
+camera maths, culls, depth biases and fog cut-off (none past 0.9 of the far distance plus the function's addend):
+
+| PC function | What | Texels (MISC00 unless said) | Console |
+|---|---|---|---|
+| `SubmitCharacterSprite` | the curled ball (Sonic, Tails, Knuckles, Super Sonic; animId 1) | 48 × 48 by character | opaque; sorted 16 units further back (below) |
+| `RenderItemSprite` | the held item above the head | 64 × 32 by item | opaque |
+| `RenderPlayerItemEffect` | the water shield / the attractor's gold shield (MISC01, animated) | 64 × 64 | half (the PC's alpha 0x80), the game's flicker under 60 frames |
+| `RenderAirWaterEffect` | the speed gate's ribbon, up to 15 segments from the gate history | 16 × 16 strips | `SR_BLEND_HALF2X`: half, texel × 2 (below) |
+
+- Seen in the logs (test totals `g_srAttachTotals`): balls in `basic_jump` and the attract demos; items, shields
+  and ribbons in races 1–5 and the attract demos.
+- Pictures beside the reference: the water shield on the lake (`race_course1` row 1,864) and the item over it (row
+  1,792) are the same in place, size and blend; Tails' ribbon (attract row 5,434) is the same brown streak.
+- **The ball.** The PC's depth buffer lets the curled model's near parts (spikes, gloves, shoes) show through the
+  sprite; the console sorts whole faces, which sit behind the sprite's plane. Sorted 16 units further back, the
+  console shows the same parts (`basic_jump` row 340).
+- **The ribbon's blend.** ADD_SIGNED white at alpha 0x80 is B / 2 + (T + 1/2) / 2. The GPU's half mode with the texel
+  modulated by 255 gives B / 2 + min(2T, 1) / 2: the same for bright texels, darker for dark ones. An additive
+  constant cannot be limited to the texture's opaque texels, so this is the closest primitive.
+- **Cost** (`race_course1`, DuckStation): objects 54 / 68 lines median / 95th (WP2: 53 / 68).
+
+**Blend list.** Every blended thing of a race, its PC blend, its console mode and where it sits in the frame
+(the ordering table is drawn far to near; "front" = the buckets before the HUD):
+
+| Thing | PC | Console | Place |
+|---|---|---|---|
+| sky, track, decorations | opaque (fog alpha at the far end) | opaque; far band: one half rectangle in the horizon tone (P05) | world buckets |
+| water reflection | ADD_SIGNED rows + additive teal ramp | modulated rows by min(c, 128) + three additive Gouraud bands (WP3) | backdrop bucket |
+| racer, pickup and foot shadows | alpha 0x80 | half | world buckets by depth |
+| ground splashes / leaves | alpha 0x80 | half (HUD atlas splash regions) | world buckets |
+| collect effects, particles | alpha or additive by flag (0x10 / 0x20) | half or additive | world buckets |
+| precipitation | additive | additive (WP2) | world buckets |
+| ball, held item | alpha = fog | opaque, cut at 0.9 far | world buckets |
+| water / gold shield | alpha 0x80 | half | world buckets, in front of the racer |
+| gate ribbon | ADD_SIGNED, alpha 0x80 | half, texel × 2 | world buckets |
+| lightning flash | added to every track and racer vertex | one additive rectangle, mask bit 1 for the HUD (WP2) | front |
+| demo "R" | ADD_SIGNED | modulated + additive triangle (WP4) | front, under the HUD |
+| HUD, iris | opaque (the iris black) | opaque | HUD bucket, iris last |
+
+- **Overlaps.** The water shield (half) over the water's additive bands, with half-blended splashes around it
+  (`race_course1` row 1,864): the same as the reference. Additive over additive (precipitation and the flash)
+  commutes, so its order does not matter. A half-blended thing under the flash gets the whole flash on the console
+  and half of it on the PC: 5 frames a strike, kept.
+
+**Mask bits.** The GPU blends a texel of a semi-transparent primitive only when its CLUT word has bit 15. MISC00,
+MISC01 and the HUD's splash regions carry it on every non-key word; course pages and the other shared pages only on
+opaque black (0x8000). No world face of the PC is blended (only fog alpha and colour-key cut-outs), so no page mixes
+the two. `srconv check` now checks the rule on every pack's CLUT uploads (1,520 words of blended pages and regions,
+83,856 of opaque ones; declaring PLAYER00 blended fails it with 252 words).
+
+**Fades.** The race start and end (`race_course1` rows 0–12 and 3,340–3,355) and the hand-over between attract demos
+(rows 1,086–1,100 and 3,010–3,024) beside the reference: black frames, the iris opening and closing at the same rows
+and size, nothing torn or stale. The attract demos are two-player split screen in the reference; the console draws
+viewport 0 only until P15, so the content inside the iris differs there, not the fade. The few squares in the top-left
+corner of the console's pictures are the test build's shot tag (`ps1_shots.py`), not drawn by the game kinds.

@@ -7,6 +7,10 @@ check  - container: magic, version, size, CRC, section table (formats.parse)
          = byte >> 3, flat rule, decoration indices and UV slots)
        - textures: every face's corner texels read back through the uploaded VRAM (TexRef -> page, CLUT)
          against the source page texel; key texels stay transparent, others never do
+       - mask bits (P09 WP5): the GPU blends a texel of a semi-transparent primitive only when its CLUT word has
+         bit 15 (STP). Every non-key word of the pages drawn blended (MISC00, MISC01: effects, shadows, shields;
+         the HUD atlas's splash regions) has it; the course pages (opaque world faces) and the other shared pages
+         have it only on opaque black (0x8000)
        - limits: course pack against the RAM plan (Factory 561 KiB - 35 KiB strips = 526 KiB, + 18 KiB for the
          decoration pieces of P05, plan D20 = 544 KiB for every course)
 vram   - every rectangle of every course and variant (texture uploads, sky, framebuffers) inside 1024x512
@@ -235,8 +239,39 @@ def run(data, out):
         print(n)
     for f in fails:
         print("FAIL", f)
-    print("check:", "FAIL" if fails else "PASS (container, logic data byte for byte, geometry, textures, limits)")
+    fails += mask_bits(out)
+    print("check:", "FAIL" if fails else "PASS (container, logic data byte for byte, geometry, textures, mask bits, "
+          "limits)")
     return 1 if fails else 0
+
+
+def mask_bits(out):
+    """-> failures: the STP rule of the module docstring, on SHR.PAK and every course's texture packs (rectangles of
+    16 rows or fewer are CLUT uploads: the shared pages' rows, the course's blocks at (0, 240) / (0, 496), the HUD
+    atlas's at (960, 48))"""
+    import hud as H
+    bad, counts = [], {"blended": 0, "opaque": 0}
+    splash = {(r[7], r[8]) for r in H.layout() if r[0].startswith("splash")}
+    blended_at = {cxy for name, (_p, cxy, _d) in T.SHARED_PAGES.items() if name.startswith("MISC")}
+    packs = ["SHR.PAK"] + [f"TEX{cid}{'NS'[vi]}.PAK" for cid in sorted(C.COURSES) for vi in T.variants(cid)]
+    for pk in packs:
+        blob = open(os.path.join(out, pk), "rb").read()
+        _h, s = F.parse(blob)
+        for r in F.unpack_many("Rect", s["RECT"]):
+            if r["h"] > 16:
+                continue
+            words = struct.unpack_from(f"<{r['w'] * r['h']}H", blob, r["offset"])
+            for i, w in enumerate(words):
+                x, y = r["x"] + i % r["w"], r["y"] + i // r["w"]
+                blended = (r["h"] == 1 and (r["x"], y) in blended_at) or (x - x % 16, y) in splash
+                counts["blended" if blended else "opaque"] += 1
+                if w and blended and not w & 0x8000:
+                    bad.append(f"mask bits: {pk} CLUT ({x}, {y}) {w:#06x} blended, no STP")
+                elif not blended and w & 0x8000 and w != 0x8000:
+                    bad.append(f"mask bits: {pk} CLUT ({x}, {y}) {w:#06x} opaque page with STP")
+    print(f"mask bits: {counts['blended']:,} CLUT words of blended pages / regions, {counts['opaque']:,} of opaque "
+          f"ones: " + ("OK" if not bad else f"{len(bad)} failures"))
+    return bad[:20]
 
 
 def rebuild_positions(raw):

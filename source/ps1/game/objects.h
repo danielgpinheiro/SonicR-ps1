@@ -7,7 +7,7 @@ extern "C" {
 #endif
 
 enum { SR_PAGE_MISC00 = 0, SR_PAGE_MISC01, SR_PAGE_HUD, SR_PAGE_COUNT }; /* HUD: the HUD atlas (4-bit, clut) */
-enum { SR_BLEND_NONE = 0, SR_BLEND_HALF = 1, SR_BLEND_ADD = 2 };
+enum { SR_BLEND_NONE = 0, SR_BLEND_HALF = 1, SR_BLEND_ADD = 2, SR_BLEND_HALF2X = 3 }; /* HALF2X: half, texel x 2 */
 
 /* A textured quad in screen space (320 x 240): corners in the GPU's order (top left, top right, bottom left,
  * bottom right of the texel rectangle u0..u1 x v0..v1, inclusive) of a shared page */
@@ -21,6 +21,7 @@ struct SrQuad {
 
 struct SrObjStats {
     uint32_t rings, chasers, effects, effectsOtherPage, footprints, pickupShadows, racerShadows, splashes, precip;
+    uint32_t charSprites, items, shields, trails; /* P09 WP5: the racers' attached sprites */
 };
 
 /* the quads to draw this frame -> count (at most max); farDepth8 = far in world units */

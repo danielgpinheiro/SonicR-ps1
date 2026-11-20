@@ -131,6 +131,91 @@ static void ringUV(struct SrQuad *o)
 
 static int fdiv(int v) { return (v + ((v >> 31) & 0xFFF)) >> 12; } /* the game's signed / 4096 */
 
+/* P09 WP5: the racers' attached sprites (render_char_sprites.c, called by RenderAllCharacterModels). The game's
+ * camera space (g_camOrient, view matrix, its fixmul12), its 640 x 480 rectangle halved, its depth bias, and its fog
+ * alpha's cut-off: none past 0.9 of (the game's far + the function's addend), where the alpha reaches 0. Opaque
+ * below that (the PS1 has no per-quad alpha; the fade between 0.7 and 0.9 is the far band, as for the other
+ * objects). */
+static int fixmul12(int v) { return (v - ((v >> 31) << 12)) >> 12; }
+
+static int attached(const Player *pl, int yOff, int hw, int hh, int bias, int fogAdd, int farDepth8, struct SrQuad *o)
+{
+    const int dx = (pl->posX - g_camOrientX) >> 12, dy = (-(yOff + pl->posY) - g_camOrientY) >> 12,
+              dz = (pl->posZ - g_camOrientZ) >> 12;
+    const int cz = fixmul12(g_viewMtx02 * dx + g_viewMtx12 * dy + g_viewMtx22 * dz);
+    if (cz < 1 || cz > (g_farClipDepth << 3) || cz > farDepth8) return 0;
+    const int cx = fixmul12(g_viewMtx00 * dx + g_viewMtx10 * dy + g_viewMtx20 * dz);
+    const int cy = fixmul12(g_viewMtx01 * dx + g_viewMtx11 * dy + g_viewMtx21 * dz);
+    const int depth = cz - bias;
+    if (depth < 1 || depth * 10 > ((g_farClipDepth << 3) + fogAdd) * 9) return 0;
+    const int x0 = 160 + (256 * (cx - hw)) / cz, x1 = 160 + (256 * (cx + hw)) / cz;
+    const int y0 = 120 - (256 * (cy + hh)) / cz, y1 = 120 - (256 * (cy - hh)) / cz;
+    if (x0 > 319 || x1 < 0 || y0 > 239 || y1 < 0) return 0;
+    if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
+    o->x[0] = o->x[2] = (int16_t)x0, o->x[1] = o->x[3] = (int16_t)x1;
+    o->y[0] = o->y[1] = (int16_t)y0, o->y[2] = o->y[3] = (int16_t)y1;
+    o->depth = depth;
+    return 1;
+}
+
+static void uvRect(struct SrQuad *o, int u, int v, int w, int h, int page, int blend)
+{
+    o->u0 = (uint8_t)u, o->u1 = (uint8_t)(u + w - 1), o->v0 = (uint8_t)v, o->v1 = (uint8_t)(v + h - 1);
+    o->page = (uint8_t)page, o->blend = (uint8_t)blend;
+}
+
+/* RenderAirWaterEffect: the speed gate's ribbon, segment by segment from the position history the gate logic keeps
+ * (g_gateHistoryBuf, read only: the game writes its screen points back into it, the console keeps them local).
+ * ADD_SIGNED white at alpha 0x80 on the PC = half of (texel + 1/2) over the background: here half blended, the texel
+ * at 2x (modulation 255) */
+static int gateTrail(int pi, const Player *pl, int farDepth8, struct SrQuad *out, int max, struct SrObjStats *st)
+{
+    const int cnt = pl->_unk_0x1E6 < 16 ? pl->_unk_0x1E6 : 15;
+    if (cnt <= 0) return 0;
+    const int step = 100 / cnt, fog = (g_farClipDepth << 3) * 9;
+    const char *h = g_gateHistoryBuf + pi * 0x800;
+    /* per history entry: the point (a) and the point raised by remaining + 1 (b), screen and depth; ok when in view */
+    int sx[17][2], sy[17][2], cz[17][2], ok[17][2];
+    int remaining = 100;
+    for (int k = 0; k <= cnt; k++, h += 0x80) {
+        const int dx = *(const int *)(h + 0x14) - g_camIntX, dy = *(const int *)(h + 0x18) - g_camIntY,
+                  dz = *(const int *)(h + 0x1C) - g_camIntZ;
+        for (int b = 0; b < 2; b++) {
+            const int y = b ? dy + remaining + 1 : dy;
+            const int z = fixmul12(g_viewMtx02 * dx + g_viewMtx12 * y + g_viewMtx22 * dz);
+            ok[k][b] = z >= 1 && z <= farDepth8 && z * 10 <= fog;
+            if (!ok[k][b]) continue;
+            const int x = fixmul12(g_viewMtx00 * dx + g_viewMtx10 * y + g_viewMtx20 * dz);
+            const int w = fixmul12(g_viewMtx01 * dx + g_viewMtx11 * y + g_viewMtx21 * dz);
+            sx[k][b] = 160 + (256 * x) / z, sy[k][b] = 120 - (256 * w) / z, cz[k][b] = z;
+        }
+        remaining -= step;
+    }
+    /* the game's quad k: pt0 = entry k (a), pt1 = entry k (b), pt2 = entry k + 1 (b), pt3 = entry k + 1 (a) */
+    int n = 0;
+    for (int k = 0; k < cnt && n < max; k++) {
+        if (!ok[k][0] || !ok[k][1] || !ok[k + 1][0] || !ok[k + 1][1]) continue;
+        const int px[4] = {sx[k][0], sx[k][1], sx[k + 1][1], sx[k + 1][0]};
+        const int py[4] = {sy[k][0], sy[k][1], sy[k + 1][1], sy[k + 1][0]};
+        int l = 0, r = 0, t = 0, bo = 0, x0 = px[0], x1 = px[0], y0 = py[0], y1 = py[0];
+        for (int c = 0; c < 4; c++) {
+            l += px[c] < 0, r += px[c] > 319, t += py[c] < 0, bo += py[c] > 239;
+            x0 = px[c] < x0 ? px[c] : x0, x1 = px[c] > x1 ? px[c] : x1;
+            y0 = py[c] < y0 ? py[c] : y0, y1 = py[c] > y1 ? py[c] : y1;
+        }
+        if (l == 4 || r == 4 || t == 4 || bo == 4 || x1 - x0 > 1023 || y1 - y0 > 511) continue;
+        struct SrQuad *o = &out[n];
+        /* u runs pt0 -> pt3, v pt0 -> pt1: the GPU's order TL TR BL BR = pt0 pt3 pt1 pt2 */
+        static const int8_t gpu[4] = {0, 3, 1, 2};
+        for (int c = 0; c < 4; c++) o->x[c] = (int16_t)px[gpu[c]], o->y[c] = (int16_t)py[gpu[c]];
+        o->depth = (cz[k][0] + cz[k][1] + cz[k + 1][0] + cz[k + 1][1]) >> 2;
+        uvRect(o, (k & 7) << 4, 240, 16, 16, SR_PAGE_MISC00, SR_BLEND_HALF2X);
+        n++;
+        st->trails++;
+    }
+    return n;
+}
+
 static int racerShadow(const Player *player, int farDepth8, struct SrQuad *o)
 {
     int nX, nY, nZ;
@@ -243,7 +328,7 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
 {
     int n = 0;
     st->rings = st->chasers = st->effects = st->effectsOtherPage = st->footprints = st->pickupShadows = st->racerShadows = 0;
-    st->splashes = st->precip = 0;
+    st->splashes = st->precip = st->charSprites = st->items = st->shields = st->trails = 0;
     /* rings */
     if (g_objectStructArray && g_ringSpawnArray && g_raceType != RACE_TIMEATTACK && g_raceSubMode != SUBMODE_TAG) {
         const int *obj = (const int *)g_objectStructArray;
@@ -338,6 +423,48 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
             o->blend = SR_BLEND_ADD;
             n++;
             st->precip++;
+        }
+    }
+    /* P09 WP5: RenderAllCharacterModels' attached sprites, in its order per player */
+    for (int i = 0; i < g_numPlayers && n < max; i++) {
+        const Player *pl = &g_playerBase[i];
+        const int cid = (int)pl->charId;
+        /* SubmitCharacterSprite: 80 x 80 world units, texels 48 x 48 at (charId 48 + 96, 48) (Super Sonic (96, 192)) */
+        if ((cid < CHAR_AMY || cid == CHAR_SUPER_SONIC) && pl->animId == 1 && pl->renderEnabled != 0 &&
+            g_raceOrder[3] != 0 && attached(pl, (int)0xFFFD7000, 0x28, 0x28, 0x18, -24, farDepth8, &out[n])) {
+            if (cid == CHAR_SUPER_SONIC) uvRect(&out[n], 0xC0, 0x60, 48, 48, SR_PAGE_MISC00, SR_BLEND_NONE);
+            else uvRect(&out[n], cid * 48 + 0x60, 0x30, 48, 48, SR_PAGE_MISC00, SR_BLEND_NONE);
+            /* the PC's depth buffer lets the curled model's near parts (spikes, gloves, shoes) through the ball; the
+             * console sorts whole faces, which sit behind the sprite's plane: 16 units further back shows them as
+             * the PC does (basic_jump row 340 beside the reference) */
+            out[n].depth += 16;
+            n++, st->charSprites++;
+        }
+        if (g_raceType == RACE_TIMEATTACK) continue;
+        /* RenderItemSprite: 64 x 32, texels 64 x 32 by item type */
+        if (pl->itemEffectId != 0 && pl->itemHeightMod != 0x0FFFFFFF && n < max &&
+            attached(pl, pl->itemHeightMod, 0x20, 0x10, 0x48, -72, farDepth8, &out[n])) {
+            const int t = (int)pl->itemEffectId - 1;
+            const int v = ((t + ((t >> 31) & 3)) >> 2) * 32 + 0x90, u = ((pl->itemEffectId << 6) - 0x40) & 0xC0;
+            if (v + 32 <= 256) {
+                uvRect(&out[n], u, v, 64, 32, SR_PAGE_MISC00, SR_BLEND_NONE);
+                n++, st->items++;
+            }
+        }
+        /* RenderAirWaterEffect: the gate ribbon (only while the gate logic runs) */
+        if ((pl->_unk_0x78 != 0 || pl->_unk_0x7A != 0) && n < max) n += gateTrail(i, pl, farDepth8, &out[n], max - n, st);
+        /* RenderPlayerItemEffect, after the model: the water shield (< 0) or the attractor's gold shield (> 0, flickers
+         * on even frames under 60 left), alpha 0x80 = half */
+        const int es = pl->itemEffectState;
+        if (es != 0 && pl->effectYMod != 0x0FFFFFFF && n < max && !(es > 0 && es < 0x3C && g_raceOrder[2] != 0) &&
+            attached(pl, (int)0xFFFD7000, 0x30 - pl->effectYMod, pl->effectYMod + 0x30, 0x48, -24, farDepth8, &out[n])) {
+            if (es < 0) uvRect(&out[n], 0x80, 0xB0, 64, 64, SR_PAGE_MISC00, SR_BLEND_HALF);
+            else {
+                const int ph = g_itemEffectAnimPhase;
+                uvRect(&out[n], (ph & 3) << 6, ((ph - ((ph >> 31) << 2)) >> 2) * 64 & 0xFF, 64, 64, SR_PAGE_MISC01,
+                       SR_BLEND_HALF);
+            }
+            n++, st->shields++;
         }
     }
     /* the racers' shadows */
