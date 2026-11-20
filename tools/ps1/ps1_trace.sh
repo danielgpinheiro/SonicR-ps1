@@ -38,7 +38,7 @@ done
 ORACLE=build/oracle/sonicr_oracle
 [ -x $ORACLE ] || make -C source/sdl ORACLE=1 -j8 CC=/usr/bin/clang >/dev/null || exit 2
 REF=build/twin/ref/$(shasum $ORACLE | cut -c1-12)
-if [ ! -s "$REF/$NAME.bin" ] || [ ! -f "$REF/$NAME.sound" ]; then
+if [ ! -s "$REF/$NAME.bin" ] || [ ! -f "$REF/$NAME.sound" ] || [ ! -f "$REF/$NAME.menu" ]; then
     tools/ps1/twin_suite.sh --only "$NAME" >/dev/null 2>&1
     [ -s "$REF/$NAME.bin" ] || { echo "ps1_trace.sh: no oracle trace for $NAME in $REF" >&2; exit 2; }
 fi
@@ -103,7 +103,7 @@ RAM=$(ls "$OUT"/*.ram 2>/dev/null | head -1)
 [ -n "$RAM" ] || { echo "ps1_trace.sh: $NAME: no RAM dump in $OUT" >&2; exit 2; }
 fi
 
-python3 tools/ps1/trace.py ck "$REF/$NAME.bin" "$REF/$NAME.sound" >"$OUT/ref_ck.json"
+python3 tools/ps1/trace.py ck "$REF/$NAME.bin" "$REF/$NAME.sound" "$REF/$NAME.menu" >"$OUT/ref_ck.json"
 python3 - "$NAME" "$RAM" build/ps1/gametest/sonicr.elf "$OUT/ref_ck.json" "$REF/$NAME.bin" "${RING:-}" <<'PY'
 import json, struct, subprocess, sys
 name, ram, elf, refp, reftrace, ring = sys.argv[1:7]
@@ -141,6 +141,12 @@ elif crc != ref["crc"] and rows == ref["rows"]: bad.append(f"trace rows after {l
 if (sbytes, slines, scrc) != (ref["sound_bytes"], ref["sound_lines"], ref["sound_crc"]):
     sf = next((i for i, c in enumerate(ref["sound_ck"]) if sck[i] != c), None)
     bad.append(f"sound log ({slines} lines vs {ref['sound_lines']}; first frames {sf * 256 if sf is not None else '?'}..)")
+# P11: the menu log (selection state by frame: which screen, cursor, track, character)
+mb, ml, mc = words("g_srMenuLog", 3)
+if (mb, ml, mc) != (ref["menu_bytes"], ref["menu_lines"], ref["menu_crc"]):
+    mck = words("g_srMenuCk", 80)
+    mf = next((i for i, c in enumerate(ref["menu_ck"]) if mck[i] != c), None)
+    bad.append(f"menu log ({ml} lines vs {ref['menu_lines']}; first frames {mf * 256 if mf is not None else '?'}..)")
 if ring and ringRows:
     t = tr.Trace(reftrace)
     base = syms["g_srTraceRing"] & 0x1fffff
@@ -173,7 +179,7 @@ st = "exit %d" % (done & 0xff)
 if bad:
     print(f"{name}: FAIL {st}: " + "; ".join(bad))
     sys.exit(1)
-print(f"{name}: PASS ({rows} rows, every 8-row CRC equal, sound log {slines} lines equal; {st})")
+print(f"{name}: PASS ({rows} rows, every 8-row CRC equal, sound log {slines} lines equal, menu log {ml}; {st})")
 PY
 RES=$?
 if [ $PROF -ge 1 ]; then

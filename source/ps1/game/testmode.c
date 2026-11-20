@@ -12,7 +12,8 @@
  *                  (g_srTraceCk), and a ring of kRingRows full rows from g_srTrace[kTrRingAt] on (g_srTraceRing)
  *   OUT/sound.log  the sound log: a running CRC-32 over its bytes, kept at every kSoundStep frames (the CRC of the
  *                  lines of the frames before; g_srSoundCk)
- *   anything else  counted and dropped (oracle.log, menu.log)
+ *   OUT/menu.log   the menu log (P11): the same checkpoints as the sound log (g_srMenuCk, g_srMenuLog)
+ *   anything else  counted and dropped (oracle.log)
  * tools/ps1/trace.py ck computes the same numbers from the oracle's trace and sound log.
  * The run ends in exit() (oracle_exit): g_srTrace[kTrDone] = 0x100 | status; the game's fiber then only yields.
  */
@@ -42,6 +43,8 @@ enum {
 volatile uint32_t g_srTrace[kTrCount];
 volatile uint32_t g_srTraceCk[kTraceCks]; /* [k] = running row CRC after rows 0 .. (k+1)*kTraceStep - 1 */
 volatile uint32_t g_srSoundCk[kSoundCks]; /* [k] = sound CRC of the lines of frames < (k+1)*kSoundStep */
+volatile uint32_t g_srMenuCk[kSoundCks];  /* P11: the same for menu.log */
+volatile uint32_t g_srMenuLog[3];         /* P11: menu.log bytes, lines, CRC */
 uint8_t g_srTraceRing[kRingRows][kRingBytes];
 /* The logic's cost (P07 WP6): scanlines in the game's fiber per race tick (from one trace row to the next; the
  * row and its CRC are included, a few lines), as a histogram and worst / sum / ticks. */
@@ -73,7 +76,7 @@ static void heapMark(void)
 }
 
 /* ---- the sink device ---- */
-enum { kSinkTrace = 1, kSinkSound, kSinkOther };
+enum { kSinkTrace = 1, kSinkSound, kSinkMenu, kSinkOther };
 static struct {
     uint8_t hdr[12];
     unsigned hdrHave, textLen, textHave;
@@ -84,12 +87,18 @@ static struct {
     char field[16];
     unsigned fieldLen;
 } s_tr;
-static struct {
+/* a log whose lines start with their frame number (sound.log, menu.log): a running CRC with checkpoints by frame */
+struct LineLog {
     uint32_t crc;
     long lineFrame; /* frame number of the line being written (-1: at a line start) */
     unsigned nextCk;
     int inNumber;
-} s_snd = {0, -1, 0, 0};
+    volatile uint32_t *ck;    /* the checkpoints */
+    volatile uint32_t *bytes, *lines, *crcOut;
+};
+static struct LineLog s_snd = {0, -1, 0, 0, g_srSoundCk, &g_srTrace[kTrSoundBytes], &g_srTrace[kTrSoundLines],
+                               &g_srTrace[kTrSoundCrc]};
+static struct LineLog s_menu = {0, -1, 0, 0, g_srMenuCk, &g_srMenuLog[0], &g_srMenuLog[1], &g_srMenuLog[2]};
 
 static void *sinkOpen(const char *path, int write, long *size)
 {
@@ -97,6 +106,7 @@ static void *sinkOpen(const char *path, int write, long *size)
     if (!write || strncmp(path, "OUT/", 4) != 0) return NULL;
     if (!strcmp(path + 4, "t.bin")) return (void *)(uintptr_t)kSinkTrace;
     if (!strcmp(path + 4, "sound.log")) return (void *)(uintptr_t)kSinkSound;
+    if (!strcmp(path + 4, "menu.log")) return (void *)(uintptr_t)kSinkMenu;
     return (void *)(uintptr_t)kSinkOther;
 }
 
@@ -173,46 +183,46 @@ static void traceWrite(const uint8_t *p, unsigned n)
     }
 }
 
-static void soundCheckpoints(long frame)
+static void logCheckpoints(struct LineLog *l, long frame)
 {
-    while (frame >= (long)(s_snd.nextCk + 1) * kSoundStep && s_snd.nextCk < kSoundCks)
-        g_srSoundCk[s_snd.nextCk++] = s_snd.crc;
+    while (frame >= (long)(l->nextCk + 1) * kSoundStep && l->nextCk < kSoundCks) l->ck[l->nextCk++] = l->crc;
 }
 
-static void soundWrite(const uint8_t *p, unsigned n)
+static void logWrite(struct LineLog *l, const uint8_t *p, unsigned n)
 {
     for (unsigned i = 0; i < n; i++) {
         const uint8_t c = p[i];
-        if (s_snd.lineFrame < 0) { /* a line starts: its frame number decides the checkpoints before it */
-            s_snd.lineFrame = 0;
-            s_snd.inNumber = 1;
+        if (l->lineFrame < 0) { /* a line starts: its frame number decides the checkpoints before it */
+            l->lineFrame = 0;
+            l->inNumber = 1;
         }
-        if (s_snd.inNumber) {
-            if (c >= '0' && c <= '9') s_snd.lineFrame = s_snd.lineFrame * 10 + (c - '0');
+        if (l->inNumber) {
+            if (c >= '0' && c <= '9') l->lineFrame = l->lineFrame * 10 + (c - '0');
             else {
-                s_snd.inNumber = 0;
-                soundCheckpoints(s_snd.lineFrame);
+                l->inNumber = 0;
+                logCheckpoints(l, l->lineFrame);
                 /* the line's bytes so far (its number) were not yet in the CRC: add them now */
                 char num[16];
-                int k = snprintf(num, sizeof(num), "%ld", s_snd.lineFrame);
-                s_snd.crc = sr_crc32((const uint8_t *)num, (uint32_t)k, s_snd.crc);
+                int k = snprintf(num, sizeof(num), "%ld", l->lineFrame);
+                l->crc = sr_crc32((const uint8_t *)num, (uint32_t)k, l->crc);
             }
         }
-        if (!s_snd.inNumber) s_snd.crc = sr_crc32(&c, 1, s_snd.crc);
-        g_srTrace[kTrSoundBytes]++;
+        if (!l->inNumber) l->crc = sr_crc32(&c, 1, l->crc);
+        (*l->bytes)++;
         if (c == '\n') {
-            g_srTrace[kTrSoundLines]++;
-            s_snd.lineFrame = -1;
+            (*l->lines)++;
+            l->lineFrame = -1;
         }
     }
-    g_srTrace[kTrSoundCrc] = s_snd.crc;
+    *l->crcOut = l->crc;
 }
 
 static long sinkWrite(void *h, const void *buf, long n)
 {
     switch ((uintptr_t)h) {
     case kSinkTrace: traceWrite((const uint8_t *)buf, (unsigned)n); break;
-    case kSinkSound: soundWrite((const uint8_t *)buf, (unsigned)n); break;
+    case kSinkSound: logWrite(&s_snd, (const uint8_t *)buf, (unsigned)n); break;
+    case kSinkMenu: logWrite(&s_menu, (const uint8_t *)buf, (unsigned)n); break;
     default: g_srTrace[kTrDropped] += (uint32_t)n; break;
     }
     return n;
@@ -224,7 +234,8 @@ static const sr_fdev kSink = {sinkOpen, NULL, sinkWrite, NULL};
 static void endRun(int status)
 {
     g_srPcGate &= ~2u;
-    soundCheckpoints(1L << 30); /* the checkpoints after the last line */
+    logCheckpoints(&s_snd, 1L << 30); /* the checkpoints after the last line */
+    logCheckpoints(&s_menu, 1L << 30);
     heapMark();
     g_srTrace[kTrDone] = 0x100u | (uint32_t)(status & 0xff);
     for (;;) sr_consoleYield();

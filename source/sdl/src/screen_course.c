@@ -641,7 +641,7 @@ int MultiPlayerScreen(void)
         /* Poll for new players joining — 0x489231-0x48923B
          * PollForPlayerJoin calls PollAllInputDevices internally.
          * We must pump SDL events first so g_diKeyboardState is fresh. */
-#ifdef SONICR_SDL
+#if defined(SONICR_SDL) || defined(SONICR_PS1_CONSOLE) /* P11: the console's keys come from platform_poll_events too */
         platform_poll_events(g_diKeyboardState, 256);
 #endif
         g_modelRotation = PollForPlayerJoin(g_modelRotation);

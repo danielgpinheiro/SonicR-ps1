@@ -2,6 +2,8 @@
 """Input script that drives the front end from boot into a Grand Prix race.
 
   menu_script.py gp --course N [--char-presses K]   > script.txt
+  menu_script.py tour                               > script.txt   (P11: every in-scope menu screen, then a race)
+  menu_script.py roundtrip N                        > script.txt   (P11: N x Grand Prix race -> pause -> quit)
 
 course: 1 Resort Island, 2 Radical City, 3 Regal Ruin, 4 Reactive Factory, 5 Radiant Emerald
         (5 needs the game's --unlock switch: oracle.sh --unlock).
@@ -16,6 +18,46 @@ Lines are "first-frame frame-count pad0 pad1 pad2 pad3" (hex pad words, pad_bits
 import sys
 
 START, JUMP, RIGHT = 0x0800, 0x0400, 0x8000
+BUTTON = dict(S=0x0800, J=0x0400, A=0x0100, U=0x1000, D=0x2000, L=0x4000, R=0x8000)
+
+
+def tour():
+    """Title, mode select (Left / Right), Options (Up / Down: Times, Load/Save, the Graphics, Sound, Controls and Game
+    pages; a page returns with its own item under the cursor, a screen with the cursor on Times), the Time Attack and
+    VS menus, then Grand Prix: character select (Right, Right, Left, Left: Sonic), course select (Resort Island) and
+    the race's first 500 frames. Found with the oracle's stdout.txt (the screens' DebugLog lines) and sound.log (a
+    move is effect 0x01, a confirm 0x02, a back 0x00)."""
+    n, sc = 40, 220  # frames after a move, after a screen change
+    steps = [("S", 120)] + [("R", n)] * 4 + [("J", sc)]          # title -> mode select -> Options
+    steps += [("J", sc), ("A", sc)]                               # Times (ranking) and back
+    steps += [("D", n), ("J", sc), ("A", sc)]                     # Load / Save and back
+    steps += [("D", n), ("D", n), ("J", n), ("A", n)]             # the Graphics page and back
+    for _ in (3, 4, 5):                                           # the Sound, Controls and Game pages
+        steps += [("D", n), ("J", n), ("A", n)]
+    steps += [("D", n), ("D", n), ("J", sc)]                      # Back: mode select, on Options
+    steps += [("L", n)] * 3 + [("J", sc), ("A", sc)]              # the Time Attack menu and back
+    steps += [("R", n), ("J", sc), ("A", sc)]                     # the VS menu and back
+    steps += [("L", n), ("L", n), ("J", sc)]                      # Grand Prix -> character select
+    steps += [("R", n), ("R", n), ("L", n), ("L", n), ("J", 160)]  # characters, back to Sonic
+    steps += [("R", n), ("L", n), ("J", sc)]                      # courses, back to Resort Island
+    f, out = 400, ["# front end tour (menu_script.py tour)"]
+    for b, w in steps:
+        out.append(f"{f} 4 {BUTTON[b]:04x}")
+        f += w
+    out.append(f"{f + 200} 300 {BUTTON['A']:04x}")               # accelerate once the countdown has ended
+    return out, f + 700
+
+
+def roundtrip(count):
+    """Grand Prix on Resort Island with Sonic, accelerate, pause (Start), Down twice to Quit, Start: back to mode
+    select, cursor on Grand Prix; the next one starts 1,000 frames later."""
+    out, c = [f"# {count} x Grand Prix -> race -> pause -> quit (menu_script.py roundtrip {count})", f"400 4 {START:04x}"], 500
+    for _ in range(count):
+        out += [f"{c} 4 {JUMP:04x}", f"{c + 80} 4 {JUMP:04x}", f"{c + 220} 4 {JUMP:04x}",
+                f"{c + 480} 120 {BUTTON['A']:04x}", f"{c + 600} 4 {START:04x}", f"{c + 640} 4 {BUTTON['D']:04x}",
+                f"{c + 680} 4 {BUTTON['D']:04x}", f"{c + 720} 4 {START:04x}"]
+        c += 1000
+    return out, c + 200
 
 
 def gp(course, char_presses):
@@ -34,6 +76,10 @@ def gp(course, char_presses):
 
 
 def main(argv):
+    if len(argv) >= 2 and argv[1] in ("tour", "roundtrip"):
+        out, end = tour() if argv[1] == "tour" else roundtrip(int(argv[2]) if len(argv) > 2 else 10)
+        print("\n".join(out + [f"# keys: frames={end}"]))
+        return 0
     if len(argv) < 2 or argv[1] != "gp":
         print(__doc__)
         return 64

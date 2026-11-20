@@ -36,7 +36,7 @@ PS1SIM=1` → `build/twin/sonicr_twin` (`SAN=1`: `build/twin-san`). It needs the
 (`srconv.py all`). Report: `docs/ps1/p06-report.md`.
 
 ```bash
-tools/ps1/twin_suite.sh [--build] [--only NAME] [--keep]   # every input log + attract: trace and sound log = oracle
+tools/ps1/twin_suite.sh [--build] [--only NAME] [--keep]   # every input log + attract: trace, sound log and menu log (P11) = oracle
 TWIN_BIN=build/twin-san/sonicr_twin tools/ps1/twin_suite.sh # the same on the sanitizer twin
 tools/ps1/twin/mathcheck.sh [MILLIONS]                     # source/ps1/sr_imath.c vs the oracle's expressions
 tools/ps1/check_link.sh --twin [--keep]                    # MIPS sizes; fails on float outside twin/float_allow.txt
@@ -68,7 +68,7 @@ python3 tools/ps1/trace.py ck TRACE SOUND                           # the check 
   are not on it: `MUSIC.SZ` gives their sizes and the CD device serves them as zeros (CD audio is P10).
 - `ps1_trace.sh` writes the run to the disc's `SRTEST` directory (`RUN.TXT` = the oracle's run file, `INPUT.TXT`,
   `ARGS.TXT`, optional `RING.TXT` / `PROF.TXT`), masters the gametest disc, runs it headless and reads from the RAM
-  dump: a CRC-32 of the trace every 8 rows, of the sound log every 256 frames, the row count, the done word
+  dump: a CRC-32 of the trace every 8 rows, of the sound log and (P11) the menu log every 256 frames, the row count, the done word
   (`source/ps1/game/testmode.c`). They are compared with `trace.py ck` of the oracle's cached trace. On a
   mismatch it names the first 8-row block; `--ring ROW` keeps 8 full rows from there and prints the fields that
   differ. Ticks run back to back (not paced by the vertical blank): a full race takes 2–4 minutes.

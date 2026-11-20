@@ -8,7 +8,7 @@
   trace.py summary F               per race: ticks, laps and progress of each racer
   trace.py path F [--racer N] [--every N] [--race N]
                                    one lap of a racer's line, for the oracle's autopilot
-  trace.py ck F SOUND              the console's check numbers (source/ps1/game/testmode.c) as JSON: header CRC,
+  trace.py ck F SOUND [MENU]            the console's check numbers (source/ps1/game/testmode.c) as JSON: header CRC,
                                    row size, rows, CRC-32 of the rows (running, every 8 rows), sound-log CRC (at
                                    every 256 frames), bytes and lines
 
@@ -193,20 +193,25 @@ def cmd_ck(args):
         crc = zlib.crc32(t.body[i * size:(i + 1) * size], crc)
         if (i + 1) % TRACE_STEP == 0 and len(cks) < TRACE_CKS:
             cks.append(crc)
-    scrc, sck, nbytes, nlines = 0, [], 0, 0
-    with open(args[1], "rb") as f:
-        for line in f.read().splitlines(keepends=True):
-            frame = int(line.split(b" ", 1)[0])
-            while frame >= (len(sck) + 1) * SOUND_STEP and len(sck) < SOUND_CKS:
-                sck.append(scrc)
-            scrc = zlib.crc32(line, scrc)
-            nbytes += len(line)
-            nlines += line.endswith(b"\n")
-    while len(sck) < SOUND_CKS:
-        sck.append(scrc)
-    print(json.dumps({"header_crc": zlib.crc32(data[12:12 + hlen]), "row_bytes": size, "rows": t.rows, "crc": crc,
-                      "trace_ck": cks, "sound_bytes": nbytes, "sound_lines": nlines, "sound_crc": scrc,
-                      "sound_ck": sck}))
+    def line_log(path):  # = testmode.c logWrite: a running CRC, checkpoints by the lines' frame numbers
+        lcrc, lck, nbytes, nlines = 0, [], 0, 0
+        with open(path, "rb") as f:
+            for line in f.read().splitlines(keepends=True):
+                frame = int(line.split(b" ", 1)[0])
+                while frame >= (len(lck) + 1) * SOUND_STEP and len(lck) < SOUND_CKS:
+                    lck.append(lcrc)
+                lcrc = zlib.crc32(line, lcrc)
+                nbytes += len(line)
+                nlines += line.endswith(b"\n")
+        while len(lck) < SOUND_CKS:
+            lck.append(lcrc)
+        return nbytes, nlines, lcrc, lck
+    nbytes, nlines, scrc, sck = line_log(args[1])
+    out = {"header_crc": zlib.crc32(data[12:12 + hlen]), "row_bytes": size, "rows": t.rows, "crc": crc,
+           "trace_ck": cks, "sound_bytes": nbytes, "sound_lines": nlines, "sound_crc": scrc, "sound_ck": sck}
+    if len(args) > 2:  # P11: the menu log (ck TRACE SOUND [MENU])
+        out["menu_bytes"], out["menu_lines"], out["menu_crc"], out["menu_ck"] = line_log(args[2])
+    print(json.dumps(out))
 
 
 def main(argv):
