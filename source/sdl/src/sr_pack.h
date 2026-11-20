@@ -31,6 +31,8 @@ const uint8_t *sr_courseSection(uint32_t id, uint32_t *size);
 #define SR_KEYM_BYTES (120u * 32u * 4u)
 void sr_courseKeyLoad(int course, int snow);
 const uint32_t *sr_courseKeyMask(void);   /* null when the course has none */
+/* P09 (console): TintTrackGourauds on the loaded course pack's vertex colours (ps1/game/sr_course.c) */
+void sr_courseTint(int tintR, int tintG, int tintB);
 
 #endif
 #endif

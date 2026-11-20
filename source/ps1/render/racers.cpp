@@ -81,8 +81,9 @@ void transform(const SrCharVertex *v, unsigned n, uint32_t *xy, int32_t *z) {
     }
 }
 
-/* 15-bit colour -> GPU colour (128 = the texel as it is, as the world's) */
-inline uint32_t gpuColour(uint32_t w) { return ((w & 31) << 2) | ((w & 0x3e0) << 5) | ((w & 0x7c00) << 8); }
+/* the tinted lighting byte as the GPU colour (P09): the PC draws texel + colour - 1/2 (ADD_SIGNED), the GPU
+ * texel x colour / 128, so 128 = the texel as it is in both (docs/ps1/look.md) */
+inline uint32_t gpuColour(uint32_t w) { return ((w & 31) << 3) | ((w & 0x3e0) << 6) | ((w & 0x7c00) << 9); }
 
 void codes(unsigned first, unsigned n, int32_t farSz) {
     for (unsigned i = first; i < first + n; i++) {
@@ -235,7 +236,7 @@ unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *o
                     for (int c = 0; c < 32; c++) {
                         int b = (c << 3 | c >> 2) + t[k];
                         b = b < 0 ? 0 : b > 255 ? 255 : b;
-                        s_tint[k][c] = (uint32_t)(b >> 1) << (8 * k);
+                        s_tint[k][c] = (uint32_t)b << (8 * k);
                     }
                 s_tintKey = key;
             }

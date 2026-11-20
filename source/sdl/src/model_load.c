@@ -16,6 +16,9 @@
 static uint32_t __attribute__((aligned(32))) s_grdStorage[11208];
 #endif
 #include "sonicr_paths.h"
+#ifdef SONICR_PS1_CONSOLE
+#include "sr_pack.h" /* sr_courseTint (P09) */
+#endif
 
 /* Forward declarations */
 void LoadModelData(const char *filename);
@@ -743,6 +746,9 @@ static int ClampColor13(int val) {
 void TintTrackGourauds(int tintR, int tintG, int tintB)
 {
 #ifdef SR_NODRAW
+#ifdef SONICR_PS1_CONSOLE
+    sr_courseTint(tintR, tintG, tintB); /* P09: the same rule on the course pack's colours (ps1/game/sr_course.c) */
+#endif
     (void)tintR; (void)tintG; (void)tintB;
     return; /* P07 D27: vertex colours are draw-only (the front-end scenes' vertices are not kept) */
 #endif

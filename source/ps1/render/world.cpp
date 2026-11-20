@@ -202,7 +202,8 @@ int32_t s_zRam[kMaxVerts + 3];
 uint32_t *s_xy = s_xySp;
 int32_t *s_z = s_zSp;
 
-inline uint32_t gpuColour(uint32_t w) { return ((w & 31) << 2) | ((w & 0x3e0) << 5) | ((w & 0x7c00) << 8); }
+/* the pack's colours after sr_courseTint (P09): GPU colour >> 3 per channel, 128 = the texel as it is, up to 248 */
+inline uint32_t gpuColour(uint32_t w) { return ((w & 31) << 3) | ((w & 0x3e0) << 6) | ((w & 0x7c00) << 9); }
 inline int sx(uint32_t xy) { return (int16_t)(xy & 0xffff); }
 inline int sy(uint32_t xy) { return (int32_t)xy >> 16; }
 /* A texture reference as GP0 words (pack v4): uv0 | CLUT, uv1 | texpage, uv2 | uv3 << 16. TREF is word-aligned. */

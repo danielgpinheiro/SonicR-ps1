@@ -25,15 +25,16 @@
 #define NCLIP cop2 0x01400006
 #define DPCS cop2 0x0780010
 
-/* dst = the GPU colour of a 15-bit colour (r | g << 5 | b << 10): 5 bits per channel, << 2 (128 = 1.0) */
+/* dst = the GPU colour of a 15-bit colour (r | g << 5 | b << 10): 5 bits per channel, << 3 (128 = 1.0, up to 248;
+ * P09: the pack's colours after sr_courseTint) */
 .macro CONV dst, src, tmp
     andi \dst, \src, 0x1f
-    sll \dst, \dst, 2
+    sll \dst, \dst, 3
     andi \tmp, \src, 0x3e0
-    sll \tmp, \tmp, 5
+    sll \tmp, \tmp, 6
     or \dst, \dst, \tmp
     andi \tmp, \src, 0x7c00
-    sll \tmp, \tmp, 8
+    sll \tmp, \tmp, 9
     or \dst, \dst, \tmp
 .endm
 

@@ -19,6 +19,10 @@ static uint32_t s_generation; /* course loads so far: the renderer binds again a
 static uint32_t s_keyMask[SR_KEYM_BYTES / 4];
 static int s_keyValid;
 static struct SrSkyStats s_sky;
+static int s_tinted; /* sr_courseTint ran on this pack */
+#ifdef SONICR_ORACLE
+volatile uint32_t g_srTintLines;
+#endif
 
 static void stopWith(const char *what, const char *path, unsigned code)
 {
@@ -56,8 +60,53 @@ const uint8_t *sr_courseLoad(int course)
     snprintf(path, sizeof(path), "CRS%d.PAK", course);
     readPack(path, SRPK_KIND_COURSE, arena, room);
     s_pack = arena;
+    s_tinted = 0;
     s_generation++;
     return s_pack;
+}
+
+/* One 15-bit colour (the file's byte >> 3 per channel, srconv rgb15) through TintTrackGourauds: the game stores a
+ * byte b as b * 0x2000 + 0x1000 and adds s * 0x2000 + 0x1000, i.e. b + s + 1, clamped to 0..255 (ClampColor13). The
+ * PC then draws texel + colour - 1/2 (ADD_SIGNED); the GPU modulates, texel x colour / 128, so the result is the GPU
+ * colour itself: 128 = the texel as it is in both (look.md), up to 2x. Stored as that colour >> 3 (the world expands
+ * << 3). */
+static uint16_t tintColour(uint16_t w, const int *add)
+{
+    uint16_t out = 0;
+    for (int k = 0; k < 3; k++) {
+        int b = (int)((w >> (5 * k)) & 31) * 8 + 4 + add[k]; /* the byte the pack kept, mid-step */
+        b = b < 0 ? 0 : b > 255 ? 255 : b;
+        out |= (uint16_t)(b >> 3) << (5 * k);
+    }
+    return out;
+}
+
+/* P09 WP1: the game's TintTrackGourauds (model_load.c) on the course pack, once per load: every track and decoration
+ * vertex colour and every strip face's flat colour. The ground grid is not a gouraud model (the PC draws it with
+ * MODULATE in 0xE0: texel x 0.88), so its colour becomes the GPU's 112 in the same << 3 expansion. */
+void sr_courseTint(int tintR, int tintG, int tintB)
+{
+    if (!s_pack || s_tinted) return;
+    s_tinted = 1;
+#ifdef SONICR_ORACLE
+    const uint16_t h0 = *(volatile uint16_t *)0xBF801110; /* root counter 1: horizontal blanks (psyqo's mode) */
+#endif
+    const int t[3] = {tintR, tintG, tintB};
+    int add[3];
+    for (int k = 0; k < 3; k++) add[k] = ((tintR | tintG | tintB) ? (t[k] - 0x80) / 8 : 0) + 0x1D + 1;
+    uint32_t n = 0;
+    struct SrVertex *v = (struct SrVertex *)sr_courseSection(SR_SEC('P', 'V', 'T', 'X'), &n);
+    for (uint32_t i = 0; v && i < n / sizeof(*v); i++) v[i].rgb = tintColour(v[i].rgb, add);
+    v = (struct SrVertex *)sr_courseSection(SR_SEC('D', 'V', 'T', 'X'), &n);
+    for (uint32_t i = 0; v && i < n / sizeof(*v); i++) v[i].rgb = tintColour(v[i].rgb, add);
+    struct SrStripFace *f = (struct SrStripFace *)sr_courseSection(SR_SEC('P', 'F', 'A', 'C'), &n);
+    for (uint32_t i = 0; f && i < n / sizeof(*f); i++)
+        if (f[i].flags & 0x80) f[i].flat = tintColour(f[i].flat, add);
+    struct SrGridInfo *g = (struct SrGridInfo *)sr_courseSection(SR_SEC('G', 'R', 'I', 'D'), &n);
+    if (g && n >= sizeof(*g)) g->rgb = (uint16_t)(14u | 14u << 5 | 14u << 10);
+#ifdef SONICR_ORACLE
+    g_srTintLines = (uint16_t)(*(volatile uint16_t *)0xBF801110 - h0); /* gametest: the pass's cost, scanlines */
+#endif
 }
 
 const uint8_t *sr_coursePack(uint32_t *generation)
