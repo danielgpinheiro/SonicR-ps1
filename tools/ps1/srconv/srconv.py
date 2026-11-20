@@ -10,6 +10,7 @@ usage: srconv.py all    [--data DIR] [--out DIR]     every course: geometry, tex
        srconv.py header                              write source/ps1/gen/srpack.h
        srconv.py chars                               racer packs CHR0-9.PAK and the shared pages SHR.PAK (P08)
        srconv.py doc                                 print the format tables for docs/ps1/asset-format.md
+       srconv.py sound [--twice] [--preview DIR]     effects bank SFX.BNK, replay clips RPL1-6.BNK, gen/srsound.h (P10)
 
 Inputs: the user's data (default ../SonicR_Data from the repository root, verified by tools/ps1/check_data.sh).
 Outputs: build/ps1data/ (ignored by git): CRSn.PAK, TEXnN.PAK / TEXnS.PAK, SKYnTW.PAK (T = D day, N night,
@@ -338,6 +339,8 @@ def main():
     ap.add_argument("--pose", type=int, default=0, help="preview: row of tests/ps1/poses/courseN.csv")
     ap.add_argument("--far", type=int, default=60, help="preview: far distance in %% of the pose's")
     ap.add_argument("--png", help="preview: output picture (game pixels: scratch directory only)")
+    ap.add_argument("--twice", action="store_true", help="sound: encode twice and compare (determinism)")
+    ap.add_argument("--preview-dir", dest="preview_dir", help="sound: decoded WAVs to listen to (scratch directory only)")
     a = ap.parse_args()
     a.n = int(a.rest[0]) if a.rest and a.cmd in ("course", "preview") else None
     if a.cmd == "header":
@@ -387,6 +390,34 @@ def main():
         with open(os.path.join(a.out, "srconv_chars.log"), "w") as fh:
             fh.write("\n".join(lines) + "\n")
         sys.exit(1 if fails else 0)
+    if a.cmd == "sound":
+        import sound
+        import zlib
+        check_data(a.data)
+        os.makedirs(a.out, exist_ok=True)
+        bank, rows, clips, log = sound.build(a.data)
+        if a.twice:
+            b2, _, c2, _ = sound.build(a.data)
+            same = b2 == bank and [c for c, _ in c2] == [c for c, _ in clips]
+            log.append(f"determinism: {'two encodes identical' if same else 'DIFFERENT'}")
+            if not same:
+                print("\n".join(log))
+                sys.exit(1)
+        ok = sound.check(bank, clips, log)
+        write(a.out, "SFX.BNK", bank)
+        for i, (c, _) in enumerate(clips):
+            write(a.out, f"RPL{i + 1}.BNK", c)
+        p = os.path.join(REPO, "source/ps1/gen/srsound.h")
+        with open(p, "w") as fh:
+            fh.write(sound.header_c(bank, rows, clips))
+        log.append(f"{p}; SFX.BNK {len(bank)} B crc {zlib.crc32(bank) & 0xFFFFFFFF:08x}")
+        if a.preview_dir:
+            sound.preview(a.data, bank, rows, clips, a.preview_dir)
+            log.append(f"listening set in {a.preview_dir}")
+        print("\n".join(log))
+        with open(os.path.join(a.out, "srconv_sound.log"), "w") as fh:
+            fh.write("\n".join(log) + "\n")
+        sys.exit(0 if ok else 1)
     if a.cmd == "check":
         import check
         sys.exit(check.run(a.data, a.out))
