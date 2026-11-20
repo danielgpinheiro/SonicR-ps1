@@ -20,18 +20,22 @@ mkdir -p "$W" "$(dirname "$OUT")"
 UNLOCK=
 [ "$C" = 5 ] && UNLOCK=--unlock
 RACER=${RACER:-2}
+# KEYS="weather=1 tod=3" (P09): run keys of the whole recording (idle, autopilot and replay runs), written into the
+# log as a "# keys:" line, which tools/ps1/logkeys.sh gives every later run of it
+KEYS=${KEYS:-}
 
 python3 tools/ps1/menu_script.py gp --course "$C" > "$W/menu.txt" || exit 4
-tools/ps1/oracle.sh --tag rec-idle-c$C $UNLOCK --timeout 300 -- frames=9000 input="$W/menu.txt" trace=t.bin >/dev/null || exit 1
+tools/ps1/oracle.sh --tag rec-idle-c$C $UNLOCK --timeout 300 -- frames=9000 input="$W/menu.txt" trace=t.bin $KEYS >/dev/null || exit 1
 python3 tools/ps1/trace.py path "build/oracle/runs/rec-idle-c$C/t.bin" --racer "$RACER" > "$W/path.txt" || exit 1
 tools/ps1/oracle.sh --tag rec-bot-c$C $UNLOCK --timeout 300 -- frames=30000 input="$W/menu.txt" trace=t.bin \
-    autopilot=1 path="$W/path.txt" record=record.txt stop_at_finish=1 "$@" >/dev/null || exit 1
+    autopilot=1 path="$W/path.txt" record=record.txt stop_at_finish=1 $KEYS "$@" >/dev/null || exit 1
 {
     echo "# Grand Prix, course $C, full race recorded by tools/ps1/record_race.sh (autopilot on racer $RACER's line)."
-    echo "# Run with: tools/ps1/oracle.sh $UNLOCK -- input=<this file> trace=t.bin stop_at_finish=1"
+    echo "# Run with: tools/ps1/oracle.sh $UNLOCK -- input=<this file> trace=t.bin stop_at_finish=1${KEYS:+ $KEYS}"
+    [ -n "$KEYS" ] && echo "# keys: $KEYS"
     cat "build/oracle/runs/rec-bot-c$C/record.txt"
 } > "$OUT"
-tools/ps1/oracle.sh --tag rec-replay-c$C $UNLOCK --timeout 300 -- frames=30000 input="$OUT" trace=t.bin stop_at_finish=1 >/dev/null || exit 1
+tools/ps1/oracle.sh --tag rec-replay-c$C $UNLOCK --timeout 300 -- frames=30000 input="$OUT" trace=t.bin stop_at_finish=1 $KEYS >/dev/null || exit 1
 python3 tools/ps1/trace.py summary "build/oracle/runs/rec-replay-c$C/t.bin" | head -2
 python3 tools/ps1/trace.py diff "build/oracle/runs/rec-bot-c$C/t.bin" "build/oracle/runs/rec-replay-c$C/t.bin" || exit 1
 LAPS=$(python3 tools/ps1/trace.py print "build/oracle/runs/rec-replay-c$C/t.bin" -f p0_lapsCompleted | tail -1)

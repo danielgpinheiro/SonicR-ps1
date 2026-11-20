@@ -3,7 +3,8 @@
 # input log of tests/ps1/inputs and on the attract demos: state trace and sound log. One line per log: PASS, or the
 # first differing tick and field (or sound line).
 #
-#   tools/ps1/twin_suite.sh [--build] [--jobs N] [--only NAME[,NAME]] [--keep]
+#   tools/ps1/twin_suite.sh [--build] [--jobs N] [--only NAME[,NAME]] [--keep]     (NAME@W-T: under a forced
+#   weather and time of day, tools/ps1/logkeys.sh; never part of the default set)
 #
 # - The oracle's traces are cached in build/twin/ref/<SHA-1 of the oracle binary>/ (a later run only reruns the twin);
 #   the oracle itself is never changed by P06 (tools/ps1/oracle_gate.sh proves it repeatable).
@@ -46,16 +47,18 @@ mkdir -p "$REF"
 LOGS=()
 for f in tests/ps1/inputs/*.txt; do
     n=$(basename "$f" .txt)
-    u=; grep -q -- '--unlock' "$f" && u=--unlock
-    k="frames=1700"; case "$n" in race_*) k="frames=30000 stop_at_finish=1" ;; esac
-    LOGS+=("$n|$u|input=$f $k")
+    LOGS+=("$n|$(tools/ps1/logkeys.sh "$n")") || exit 4
 done
-LOGS+=("attract||frames=16000")
+LOGS+=("attract|$(tools/ps1/logkeys.sh attract)")
+# a log under a forced condition (P09): --only NAME@W-T (tools/ps1/logkeys.sh)
+for n in ${ONLY//,/ }; do
+    [[ "$n" == *@* ]] && { r=$(tools/ps1/logkeys.sh "$n") || exit 4; LOGS+=("$n|$r"); }
+done
 want() { [ -z "$ONLY" ] || [[ ",$ONLY," == *",$1,"* ]]; }
 
 run() { # binary-kind name unlock keys
     local kind=$1 n=$2 u=$3 keys=$4 tag
-    tag=twin-$kind-$n
+    tag=twin-$kind-${n//@/.}   # (oracle.sh tags: no @)
     if [ "$kind" = ref ]; then
         tools/ps1/oracle.sh --tag "$tag" $u --timeout 900 -- trace=t.bin $keys >/dev/null 2>&1
         local st=$?
@@ -83,21 +86,21 @@ FAIL=0
 for row in "${LOGS[@]}"; do
     IFS='|' read -r n u keys <<<"$row"
     want "$n" || continue
-    t=build/oracle/runs/twin-twin-$n/t.bin
+    t=build/oracle/runs/twin-twin-${n//@/.}/t.bin
     if [ ! -s "$REF/$n.bin" ]; then echo "$n: FAIL (no oracle trace)"; FAIL=1; continue; fi
     if [ ! -s "$t" ]; then
-        echo "$n: FAIL (twin run: $(tail -1 build/oracle/runs/twin-twin-$n/stdout.txt 2>/dev/null))"; FAIL=1; continue
+        echo "$n: FAIL (twin run: $(tail -1 build/oracle/runs/twin-twin-${n//@/.}/stdout.txt 2>/dev/null))"; FAIL=1; continue
     fi
     out=$(python3 tools/ps1/trace.py diff "$REF/$n.bin" "$t" --tol-file tools/ps1/trace_tol.txt --max 3)
     if [ $? -ne 0 ]; then echo "$n: FAIL ${out%%$'\n'*}"; FAIL=1; continue; fi
     # the sound log (effects and music by frame) must be identical too
-    if ! cmp -s "$REF/$n.sound" "build/oracle/runs/twin-twin-$n/sound.log"; then
-        echo "$n: FAIL sound log: $(diff "$REF/$n.sound" "build/oracle/runs/twin-twin-$n/sound.log" | sed -n 2p)"; FAIL=1; continue
+    if ! cmp -s "$REF/$n.sound" "build/oracle/runs/twin-twin-${n//@/.}/sound.log"; then
+        echo "$n: FAIL sound log: $(diff "$REF/$n.sound" "build/oracle/runs/twin-twin-${n//@/.}/sound.log" | sed -n 2p)"; FAIL=1; continue
     fi
     # every integer-maths call was compared with the oracle's expression in the run (twin/imath_twin.c)
-    im=$(grep -h '^imath: atan2' "build/oracle/runs/twin-twin-$n/stdout.txt" | sed 's/^imath: //; s/, 0 differ//')
+    im=$(grep -h '^imath: atan2' "build/oracle/runs/twin-twin-${n//@/.}/stdout.txt" | sed 's/^imath: //; s/, 0 differ//')
     echo "$n: PASS (${out#equal: }, sound log $(wc -l <"$REF/$n.sound" | tr -d ' ') lines; ${im:-imath: no report})"
 done
-[ $KEEP -eq 1 ] || for row in "${LOGS[@]}"; do IFS='|' read -r n _ _ <<<"$row"; rm -rf "build/oracle/runs/twin-twin-$n"; done
+[ $KEEP -eq 1 ] || for row in "${LOGS[@]}"; do IFS='|' read -r n _ _ <<<"$row"; rm -rf "build/oracle/runs/twin-twin-${n//@/.}"; done
 echo "twin_suite.sh: $([ $FAIL -eq 0 ] && echo PASS || echo FAIL)"
 exit $FAIL

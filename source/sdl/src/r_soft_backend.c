@@ -56,6 +56,9 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#ifdef SONICR_REFPIC
+#include "refpic.h" /* P09 WP0: textured reference pictures (oracle/refpic.c) */
+#endif
 
 /* Viewport globals normally owned by render_gl.c. hud_full.c scales its
  * scissor rects by backing/virtual — pinning backing to the virtual size in
@@ -85,6 +88,9 @@ static void soft_clear_fb(void)
 {
     if (s_fb) {
         memset(s_fb, 0, (size_t)s_fbW * (size_t)s_fbH * 4);
+#ifdef SONICR_REFPIC
+        refpic_clear(NULL, s_fbW, s_fbH, 0); /* GL clears colour and depth together (render_gl.c) */
+#endif
     }
 }
 
@@ -341,6 +347,15 @@ void R_DrawTriFan(const RenderVertex *v, int count)
         oracle_census_prim(xy, count, amin, amax, s_clipX0, s_clipY0, s_clipX1, s_clipY1, s_fbW, s_fbH);
     }
 #endif
+#ifdef SONICR_REFPIC
+    if (refpic_active()) {
+        const RefpicState st = { s_cur.textureId, s_cur.blendMode, s_cur.texEnv, s_cur.depthTest, s_cur.depthWrite,
+                                 s_cur.depthFunc, s_cur.alphaTest, s_cur.alphaRef,
+                                 s_clipX0, s_clipY0, s_clipX1, s_clipY1 };
+        refpic_fan(s_fb, s_fbW, s_fbH, s_sclX, s_sclY, v, count, &st);
+        return;
+    }
+#endif
     /* Fully transparent primitive draws nothing (fade overlay at rest). */
     int visible = 0;
     for (int i = 0; i < count; i++) {
@@ -379,6 +394,18 @@ void R_DrawQuad2D(float x0, float y0, float x1, float y1,
                   float u0, float v0, float u1, float v1,
                   float z, uint32_t color)
 {
+#ifdef SONICR_REFPIC
+    /* the GL backend's form (r_gl_backend.c): depth z / far, the texture coordinates */
+    float rhw = (z > 0.0f) ? (1.0f / z) : 1.0f;
+    float farSafe = (g_farClipFloat > 0.0f) ? g_farClipFloat : 1.0f;
+    float normZ = z / farSafe;
+    RenderVertex v[4];
+    v[0] = (RenderVertex){ x0, y0, normZ, rhw, color, 0, u0, v0 };
+    v[1] = (RenderVertex){ x1, y0, normZ, rhw, color, 0, u1, v0 };
+    v[2] = (RenderVertex){ x1, y1, normZ, rhw, color, 0, u1, v1 };
+    v[3] = (RenderVertex){ x0, y1, normZ, rhw, color, 0, u0, v1 };
+    R_DrawQuad(v);
+#else
     (void)u0; (void)v0; (void)u1; (void)v1;
     float rhw = (z > 0.0f) ? (1.0f / z) : 1.0f;
     RenderVertex v[4];
@@ -387,6 +414,7 @@ void R_DrawQuad2D(float x0, float y0, float x1, float y1,
     v[2] = (RenderVertex){ x1, y1, 0.5f, rhw, color, 0, 0.0f, 0.0f };
     v[3] = (RenderVertex){ x0, y1, 0.5f, rhw, color, 0, 0.0f, 0.0f };
     R_DrawQuad(v);
+#endif
 }
 
 void R_DrawQuad2DSolid(float x0, float y0, float x1, float y1,
@@ -412,9 +440,15 @@ void R_MarkTextureDirty(int tpage)        { (void)tpage; }
 void R_ClearTextureDirty(int tpage)       { (void)tpage; }
 void R_FreezeTexture(int tpage)           { (void)tpage; }
 void R_ThawTexture(int tpage)             { (void)tpage; }
+#ifdef SONICR_REFPIC
+void R_SetNoColorKey(int tpage)           { refpic_tex_flag(tpage, REFPIC_NOKEY, 1); }
+void R_ClearNoColorKey(int tpage)         { refpic_tex_flag(tpage, REFPIC_NOKEY, 0); }
+void R_SetTpageGreen6(int tpage, int on)  { refpic_tex_flag(tpage, REFPIC_GREEN6, on); }
+#else
 void R_SetNoColorKey(int tpage)           { (void)tpage; }
 void R_ClearNoColorKey(int tpage)         { (void)tpage; }
 void R_SetTpageGreen6(int tpage, int on)  { (void)tpage; (void)on; }
+#endif
 
 void R_UploadTextureRGBA(int tpage, unsigned char *rgba, int w, int h)
 {
@@ -439,6 +473,17 @@ void R_SetTpageRGBA8(int tpage, unsigned char *rgba)
     s_tpageRGBA8Buf[tpage] = rgba;
 }
 
+#ifdef SONICR_REFPIC
+static int s_pendingW[52], s_pendingH[52];
+const unsigned char *refpic_soft_rgba8(int tpage) { return s_tpageRGBA8Buf[tpage]; }
+const unsigned char *refpic_soft_pending(int tpage, int *w, int *h)
+{
+    *w = s_pendingW[tpage];
+    *h = s_pendingH[tpage];
+    return s_pendingRGBA[tpage];
+}
+#endif
+
 void R_SetPendingRGBA(int tpage, unsigned char *rgba, int w, int h)
 {
     /* Takes ownership; freed on replace or tpage state 6. */
@@ -451,6 +496,10 @@ void R_SetPendingRGBA(int tpage, unsigned char *rgba, int w, int h)
         free(s_pendingRGBA[tpage]);
     }
     s_pendingRGBA[tpage] = rgba;
+#ifdef SONICR_REFPIC
+    s_pendingW[tpage] = w;
+    s_pendingH[tpage] = h;
+#endif
 }
 
 void GL_KeepPixels(int tpage)
@@ -628,6 +677,9 @@ void R_Flip(void)
 void R_ClearDepth(void)
 {
     /* No depth buffer. */
+#ifdef SONICR_REFPIC
+    refpic_clear(NULL, s_fbW, s_fbH, 0);
+#endif
 }
 
 /**

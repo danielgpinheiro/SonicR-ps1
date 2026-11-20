@@ -99,21 +99,33 @@ endif
 # sanitizers on (own build directory). The normal build is not affected.
 ORACLE ?= 0
 SAN ?= 0
+# P09 WP0: `make ORACLE=1 REFPIC=1` = the oracle with textured reference pictures (oracle/refpic.c) in its own
+# build directory; the oracle itself compiles without that file and with the same code as before.
+REFPIC ?= 0
 TARGET_NAME = sonicr
 ifeq ($(ORACLE),1)
   SOFT = 1
   TARGET_NAME = sonicr_oracle
   ifeq ($(SAN),1)
     BUILDDIR = ../../build/oracle-san
+  else ifeq ($(REFPIC),1)
+    BUILDDIR = ../../build/oracle-pic
+    SANITIZE =
   else
     BUILDDIR = ../../build/oracle
     SANITIZE =
   endif
   ORACLE_SRC = $(wildcard oracle/*.c)
+  ifneq ($(REFPIC),1)
+    ORACLE_SRC := $(filter-out oracle/refpic.c, $(ORACLE_SRC))
+  endif
   ORACLE_OBJS = $(patsubst oracle/%.c, $(BUILDDIR)/oracle/%.o, $(ORACLE_SRC))
   # oracle/shim holds stand-in <SDL.h> / <SDL_mixer.h>, so the upstream sound
   # files compile unchanged against a mixer that plays nothing (oracle/sdl_fake.c).
   ORACLE_CFLAGS = -DSONICR_ORACLE -Ioracle -ffp-contract=off
+  ifeq ($(REFPIC),1)
+    ORACLE_CFLAGS += -DSONICR_REFPIC
+  endif
   SDL_CFLAGS = -Ioracle/shim
   CSRC := $(filter-out $(SRCDIR)/platform/platform_sdl.c, $(CSRC))
   GL_LIBS =

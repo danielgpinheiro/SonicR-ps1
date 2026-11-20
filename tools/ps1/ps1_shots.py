@@ -1,9 +1,11 @@
 #!/usr/bin/env python3
-"""ps1_shots.sh's second half: DUMPDIR ELF NAME ROWS OUTDIR.
+"""ps1_shots.sh's second half: DUMPDIR ELF NAME ROWS OUTDIR [REFDIR FRAMES].
 
 Finds each held shot among DuckStation's frame dumps by its tag (cell 0 white at (4, 20), then 6 bits, 8x8 cells
 10 pixels apart, in 320x240 game pixels), reads the camera it drew with from the RAM export (g_srShotCam), renders
-srconv's preview at that camera and writes OUTDIR/shot_NAME_ROW.png (preview left, console right)."""
+srconv's preview at that camera and writes OUTDIR/shot_NAME_ROW.png (preview left, console right). With REFDIR and
+FRAMES (P09, ps1_shots.sh --ref) the left picture is the reference oracle's frameNNNNNN.png of that row, scaled to
+320x240."""
 import glob
 import os
 import struct
@@ -48,8 +50,9 @@ def tag(img):
 
 def main():
     dumps, elf, name, rows, outdir = sys.argv[1:6]
+    refdir, frames = (sys.argv[6], [int(f) for f in sys.argv[7].split(",")]) if len(sys.argv) > 7 else (None, None)
     rows = [int(r) for r in rows.split(",") if r]
-    course = COURSE.get(name, 1)
+    course = COURSE.get(name.split("@")[0], 1)
     sym = {}
     for line in subprocess.check_output(["mipsel-none-elf-nm", elf], text=True).splitlines():
         f = line.split()
@@ -84,10 +87,19 @@ def main():
             else:
                 full = im.resize((320, 240))
             im = full
-        tmp = dst + ".console.png"
-        im.save(tmp)
-        preview.sheet(dst, [(fb, tmp)])
-        os.remove(tmp)
+        if refdir:
+            rp = os.path.join(refdir, "frame%06d.png" % frames[k - 1])
+            ref = Image.open(rp).convert("RGB").resize((320, 240), Image.BOX) if os.path.exists(rp) else Image.new("RGB", (320, 240), (255, 0, 255))
+            out = Image.new("RGB", (644, 240))
+            out.paste(ref, (0, 0))
+            out.paste(im, (324, 0))
+            out.save(dst.replace(".png", "_ref.png"))
+            dst = dst.replace(".png", "_ref.png")
+        else:
+            tmp = dst + ".console.png"
+            im.save(tmp)
+            preview.sheet(dst, [(fb, tmp)])
+            os.remove(tmp)
         print(f"ps1_shots: shot {k} row {row}: camera ({c[0]}, {c[1]}, {c[2]}) far {c[12]} at {c[13]} %, "
               f"preview {ntri} triangles -> {dst}")
         if "g_srShotHud" in sym:

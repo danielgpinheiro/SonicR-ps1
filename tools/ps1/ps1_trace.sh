@@ -7,7 +7,8 @@
 # instead of PCSX-Redux.
 # --prof arms the PC sampler (source/ps1/game/pc_sampler.cpp) and prints the functions with the most samples;
 # --prof-scene samples the scene's side of race frames instead (the drawing, P08).
-# NAME is a log of tests/ps1/inputs (or "attract"), run with the keys tools/ps1/twin_suite.sh gives it. The script
+# NAME is a log of tests/ps1/inputs (or "attract"; NAME@W-T under a forced weather and time of day), run with the keys
+# tools/ps1/logkeys.sh gives it (as tools/ps1/twin_suite.sh does). The script
 # writes the run (build/ps1/gametest/srtest/NAME: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT), masters the gametest disc
 # with it, boots it headless (tools/ps1/headless.sh), reads the check words from the RAM dump at the end
 # (source/ps1/game/testmode.c) and compares them with `trace.py ck` of the oracle's cached trace and sound log
@@ -42,25 +43,22 @@ if [ ! -s "$REF/$NAME.bin" ] || [ ! -f "$REF/$NAME.sound" ]; then
     [ -s "$REF/$NAME.bin" ] || { echo "ps1_trace.sh: no oracle trace for $NAME in $REF" >&2; exit 2; }
 fi
 
-# the run, as twin_suite.sh runs it
+# the run, as twin_suite.sh runs it (tools/ps1/logkeys.sh: the log's keys; NAME@W-T forces weather W and time of day T)
+R=$(tools/ps1/logkeys.sh "$NAME") || exit 4
 DIR=build/ps1/gametest/srtest/$NAME
 rm -rf "$DIR"; mkdir -p "$DIR"
-LOG=tests/ps1/inputs/$NAME.txt
+LOG=tests/ps1/inputs/${NAME%%@*}.txt
 {
     echo "game=."
     echo "out=OUT"
     echo "trace=t.bin"
-    if [ "$NAME" = attract ]; then
-        echo "frames=16000"
-    else
-        [ -f "$LOG" ] || { echo "ps1_trace.sh: no input log $LOG" >&2; exit 4; }
-        echo "input=SRTEST/INPUT.TXT"
-        case "$NAME" in race_*) echo "frames=30000"; echo "stop_at_finish=1" ;; *) echo "frames=1700" ;; esac
-    fi
+    for kv in ${R#*|}; do
+        case "$kv" in input=*) echo "input=SRTEST/INPUT.TXT" ;; *) echo "$kv" ;; esac
+    done
 } >"$DIR/RUN.TXT"
 [ -f "$LOG" ] && cp "$LOG" "$DIR/INPUT.TXT"
 : >"$DIR/ARGS.TXT"
-[ -f "$LOG" ] && grep -q -- '--unlock' "$LOG" && echo "--unlock" >"$DIR/ARGS.TXT"
+[ -n "${R%%|*}" ] && echo "${R%%|*}" >"$DIR/ARGS.TXT"
 [ -n "$RING" ] && echo "$RING" >"$DIR/RING.TXT"
 [ $PROF -ge 1 ] && echo $PROF >"$DIR/PROF.TXT"
 # P08 pictures (tools/ps1/ps1_shots.sh): SR_SHOTS = trace rows, ascending; the scene holds each one 24 vertical blanks
@@ -123,8 +121,15 @@ w = words("g_srTrace", 11)
 done, hcrc, rowb, rows, crc, ringAt, ringRows, sbytes, slines, scrc, dropped = w
 tck = words("g_srTraceCk", 1100)
 sck = words("g_srSoundCk", 80)
+# a console stop (main.cpp stop()) fails the run even after the traced rows ended (P09: one came at the results screen)
+stopAt = words("g_srStopMessage", 1)[0] if "g_srStopMessage" in syms else 0
+if stopAt:
+    a = stopAt & 0x1fffff
+    msg = mem[a:mem.index(b"\0", a)].decode("latin-1") if 0x10000 <= a < len(mem) else f"at {stopAt:#x}"
+    print(f"{name}: FAIL the console stopped: {msg} (rows {rows}, state {done:#x})")
+    sys.exit(1)
 if not done & 0x100:
-    print(f"{name}: FAIL the run did not end (rows {rows}, sound lines {slines}); more --vsyncs?")
+    print(f"{name}: FAIL the run did not end (rows {rows}, sound lines {slines}, state {done:#x}); more --vsyncs?")
     sys.exit(1)
 bad = []
 if hcrc != ref["header_crc"] or rowb != ref["row_bytes"]: bad.append(f"header (row {rowb} vs {ref['row_bytes']} bytes)")
