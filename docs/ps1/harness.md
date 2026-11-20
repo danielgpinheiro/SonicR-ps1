@@ -79,6 +79,33 @@ python3 tools/ps1/trace.py ck TRACE SOUND                           # the check 
 - Never rebuild `build/ps1/gametest` (nor edit `ps1_trace.sh`) while a run uses it: the disc and the ELF whose
   symbols are read must be the same build, and bash reads a running script as it goes.
 
+## The look (P09)
+
+What the console draws is set against a textured picture of the game's own frame. Report: `docs/ps1/p09-report.md`;
+each effect's treatment and numbers: `docs/ps1/look.md`.
+
+```bash
+make -C source/sdl ORACLE=1 REFPIC=1 -j8 CC=/usr/bin/clang     # build/oracle-pic/sonicr_oracle: dump= frames textured
+tools/ps1/ps1_shots.sh --ref NAME[@W-T] ROW[,ROW...] [OUTDIR]   # console frame (right) beside the reference (left)
+tools/ps1/logkeys.sh NAME[@W-T]                                 # the keys a log runs with (header keys + condition)
+SR_LOOK="far flat imp water" tools/ps1/ps1_perf.sh NAME[@W-T]   # paced costs; water = reflection rows (8, 6 ...)
+python3 -I tools/ps1/srconv/srconv.py check                     # includes the mask-bit (STP) rule since P09 WP5
+```
+
+- **REFPIC** (`source/sdl/oracle/refpic.c`) rasterises only the frames listed in `dump=`, with the GL backend's
+  texture environments, blends and depth test; its traces are the oracle's (`tools/ps1/oracle_gate.sh` with it). It
+  departs from the game in one place found so far: the lightning flash (look.md §2).
+- **Conditions.** `NAME@W-T` forces weather W (0 clear, 1 rain, 2 snow) and time of day T (0 sunrise, 1 day, 2 sunset,
+  3 night) where the game chose them, before the course loads; the oracle and gametest read the same run file, so
+  `ps1_trace.sh`, `ps1_shots.sh`, `ps1_perf.sh` and `twin_suite.sh --only` take the name as it is. A log's
+  `# keys:` header carries its own (the rain and snow logs: `weather=1` / `weather=2`).
+- **Shots.** `--ref` takes the frame number of each row from the cached oracle trace (`build/twin/ref/<oracle hash>`)
+  and runs the REFPIC build to that frame. Rows the console holds during a load have no picture ("no dump with its
+  tag"). The attract demos are two-player split screen in the reference; the console draws viewport 0 until P15.
+- **Test counters** (gametest, read from the RAM dump with `--keep`): `g_srEnvCost` (the demo "R": frames, lines
+  summed, worst), `g_srAttachTotals` (the racers' balls, items, shields, ribbon segments over the run, and the last
+  trace row of each), `g_srWaterRows` (the reflection's rows, set by `SR_LOOK`'s fourth field).
+
 ## Run
 
 | Script | What it does | Example |

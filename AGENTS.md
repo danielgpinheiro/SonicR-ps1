@@ -171,6 +171,9 @@ make -C source/ps1 GAME=1 [TEST=1]         # P07: the game on its fiber (NODRAW 
 tools/ps1/ps1_trace.sh NAME [--ds] [--prof|--prof-scene] [--ring ROW]   # an input log on the console = the oracle's trace + sound log (DuckStation: seconds); --prof-scene samples the drawing side
 tools/ps1/ps1_shots.sh NAME ROW[,ROW...] [OUTDIR]   # P08: console race frames beside srconv preview at the same camera (pictures: scratch only, delete after)
 [SR_LOOK="far flat imp"] tools/ps1/ps1_perf.sh NAME   # P08 WP7: paced run, per race frame logic / world / racers / objects / HUD / GPU lines -> build/ps1/perf_NAME.csv (delete after)
+make -C source/sdl ORACLE=1 REFPIC=1 -j8 CC=/usr/bin/clang   # P09: the oracle with textured reference pictures (build/oracle-pic; traces = the oracle's)
+tools/ps1/ps1_shots.sh --ref NAME[@W-T] ROW[,ROW...] [OUTDIR]   # P09: console frame beside the game's own frame (REFPIC); @W-T = weather 0-2, time 0-3
+[SR_LOOK="far flat imp water"] tools/ps1/ps1_perf.sh NAME[@W-T]   # P09: any log at any condition; water = reflection rows (docs/ps1/harness.md "The look")
 tools/ps1/ds_boot.sh --kind game --frames 24000 --keep   # P08: the game kind through SCPH-101; idle, the attract demos race (read g_srDrawFrames; delete build/ps1/game/ds)
 python3 -I tools/ps1/memmap.py [build/ps1/game/sonicr.map]  # the console image by origin, heap left at 2 MiB (docs/ps1/memory-map.md)
 ```
