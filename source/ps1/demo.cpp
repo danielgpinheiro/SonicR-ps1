@@ -26,6 +26,7 @@
 #include "render/racers.hh"
 #include "render/objects.hh"
 #include "render/hud.hh"
+#include "render/front.hh"
 #include "render/weather.hh"
 #include "audio/sr_sound.h"
 #include "render/envmap.hh"
@@ -214,7 +215,7 @@ void DemoScene::frame() {
 #if SR_GAME
 #if SR_TEST
     /* P08 pictures: a held shot draws the same race frame again, the game paused (testmode.c, ps1_shots.sh) */
-    if (g_srShotHold && m_raceFrame) {
+    if (g_srShotHold && (m_raceFrame || (g_srFront && g_srFrontCount > 0))) { /* P11: a menu frame too */
         if (++m_holdFrames >= kHoldFrames) {
             g_srShotHold = 0;
             m_holdFrames = 0;
@@ -264,7 +265,7 @@ void DemoScene::frame() {
         m_raceFrame = gameFrameReady() && gameWorldBind(m_world);
 #if SR_TEST
         if (m_raceFrame && !g_srRaceFirst) g_srRaceFirst = gpu().getLiveFrameCount();
-        if (g_srShotHold && !m_raceFrame) g_srShotHold = 0; /* no race frame to hold */
+        if (g_srShotHold && !m_raceFrame && !(g_srFront && g_srFrontCount)) g_srShotHold = 0; /* no race or menu frame to hold */
 #endif
     }
 #endif
@@ -299,12 +300,19 @@ void DemoScene::frame() {
 
     auto &clear = m_clear[parity];
     gpu().getNextClear(clear.primitive, world ? psyqo::Color{{.r = 40, .g = 56, .b = 72}}
-                                              : psyqo::Color{{.r = 0x10, .g = 0x18, .b = 0x30}});
+                                        : SR_GAME ? psyqo::Color{{.r = 0, .g = 0, .b = 0}} /* P11: the menus' black */
+                                                  : psyqo::Color{{.r = 0x10, .g = 0x18, .b = 0x30}});
+    /* P11: a menu frame (the front end's list, or its frozen picture) */
+#if SR_GAME
+    const bool menu = !world && (g_srFrontCount > 0 || g_srFrontFrozen || g_srFrontBuilding);
+#else
+    const bool menu = false;
+#endif
     gpu().chain(clear);
 
 #if SR_TEST && SR_GAME
     /* P08 shot tag: a white cell, then the shot number in 6 cells (white = 1), 8x8 at (4 + 10 i, 20) */
-    if (world && SR_GAME && g_srShotHold) {
+    if ((world || menu) && SR_GAME && g_srShotHold) {
         for (unsigned i = 0; i < 7; i++) {
             auto &cell = m_tag[parity][i];
             const bool on = i == 0 || ((g_srShotHold >> (i - 1)) & 1);
@@ -318,7 +326,7 @@ void DemoScene::frame() {
     }
 #endif
     /* Status cells: one per boot test, 16x10, along the top (not over a race frame). */
-    for (unsigned i = 0; i < kTestCount && !(SR_GAME && world); i++) {
+    for (unsigned i = 0; i < kTestCount && !(SR_GAME && world) && !menu; i++) {
         auto &cell = m_cell[parity][i];
         const uint32_t bit = 1u << i;
         uint32_t c = 0x505050;
@@ -460,8 +468,13 @@ void DemoScene::frame() {
         if (faces > 0) g_srPass = g_srPass | (1u << kTestCube);
         gpu().chain(ot);
     } else if (SR_GAME) {
-        /* P08 WP6: the game kinds' other frames (loads; the front end until its phase) are black, and a load that
-         * has lasted a quarter of a second shows LOADING and its seconds (the workspace's load indicator) */
+        /* P08 WP6: the game kinds' other frames: P11's menu frames (render/front.hh; while a VRAM upload changes the
+         * pages, the picture shown before), and a load that has lasted a quarter of a second shows LOADING and its
+         * seconds (the workspace's load indicator) */
+#if SR_GAME
+        words += g_srFrontFrozen || g_srFrontBuilding ? drawFrozen(ot.m_table[1], s_prims[parity], kPrimWordsHere, parity)
+                                 : drawFront(ot.m_table[1], s_prims[parity], kPrimWordsHere);
+#endif
         gpu().chain(ot);
     } else {
     /* Cube. */
@@ -523,7 +536,7 @@ void DemoScene::frame() {
     const psyqo::Color grey = {{.r = 0xc0, .g = 0xc0, .b = 0xc0}};
     if (!(SR_GAME && world)) { /* the build stamp and pad word: not over a race frame (P08) */
         m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);
-        m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
+        if (!menu) m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
     }
 #if SR_GAME
     if (m_loadStart && !m_raceFrame) {

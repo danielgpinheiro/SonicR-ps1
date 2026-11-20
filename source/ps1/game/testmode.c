@@ -63,6 +63,20 @@ volatile uint32_t g_srHeapPeak;
 enum { kMaxShots = 16 };
 static uint32_t s_shotRow[kMaxShots];
 static unsigned s_shots, s_shotNext;
+static int s_shotByFrame;
+extern volatile uint32_t g_srShotRows[];
+extern volatile uint32_t g_srShotHold;
+long oracle_frame(void);
+
+/* P11: called at each present (game/front.c, before oracle_frame_end counts it): a frame-numbered shot */
+void sr_testPresent(void)
+{
+    const uint32_t f = (uint32_t)oracle_frame();
+    if (s_shotByFrame && s_shotNext < s_shots && f == s_shotRow[s_shotNext]) {
+        g_srShotRows[s_shotNext] = f;
+        g_srShotHold = ++s_shotNext;
+    }
+}
 volatile uint32_t g_srShotHold;
 /* P08 WP7: one game tick per scene frame (two vertical blanks), the GPU tail waited out and each race frame's costs
  * recorded (demo.cpp g_srPerfRec) instead of the ticks run back to back */
@@ -146,7 +160,7 @@ static void traceRowByte(const uint8_t *p, unsigned n)
                 g_srTick[2]++;
             }
             if (row >= g_srTrace[kTrRingAt] && row < g_srTrace[kTrRingAt] + kRingRows) g_srTrace[kTrRingRows]++;
-            if (s_shotNext < s_shots && row == s_shotRow[s_shotNext]) {
+            if (!s_shotByFrame && s_shotNext < s_shots && row == s_shotRow[s_shotNext]) {
                 g_srShotRows[s_shotNext] = row;
                 g_srShotHold = ++s_shotNext;
             }
@@ -266,6 +280,7 @@ int sr_testMain(int argc, char *argv[])
     if (readSmall("SRTEST/PROF.TXT", ring, sizeof(ring)) >= 0) {
         extern volatile uint32_t g_srPcWant;
         if (ring[0] == '2') g_srPcWant = 2; /* ps1_trace.sh --prof-scene: the drawing side of race frames */
+        if (ring[0] == '3') g_srPcWant = 1; /* ps1_trace.sh --prof-fiber: the game's fiber outside race ticks (loads, menus) */
         sr_pcSamplerInstall();
     }
     if (readSmall("SRTEST/PACED.TXT", ring, sizeof(ring)) >= 0) g_srPaced = 1; /* P08 WP7: tools/ps1/ps1_perf.sh */
@@ -288,7 +303,10 @@ int sr_testMain(int argc, char *argv[])
         static char shots[160];
         if (readSmall("SRTEST/SHOTS.TXT", shots, sizeof(shots)) > 0)
             for (char *t = shots; *t && s_shots < kMaxShots;) {
-                while (*t && (*t < '0' || *t > '9')) t++;
+                while (*t && (*t < '0' || *t > '9')) {
+                    if (*t == 'f') s_shotByFrame = 1; /* P11: f<N> = the oracle's presented frame N (menu frames) */
+                    t++;
+                }
                 if (!*t) break;
                 s_shotRow[s_shots++] = (uint32_t)strtoul(t, &t, 10); /* ascending */
             }

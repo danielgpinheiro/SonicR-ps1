@@ -26,9 +26,18 @@ void EndFrame(void) {}
 void D3DAppClearBackBuffer(void) {}
 void FinalizeMenuTexturesD3D(void) {}
 void ProcessTpageStates(void) {}
+#ifndef SONICR_PS1_CONSOLE /* the console draws the menus (source/ps1/game/front.c, P11) */
 void RenderWavingMenuBackground(void) {}
+#endif
 /* The frame ends at the present, as in the oracle (no picture). */
-void FlipD3D(void) { oracle_frame_end(NULL, 0, 0); }
+void FlipD3D(void)
+{
+#ifdef SONICR_PS1_CONSOLE
+    extern void sr_frontPresent(void);
+    sr_frontPresent(); /* P11: the menu frame's list to the scene */
+#endif
+    oracle_frame_end(NULL, 0, 0);
+}
 void GL_KeepPixels(int tpage) { (void)tpage; }
 void R_ClearNoColorKey(int tpage) { (void)tpage; }
 void R_ClearTextureDirty(int tpage) { (void)tpage; }
@@ -42,9 +51,11 @@ void R_DrawQuad2DSolid(float x0, float y0, float x1, float y1, float z, uint32_t
 void R_FreezeTexture(int tpage) { (void)tpage; }
 void R_ThawTexture(int tpage) { (void)tpage; }
 void R_MarkTextureDirty(int tpage) { (void)tpage; }
+#ifndef SONICR_PS1_CONSOLE /* the console keeps the blend mode (front.c, P11) */
 void R_PushState(void) {}
 void R_PopState(void) {}
 void R_SetBlendMode(R_BlendMode mode) { (void)mode; }
+#endif
 void R_SetDepthWrite(int enable) { (void)enable; }
 void R_SetFilter(R_FilterMode mode) { (void)mode; }
 void R_SetScissor(int x, int y, int w, int h) { (void)x; (void)y; (void)w; (void)h; }

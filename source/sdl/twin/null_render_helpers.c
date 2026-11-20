@@ -11,7 +11,9 @@
 #include "r_state.h"
 #include "r_draw.h"
 
+#ifndef SONICR_PS1_CONSOLE /* the console writes the tint page's CLUT (source/ps1/game/front.c, P11) */
 void ColorizeTpageHiColor(int targetR, int targetG, int targetB) { (void)targetR; (void)targetG; (void)targetB; }
+#endif
 void Draw3DModelD3D(int xOffset, int yOffset, int zBase, int angleA, int rotation, int angleC, intptr_t objPtr, int scale) { (void)xOffset; (void)yOffset; (void)zBase; (void)angleA; (void)rotation; (void)angleC; (void)objPtr; (void)scale; }
 void DrawSplitBorder(void) {  }
 #ifndef SONICR_PS1_CONSOLE /* the console draws the HUD (source/ps1/game/hud.c, P08 WP5) */

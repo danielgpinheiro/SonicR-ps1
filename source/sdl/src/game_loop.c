@@ -296,6 +296,9 @@ void TintBackgroundTPage(int tintR, int tintG, int tintB)
     int pixelCount = w * h;
 #ifdef SR_NODRAW
     (void)tintR; (void)tintG; (void)tintB; (void)pixelCount;
+#ifdef SONICR_PS1_CONSOLE
+    { extern void sr_frontTint(int r, int g, int b); sr_frontTint(tintR, tintG, tintB); } /* P11: the CLUT (front.c) */
+#endif
     return; /* P07 D27: the tinted background texels are draw-only (P11) */
 #endif
 

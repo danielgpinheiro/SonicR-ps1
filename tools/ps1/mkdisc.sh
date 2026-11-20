@@ -124,6 +124,16 @@ case "$KIND" in game | gametest)
     done
     PACKXML="$PACKXML			</dir>
 "
+    # P11: the front end's pages and scenes in UI/ (srconv.py ui)
+    [ -f "$PACKDIR/UI.PAK" ] && [ -f "$PACKDIR/FRTEX.PAK" ] || { echo "mkdisc.sh: $KIND needs the front end's packs (srconv.py ui)" >&2; exit 1; }
+    PACKXML="$PACKXML			<dir name=\"UI\">
+"
+    for p in UI.PAK UI_ENG.PAK UI_FRE.PAK UI_GER.PAK UI_ITA.PAK UI_SPA.PAK FRONT.PAK FRTEX.PAK TITLE.PAK; do
+        PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
+"
+    done
+    PACKXML="$PACKXML			</dir>
+"
     GAMEXML=$(python3 -I tools/ps1/game_disc.py ../SonicR_Data tools/ps1/game_files.txt "$DATE" 2>"$OUT/game_disc.log") || {
         cat "$OUT/game_disc.log" >&2; exit 1; }
     python3 -I tools/ps1/game_disc.py --sizes ../SonicR_Data >"$ISO/MUSIC.SZ"

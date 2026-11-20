@@ -616,7 +616,11 @@ int g_creditsStateFlag;            /* 0x006DA630 */
 /* Unlock screen font glyph tables — 0x6DA634
  * 3 blocks × 256 entries × 3 shorts {uvX, uvY, pixelWidth}
  * Indexed by ASCII code. -1 in uvX = unused entry. */
+#ifdef SONICR_PS1_CONSOLE
+short (*g_creditsFontGlyphsPs1)[256][3];
+#else
 short g_creditsFontGlyphs[3][256][3]; /* 0x006DA634 */
+#endif
 
 int g_ghostCharIdPrev;          /* ghost replay: previous character ID */
 

@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "game/hud.h"
+#include "game/front.h"
 #include "game/envmap.h"
 #define SR_HUD_DEFINE
 #include "gen/srhud.h"
@@ -39,7 +40,11 @@ void sr_tpageLoaded(int tpage, const char *filename)
     s_pageKind[tpage] = !strcmp(b, "ICON00.RAW") ? HUD_PAGE_ICON00
                         : !strcmp(b, "ICON01.RAW") ? HUD_PAGE_ICON01
                         : !strcmp(b, "MISC00.RAW") ? HUD_PAGE_MISC00 : HUD_PAGE_NONE;
+    sr_frontPageLoaded(tpage, filename); /* P11: the front end's pages (game/front.c) */
 }
+
+/* P11: inside sr_hudFrame (the race HUD, from the scene); outside it the screens draw on the fiber (front.c) */
+static int s_hudFrame;
 
 #ifdef SONICR_ORACLE /* the test kind */
 extern volatile uint32_t g_srPaced; /* testmode.c: a paced (measurement) run leaves the census out */
@@ -72,6 +77,26 @@ void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int 
     const int sx0 = g_clipLeft + (xPos * g_projScaleXCurrent) / 512, sy0 = g_clipTop + (yPos * g_projScaleY) / 512;
     const int sx1 = sx0 + (width * g_projScaleXCurrent) / 512, sy1 = sy0 + (height * g_projScaleY) / 512;
     if (sx1 < g_clipLeft || sx0 > g_clipRight || sy1 < g_clipTop || sy0 > g_clipBottom) return;
+    if (!s_hudFrame) { /* P11: a menu frame */
+        uint16_t ftp, fcl;
+        if (uvW <= 0 || uvH <= 0 || uvW > 256 || uvH > 256 || uvX < 0 || uvY < 0 || uvX + uvW > 256 || uvY + uvH > 256) {
+            g_srFrontStats[2] = g_srFrontStats[2] + 1;
+            return;
+        }
+        if (sr_frontMap(tpage, &ftp, &fcl)) {
+            sr_frontAdd(sx0 >> 1, sy0 >> 1, sx1 >> 1, sy1 >> 1, depth, ftp, fcl, uvX, uvY, uvW, uvH, color);
+            return;
+        }
+        /* the race's shared pages as they are in VRAM (ICON00, MISC00: results, the pause overlay's glyphs) */
+        if (s_pageKind[tpage] == HUD_PAGE_ICON00 || s_pageKind[tpage] == HUD_PAGE_MISC00) {
+            const int ic = s_pageKind[tpage] == HUD_PAGE_ICON00;
+            sr_frontAdd(sx0 >> 1, sy0 >> 1, sx1 >> 1, sy1 >> 1, depth, ic ? SR_HUD_ICON00_TPAGE : SR_HUD_MISC00_TPAGE,
+                        ic ? SR_HUD_ICON00_CLUT : SR_HUD_MISC00_CLUT, uvX, uvY, uvW, uvH, color);
+            return;
+        }
+        g_srFrontStats[2] = g_srFrontStats[2] + 1;
+        return;
+    }
     if (uvW <= 0 || uvH <= 0 || uvW > 256 || uvH > 256 || g_srHudCount == SR_HUD_QUADS) {
         g_srHudMiss++;
         return;
@@ -131,18 +156,20 @@ int g_srIrisCount;
  * ring's 267 x 200): the segments still tile the ring, so the screen shows the same black. */
 void sr_irisQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3)
 {
-    if (g_srIrisCount >= SR_IRIS_QUADS) return;
+    if (s_hudFrame && g_srIrisCount >= SR_IRIS_QUADS) return;
     const int cx = g_screenCenterX, cy = g_screenCenterY;
     x1 = cx + (x1 - cx) / 3, y1 = cy + (y1 - cy) / 3, x2 = cx + (x2 - cx) / 3, y2 = cy + (y2 - cy) / 3;
-    struct SrIrisQuad *q = &g_srIris[g_srIrisCount++];
+    struct SrIrisQuad menu, *q = s_hudFrame ? &g_srIris[g_srIrisCount++] : &menu;
     q->x[0] = (int16_t)(x0 >> 1), q->y[0] = (int16_t)(y0 >> 1), q->x[1] = (int16_t)(x1 >> 1), q->y[1] = (int16_t)(y1 >> 1);
     q->x[2] = (int16_t)(x3 >> 1), q->y[2] = (int16_t)(y3 >> 1), q->x[3] = (int16_t)(x2 >> 1), q->y[3] = (int16_t)(y2 >> 1);
+    if (!s_hudFrame) sr_frontIris(q->x, q->y); /* P11: a menu frame's fade */
 }
 
 struct SrEnvCall g_srEnvR;
 
 int sr_hudFrame(void)
 {
+    s_hudFrame = 1;
     g_srHudCount = 0;
     g_srIrisCount = 0;
     /* RenderHUD's demo / replay "R" (hud_full.c, binary 0x4CD71B), its arguments as the game passes them; drawn by
@@ -173,5 +200,6 @@ int sr_hudFrame(void)
         g_srHudQuads[j] = t;
     }
     if (g_fadeLevel < 0) RenderFadeOverlay(); /* RenderHUD: the iris, last */
+    s_hudFrame = 0;
     return g_srHudCount + g_srIrisCount;
 }

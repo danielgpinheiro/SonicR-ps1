@@ -6,7 +6,8 @@
 # --ds runs it in the windowless DuckStation host on the retail BIOS (tools/ps1/ds_boot.sh; the timing of record)
 # instead of PCSX-Redux.
 # --prof arms the PC sampler (source/ps1/game/pc_sampler.cpp) and prints the functions with the most samples;
-# --prof-scene samples the scene's side of race frames instead (the drawing, P08).
+# --prof-scene samples the scene's side of race frames instead (the drawing, P08); --prof-fiber samples the game's
+# fiber outside race ticks (loads and menus, P11).
 # NAME is a log of tests/ps1/inputs (or "attract"; NAME@W-T under a forced weather and time of day), run with the keys
 # tools/ps1/logkeys.sh gives it (as tools/ps1/twin_suite.sh does). The script
 # writes the run (build/ps1/gametest/srtest/NAME: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT), masters the gametest disc
@@ -30,6 +31,7 @@ while [ $# -gt 0 ]; do
     --keep) KEEP=1; shift ;;
     --prof) PROF=1; shift ;;
     --prof-scene) PROF=2; shift ;;
+    --prof-fiber) PROF=3; shift ;;
     --ds) DS=1; shift ;;
     *) echo "ps1_trace.sh: unknown option $1" >&2; exit 4 ;;
     esac
@@ -82,8 +84,10 @@ last = t.row(t.rows - 1)[t.index["frame"]] if t.rows else 0
 print(int(k["frames"]) if int(k["frames"]) < 30000 else last + 300)
 PY
 )
-# up to two vertical blanks a game frame (the ticks run back to back when the logic is fast enough), boot and loads
-[ -n "$VSYNCS" ] || VSYNCS=$(( FRAMES * 2 + 3000 + $(echo "${SR_SHOTS:-}" | tr ',' '\n' | grep -c . ) * 24 ))
+# up to two vertical blanks a game frame (the ticks run back to back when the logic is fast enough), boot and loads;
+# a third for the course loads of menu <-> race trips (P11: the front end takes the course arena, so every race reads
+# its course again: menu_roundtrip's ten trips need about 26,000)
+[ -n "$VSYNCS" ] || VSYNCS=$(( FRAMES * 3 + 3000 + $(echo "${SR_SHOTS:-}" | tr ',' '\n' | grep -c . ) * 24 ))
 [ -n "$TIMEOUT" ] || TIMEOUT=$(( VSYNCS / 20 + 120 ))
 OUT=build/ps1/gametest/hl/trace-$NAME
 rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"

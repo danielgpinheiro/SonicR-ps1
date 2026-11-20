@@ -3592,7 +3592,12 @@ static const short s_creditsScreenX[] = {                        /* 0x5050E2, st
 };
 
 /* Glyph output buffer — 0x6DB834, max 1024 entries × 8 bytes */
+#ifdef SONICR_PS1_CONSOLE /* P11: the glyph list and the font tables in the front end's memory (game/front.c) */
+static unsigned char *s_glyphBuf;
+extern void *sr_frontScratch(unsigned int bytes);
+#else
 static unsigned char s_glyphBuf[1024 * 8];                      /* 0x6DB834 */
+#endif
 
 /* =====================================================================
  * RenderCreditsText — 0x004DAB24 — 1263 bytes
@@ -4228,6 +4233,13 @@ int CreditsScreen(void)
     }
 
     /* 0x4DBA01: init font glyph tables */
+#ifdef SONICR_PS1_CONSOLE
+    {
+        unsigned char *scratch = (unsigned char *)sr_frontScratch(1024 * 8 + 3 * 256 * 3 * sizeof(short));
+        s_glyphBuf = scratch;
+        g_creditsFontGlyphsPs1 = (short (*)[256][3])(scratch + 1024 * 8);
+    }
+#endif
     InitCreditsFontData();
 
     /* 0x4DBA21: set tpage config */

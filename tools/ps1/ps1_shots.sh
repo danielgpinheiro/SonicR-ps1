@@ -2,6 +2,7 @@
 # P08 pictures: the console's race frames beside the converter's preview of the same camera.
 #
 #   tools/ps1/ps1_shots.sh NAME ROW[,ROW...] [OUTDIR]
+#   tools/ps1/ps1_shots.sh --ref NAME fFRAME[,fFRAME...] [OUTDIR]   (P11: menu frames, by the oracle's frame number)
 #
 # Runs input log NAME in gametest on the windowless DuckStation host (ps1_trace.sh --ds, so the trace parity is
 # checked in the same run) with SRTEST/SHOTS.TXT = the trace rows: at each one the scene holds the picture for
@@ -28,6 +29,8 @@ if [ $REFMODE -eq 1 ]; then
     PIC=build/oracle-pic/sonicr_oracle
     [ -x $PIC ] || make -C source/sdl ORACLE=1 REFPIC=1 -j8 CC=/usr/bin/clang >/dev/null || exit 2
     REF=build/twin/ref/$(shasum build/oracle/sonicr_oracle | cut -c1-12)
+    # P11: f<N> entries are already the oracle's frames (menu frames have no trace row)
+    case $ROWS in f*) FRAMES=$(echo "$ROWS" | tr -d f) ;; *)
     FRAMES=$(python3 - "$REF/$NAME.bin" "$ROWS" <<'PY'
 import sys
 sys.path.insert(0, "tools/ps1")
@@ -35,7 +38,7 @@ import trace as tr
 t = tr.Trace(sys.argv[1])
 print(",".join(str(t.row(int(r))[t.index["frame"]]) for r in sys.argv[2].split(",")))
 PY
-)
+) ;; esac
     R=$(tools/ps1/logkeys.sh "$NAME") || exit 4
     U=${R%%|*}; KEYS=${R#*|}
     LAST=${FRAMES##*,}

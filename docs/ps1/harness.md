@@ -76,6 +76,11 @@ python3 tools/ps1/trace.py ck TRACE SOUND                           # the check 
   lines = one 30 Hz tick) and the memory marks (heap peak, both stacks' free bytes).
 - `--prof` arms the PC sampler (`source/ps1/game/pc_sampler.cpp`, root counter 0, randomised period) and prints
   the functions with the most samples. It found the title screen's soft-double logo and the stack scan in P07.
+  `--prof-scene` samples the scene's side of race frames, and `--prof-fiber` samples the fiber outside race ticks
+  (loads and menus, P11).
+- The run's vertical blanks default to three a game frame plus 3,000. Since P11 every race reads its course again
+  after the menus, so `menu_roundtrip`'s ten trips need about 26,000. "The run did not end" with the drive still
+  reading in `duckstation.log` means the budget ran out (`--vsyncs N`), not a hang.
 - Never rebuild `build/ps1/gametest` (nor edit `ps1_trace.sh`) while a run uses it: the disc and the ELF whose
   symbols are read must be the same build, and bash reads a running script as it goes.
 
@@ -87,6 +92,7 @@ each effect's treatment and numbers: `docs/ps1/look.md`.
 ```bash
 make -C source/sdl ORACLE=1 REFPIC=1 -j8 CC=/usr/bin/clang     # build/oracle-pic/sonicr_oracle: dump= frames textured
 tools/ps1/ps1_shots.sh --ref NAME[@W-T] ROW[,ROW...] [OUTDIR]   # console frame (right) beside the reference (left)
+tools/ps1/ps1_shots.sh --ref NAME fFRAME[,fFRAME...] [OUTDIR]   # P11: menu frames, by the oracle's presented frame (menu.log's numbers)
 tools/ps1/logkeys.sh NAME[@W-T]                                 # the keys a log runs with (header keys + condition)
 SR_LOOK="far flat imp water" tools/ps1/ps1_perf.sh NAME[@W-T]   # paced costs; water = reflection rows (8, 6 ...)
 python3 -I tools/ps1/srconv/srconv.py check                     # includes the mask-bit (STP) rule since P09 WP5

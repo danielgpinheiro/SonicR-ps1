@@ -51,7 +51,7 @@ def tag(img):
 def main():
     dumps, elf, name, rows, outdir = sys.argv[1:6]
     refdir, frames = (sys.argv[6], [int(f) for f in sys.argv[7].split(",")]) if len(sys.argv) > 7 else (None, None)
-    rows = [int(r) for r in rows.split(",") if r]
+    rows = [int(r.lstrip("f")) for r in rows.split(",") if r]
     course = COURSE.get(name.split("@")[0], 1)
     sym = {}
     for line in subprocess.check_output(["mipsel-none-elf-nm", elf], text=True).splitlines():
@@ -76,7 +76,8 @@ def main():
             pose[f"view{i}"] = 0
         for i, v in enumerate(USED):
             pose[f"view{v}"] = c[3 + i]
-        fb, ntri = preview.render(os.path.join(HERE, "../../build/ps1data"), course, pose, c[13])
+        # --ref: the game's own frame instead of the preview (P11: menu frames have no camera)
+        fb, ntri = (None, 0) if refdir else preview.render(os.path.join(HERE, "../../build/ps1data"), course, pose, c[13])
         dst = os.path.join(outdir, f"shot_{name}_{row}.png")
         # the dump as 320x240 game pixels: the display's crop (320x224) back in place, 8 lines from the top
         im = Image.open(found[k]).convert("RGB")

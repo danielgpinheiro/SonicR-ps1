@@ -10,6 +10,7 @@
 #include "sr_pack.h"
 #include "pack_core.h"
 #include "game/sr_console.h"
+#include "game/front.h"
 #include "sonicr_types.h"
 
 extern int g_timeOfDay, g_weatherType;
@@ -53,6 +54,7 @@ const uint8_t *sr_courseLoad(int course)
 {
     char path[16];
     uint32_t room = 0;
+    sr_frontRaceLoad(); /* P11: the race's pages follow (game/front.c) */
     uint8_t *arena = sr_consoleCourseArena(&room);
     s_pack = NULL;
     /* P08: the texture and sky packs first, through the same arena, into VRAM (loadTextures); then the course */
@@ -109,6 +111,13 @@ void sr_courseTint(int tintR, int tintG, int tintB)
 #endif
 }
 
+/* P11: the front end takes the course arena between races (game/front.c); the next race loads its course again */
+void sr_courseDrop(void)
+{
+    s_pack = NULL;
+    s_generation++;
+}
+
 const uint8_t *sr_coursePack(uint32_t *generation)
 {
     if (generation) *generation = s_generation;
@@ -139,13 +148,16 @@ void sr_courseKeyLoad(int course, int snow)
     (void)course; (void)snow; /* done by sr_courseLoad (loadTextures), before the course pack */
 }
 
+/* P08: the shared sets (racer pages, srconv chars) once: no course page or CLUT overlaps them (tex.py). P11: the
+ * front end's pages and menu scene overwrite ICON00 and MISC00 / MISC01 (docs/ps1/ui-layout.md): then again. */
+static int s_shared;
+void sr_courseSharedLost(void) { s_shared = 0; }
+
 static void loadTextures(int course, uint8_t *arena, uint32_t room)
 {
     char path[16];
     uint32_t size;
     s_keyValid = 0;
-    /* P08: the shared sets (racer pages, srconv chars) once: no course page or CLUT overlaps them (tex.py) */
-    static int s_shared;
     if (!s_shared) {
         readPack("CHR/SHR.PAK", SRPK_KIND_TEX, arena, room);
         const struct SrTexInfo *si = (const struct SrTexInfo *)sr_packSection(arena, SRPK_ID('I', 'N', 'F', 'O'), &size);

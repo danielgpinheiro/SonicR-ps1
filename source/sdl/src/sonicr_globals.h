@@ -639,7 +639,12 @@ extern const short *g_animDataPtrs[10];     /* 64-bit side-storage for player an
 extern int          g_creditsTpageSlots[4];  /* 0x006DA61C — tpage indices {2,3,4,5} */
 extern int          g_creditsStepCounter;    /* 0x006DA62C */
 extern int          g_creditsStateFlag;      /* 0x006DA630 */
+#ifdef SONICR_PS1_CONSOLE /* P11: in the front end's memory while the credits run (source/ps1/game/front.c) */
+extern short (*g_creditsFontGlyphsPs1)[256][3];
+#define g_creditsFontGlyphs g_creditsFontGlyphsPs1
+#else
 extern short        g_creditsFontGlyphs[3][256][3]; /* 0x006DA634 — font glyph tables */
+#endif
 
 /* =====================================================================
  * Additional globals (defined in globals_extra.c)

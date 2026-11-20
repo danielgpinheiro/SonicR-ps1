@@ -128,6 +128,22 @@ static uint32_t checkSky(const uint8_t *pack)
     return SR_PK_OK;
 }
 
+/* A UI pack's directory (P11): the file's first sectors only (its header's size); each page is a texture pack on
+ * its own sector after it, checked when it is read (game/front.c) */
+static uint32_t checkUi(const uint8_t *pack)
+{
+    uint32_t n = 0, nd = 0;
+    const struct SrPackHeader *h = (const struct SrPackHeader *)pack;
+    const struct SrUiInfo *info = (const struct SrUiInfo *)sr_packSection(pack, SRPK_ID('I', 'N', 'F', 'O'), &n);
+    const struct SrUiEntry *e = (const struct SrUiEntry *)sr_packSection(pack, SRPK_ID('U', 'D', 'I', 'R'), &nd);
+    if (!info || n != sizeof(*info) || !e || nd != info->npages * sizeof(*e)) return SR_PK_COUNTS;
+    for (uint32_t i = 0; i < info->npages; i++)
+        if ((e[i].offset % SRPK_SECTOR) || e[i].offset < h->size || (e[i].size % SRPK_SECTOR) || !e[i].size ||
+            (e[i].depth != 4 && e[i].depth != 8 && e[i].depth != 16))
+            return SR_PK_COUNTS;
+    return SR_PK_OK;
+}
+
 uint32_t sr_crc32(const uint8_t *data, uint32_t size, uint32_t crc)
 {
     if (!s_crcTable[1]) crcInit();
@@ -195,10 +211,12 @@ uint32_t sr_packCheckRead(const uint8_t *pack, uint32_t have, uint32_t fileSize,
     const uint32_t *order = kind == SRPK_KIND_COURSE ? srpkSectionsCourse
                             : kind == SRPK_KIND_TEX  ? srpkSectionsTex
                             : kind == SRPK_KIND_CHAR ? srpkSectionsChar
+                            : kind == SRPK_KIND_UI   ? srpkSectionsUi
                                                      : srpkSectionsSky;
     const uint32_t norder = kind == SRPK_KIND_COURSE ? SRPK_NSEC_COURSE
                             : kind == SRPK_KIND_TEX  ? SRPK_NSEC_TEX
                             : kind == SRPK_KIND_CHAR ? SRPK_NSEC_CHAR
+                            : kind == SRPK_KIND_UI   ? SRPK_NSEC_UI
                                                      : SRPK_NSEC_SKY;
     const struct SrSectionEntry *sec = (const struct SrSectionEntry *)(pack + sizeof(struct SrPackHeader));
     const uint32_t tableEnd = sizeof(struct SrPackHeader) + h->nsec * sizeof(struct SrSectionEntry);
@@ -217,6 +235,7 @@ uint32_t sr_packCheckRead(const uint8_t *pack, uint32_t have, uint32_t fileSize,
     if (kind == SRPK_KIND_COURSE) return checkCourse(pack);
     if (kind == SRPK_KIND_TEX) return checkTex(pack, fileSize);
     if (kind == SRPK_KIND_CHAR) return checkChar(pack);
+    if (kind == SRPK_KIND_UI) return checkUi(pack);
     return checkSky(pack);
 }
 

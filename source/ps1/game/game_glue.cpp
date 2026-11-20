@@ -8,6 +8,7 @@
 
 #include "game/draw_frame.hh"
 #include "game/sr_console.h"
+#include "game/front.h"
 #include "pad_bits.h"
 #include "platform/arena.hh"
 
@@ -42,6 +43,7 @@ volatile bool s_vramPending = false;
 
 extern "C" void sr_consoleVramUpload(const void *data, int x, int y, int w, int h)
 {
+    g_srFrontFrozen = 1; /* P11: the pages under the last menu frame change: show it as it was (render/front.hh) */
     s_vram = {data, int16_t(x), int16_t(y), int16_t(w), int16_t(h)};
     s_vramPending = true;
     while (s_vramPending) sr_consoleFileWait();

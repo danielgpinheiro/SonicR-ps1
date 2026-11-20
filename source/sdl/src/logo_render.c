@@ -219,6 +219,9 @@ void LoadTitleTextureD3D(void)
         return;
     }
 #ifdef SR_NODRAW
+#ifdef SONICR_PS1_CONSOLE
+    { extern void sr_frontPictureLoad(const char *f, int t); sr_frontPictureLoad(filename, (int)tbase); } /* P11 */
+#endif
     return; /* P07 D27: the title picture's texels are draw-only (P11) */
 #endif
 
@@ -317,6 +320,9 @@ void LoadTitleTextureD3D(void)
  */
 void RenderLogoQuads(void)
 {
+#ifdef SONICR_PS1_CONSOLE
+    { extern void sr_frontPictureDraw(void); sr_frontPictureDraw(); return; } /* P11: the console's picture (front.c) */
+#endif
     /* Original: z = 3000.0 / g_farClipFloat. Before InitFarClipAndFog runs,
      * g_farClipFloat is 0, producing inf. D3D ignores inf Z for pre-transformed
      * vertices. For OpenGL with ortho(-1,1), clamp to a valid depth. */
