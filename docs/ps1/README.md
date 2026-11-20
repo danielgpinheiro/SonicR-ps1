@@ -9,6 +9,8 @@ revisions every result depends on. The plan of record and the phase briefs live 
 | `p09-report.md` | P09 (the look: time of day, weather, water, effects): done 2026-11-20 |
 | `p08-report.md` | P08 (first playable race): done 2026-11-19 |
 | `look.md` | the race's look on the console (P09): each PC effect, its PS1 treatment, the numbers against the reference |
+| `sfx-banks.md` | the effects in SPU RAM (P10): slot census, sizes, the rate list, the SPU RAM map |
+| `music-map.md` | the music map (P10): CD tracks 2–21, which screen plays which, once / loop, the logs' events |
 | `hud-layout.md` | the race HUD on the console: pages, the ICON01 atlas, the fade iris (P08 WP5/WP6) |
 | `asset-format.md` | the packs `srconv` writes (format 9) |
 | `renderer.md` | the world renderer (P05) |
