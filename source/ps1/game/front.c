@@ -21,6 +21,7 @@
 #include "pack_core.h"
 #include "sr_pack.h"
 #include "gen/srui.h"
+#include "game/envmap.h"
 #include "psyqo/alloc.h"
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
@@ -33,7 +34,12 @@ uint8_t *g_srFrontOrder;
 int g_srFrontCount;
 volatile int g_srFrontBuilding;
 volatile uint32_t g_srFrontFrozen;
-volatile uint32_t g_srFrontStats[3];
+volatile uint32_t g_srFrontStats[6];
+uint16_t *g_srFrontZ;
+struct SrFrontModel *g_srFrontModels;
+int g_srFrontModelCount;
+volatile int g_srFrontModelsBuilding;
+uint8_t *g_srFront3d;
 int g_srUiLang;
 
 /* one list: the screens add to it after the present, which happens just before the fiber yields at the frame's end
@@ -47,6 +53,20 @@ static uint8_t s_front[64];             /* game tpage -> kSrUiPages index + 1 */
 static uint8_t s_inVram[SRUI_PAGES];    /* the page's texels and CLUT are in its home (localised: in s_vramLang) */
 static uint8_t s_vramLang[SRUI_PAGES];
 static uint8_t s_sceneInVram;           /* FRTEX.PAK's atlas and CLUT rows */
+struct SrEnvCall g_srFrontEnv;
+uint16_t g_srFrontEnvTex[2];
+struct SrFrontLogo g_srFrontLogo;
+struct SrRacerDraw *g_srFrontPodium;
+int g_srFrontPodiumCount;
+volatile int g_srFrontPodiumBuilding;
+int32_t g_srFrontPodiumProj[3];
+static int8_t s_podC[SR_FRONT_PODIUMS];   /* each podium's model (re-pointed at the present: a load moves the block) */
+static uint8_t s_podRow[SR_FRONT_PODIUMS]; /* and its lighting row */
+static struct SrFrontLogo s_logoBuild;
+static struct SrEnvCall s_envBuild;      /* the title's "R" of the frame being built (sr_frontEnvModel) */
+static int s_envPage = -1;               /* EMSONICR's index while it is the title's env map (sr_frontSubRect) */
+static int s_trophyPage = -1;            /* NO<place>'s index while it is the results' trophy env map */
+static int s_envBuildPage = -1;          /* the env map of the call being built */
 static uint8_t s_raceLoad;              /* a course load started and no front-only page was named since */
 static int s_picture = -1, s_pictureBase = -1;
 
@@ -95,8 +115,9 @@ static void upload(const void *data, int x, int y, int w, int h)
 /* One texture pack (KIND_TEX) at `base` in an open file, streamed through `buf` (room bytes): the header, section
  * table, INFO and RECT in one read, then each rectangle in whole rows, the bytes between them and the padding read
  * too, for the CRC (checked at the end, as sr_packCheck does: the crc field read as zero). Rectangles in VRAM are
- * invalidated first. */
-static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t room, const char *what)
+ * invalidated first. Only the first `upTo` rectangles are uploaded (SHR.PAK's racer pages); the rest are read for the
+ * CRC. */
+static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t room, const char *what, uint32_t upTo)
 {
     if (fseek(fp, base, SEEK_SET) != 0 || fread(buf, 1, 32, fp) != 32) stopWith("read failed:", what);
     const struct SrPackHeader *h = (const struct SrPackHeader *)buf;
@@ -139,13 +160,14 @@ static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t
             crc = sr_crc32(buf, n, crc);
             pos += n;
         }
-        invalidate(r.x, r.y, r.w, r.h);
+        const int up = i < upTo;
+        if (up) invalidate(r.x, r.y, r.w, r.h);
         const uint32_t rows = chunk / row;
         for (uint32_t y = 0; y < r.h; y += rows) {
             const uint32_t n = r.h - y < rows ? r.h - y : rows;
             if (fread(buf, 1, n * row, fp) != n * row) stopWith("read failed:", what);
             crc = sr_crc32(buf, n * row, crc);
-            upload(buf, r.x, (int)(r.y + y), r.w, (int)n);
+            if (up) upload(buf, r.x, (int)(r.y + y), r.w, (int)n);
             pos += n * row;
         }
     }
@@ -161,10 +183,15 @@ static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t
 /* The front end's memory is the course arena (sr_consoleCourseArena): every race setup, a replay's too, loads its
  * course pack again (main.c race_setup -> InitLevel), so between the end of a race and the next course load the
  * arena holds nothing live. The first front-only page after a race claims it (the course pack is dropped); the course
- * load takes it back (sr_frontRaceLoad: the scene shows the frozen picture meanwhile). Layout: the list, its keys and
- * order, the stream buffer. */
+ * load takes it back (sr_frontRaceLoad: the scene shows the frozen picture meanwhile). Layout: the list (primitives,
+ * keys, order, buckets), the stream buffer, the tint CLUT, the directories, the models and the scene's transform
+ * scratch; from 40 KiB a screen's own scratch (sr_frontScratch); from 64 KiB the scene pack (sr_frontSceneLoad). */
 #define STREAM_ROOM 16384u
-static struct SrUiEntry (*s_dir)[24]; /* [2][24], in the claimed arena */
+#define SCRATCH_AT (40u * 1024u)
+#define SCENE_AT (64u * 1024u)
+#define SCENE_ROOM (128u * 1024u)
+#define DIR_MAX 32 /* pages in one UI pack's directory (UI.PAK: 29) */
+static struct SrUiEntry (*s_dir)[DIR_MAX]; /* [2][DIR_MAX], in the claimed arena */
 static uint8_t s_dirCount[2], s_dirSet[2];
 static uint16_t *s_clut;   /* [256], in the claimed arena */
 static uint8_t *s_tintBlue; /* [256] */
@@ -174,6 +201,13 @@ static uint32_t s_room;
 extern void sr_courseDrop(void); /* sr_course.c */
 
 static uint8_t *s_arenaEnd;
+static const uint8_t *s_scene; /* the scene pack (FRONT.PAK / TITLE.PAK) in the claimed arena, or null */
+static int s_sceneId;          /* 1 FRONT, 2 TITLE, 3 RES<n> (the results) */
+static struct SrEnvMesh s_trophy[6]; /* RES<n>.PAK's ENVM: env models 1..6 */
+static int s_resAdd[3];              /* the race's tint add (sr_courseTintAdd) */
+static char s_resName[12];           /* "RES<n><N|S>" in the scene's place, else "" */
+static void resultsLoad(void);
+extern void sr_courseTintAdd(int add[3]); /* sr_course.c */
 
 static void claim(void)
 {
@@ -181,20 +215,26 @@ static void claim(void)
     uint32_t room = 0;
     uint8_t *a = sr_consoleCourseArena(&room);
     s_arenaEnd = a + room;
-    const uint32_t need = SR_FRONT_PRIMS * (sizeof(struct SrFrontPrim) + 4 + 1) + STREAM_ROOM + 512 + 256 +
-                          2 * 24 * sizeof(struct SrUiEntry);
-    if (!a || room < need) stopWith("course arena too small for", "the front end");
+    if (!a || room < SCENE_AT + SCENE_ROOM) stopWith("course arena too small for", "the front end");
     sr_courseDrop();
     g_srFront = (struct SrFrontPrim *)a;
     s_key = (uint32_t *)(a + SR_FRONT_PRIMS * sizeof(struct SrFrontPrim));
-    g_srFrontOrder = (uint8_t *)(s_key + SR_FRONT_PRIMS);
+    g_srFrontZ = (uint16_t *)(s_key + SR_FRONT_PRIMS);
+    g_srFrontOrder = (uint8_t *)(g_srFrontZ + SR_FRONT_PRIMS);
     s_buf = g_srFrontOrder + SR_FRONT_PRIMS;
     s_room = STREAM_ROOM;
     s_clut = (uint16_t *)(s_buf + STREAM_ROOM);
     s_tintBlue = (uint8_t *)(s_clut + 256);
-    s_dir = (struct SrUiEntry (*)[24])(s_tintBlue + 256);
+    s_dir = (struct SrUiEntry (*)[DIR_MAX])(s_tintBlue + 256);
+    g_srFrontModels = (struct SrFrontModel *)(((uintptr_t)(s_dir + 2) + 7) & ~(uintptr_t)7);
+    g_srFront3d = (uint8_t *)(g_srFrontModels + SR_FRONT_MODELS);
+    g_srFrontPodium = (struct SrRacerDraw *)(((uintptr_t)(g_srFront3d + SR_FRONT_3D_BYTES) + 7) & ~(uintptr_t)7);
+    if ((uint8_t *)(g_srFrontPodium + SR_FRONT_PODIUMS) > a + SCRATCH_AT) stopWith("front end's lists past", "40 KiB");
+    g_srFrontPodiumCount = 0, g_srFrontPodiumBuilding = 0;
     s_dirCount[0] = s_dirCount[1] = 0; /* read again after a race */
-    g_srFrontCount = 0, g_srFrontBuilding = 0;
+    g_srFrontCount = 0, g_srFrontBuilding = 0, g_srFrontModelCount = 0, g_srFrontModelsBuilding = 0;
+    g_srFrontEnv.active = 0, s_envBuild.active = 0, s_envPage = -1, s_trophyPage = -1;
+    g_srFrontLogo.active = 0, s_logoBuild.active = 0;
 }
 
 /* zeroed scratch for a screen's own arrays, after the front end's (CreditsScreen: the glyph list and font tables);
@@ -202,8 +242,8 @@ static void claim(void)
 void *sr_frontScratch(unsigned int bytes)
 {
     claim();
-    uint8_t *p = (uint8_t *)(((uintptr_t)(s_dir + 2) + 7) & ~(uintptr_t)7);
-    if (p + bytes > s_arenaEnd) stopWith("course arena too small for", "a screen's scratch");
+    uint8_t *p = (uint8_t *)g_srFront + SCRATCH_AT;
+    if (bytes > SCENE_AT - SCRATCH_AT) stopWith("course arena too small for", "a screen's scratch");
     memset(p, 0, bytes);
     return p;
 }
@@ -236,7 +276,7 @@ static const struct SrUiEntry *dirEntry(int set, int page, char *path, size_t pa
         uint32_t n = 0;
         const struct SrUiInfo *info = (const struct SrUiInfo *)sr_packSection(buf, SRPK_ID('I', 'N', 'F', 'O'), &n);
         const struct SrUiEntry *e = (const struct SrUiEntry *)sr_packSection(buf, SRPK_ID('U', 'D', 'I', 'R'), &n);
-        if (!info || !e || info->npages > 24 || info->lang != set) stopWith("bad directory:", path);
+        if (!info || !e || info->npages > DIR_MAX || info->lang != set) stopWith("bad directory:", path);
         memcpy(s_dir[slot], e, info->npages * sizeof(*e));
         s_dirCount[slot] = info->npages, s_dirSet[slot] = (uint8_t)set;
         bufPut();
@@ -278,7 +318,7 @@ static void ensure(int page)
     bufGet(p->name);
     FILE *fp = fopen(path, "rb");
     if (!fp) stopWith("no", path);
-    streamTex(fp, (long)e->offset, e->size, s_buf, s_room, p->name);
+    streamTex(fp, (long)e->offset, e->size, s_buf, s_room, p->name, 0xFFFFFFFFu);
     fclose(fp);
     bufPut();
     s_inVram[page] = 1, s_vramLang[page] = (uint8_t)g_srUiLang;
@@ -292,10 +332,40 @@ static void ensureScene(void)
     if (!fp) stopWith("no", "UI/FRTEX.PAK");
     fseek(fp, 0, SEEK_END);
     const long size = ftell(fp);
-    streamTex(fp, 0, (uint32_t)size, s_buf, s_room, "FRTEX.PAK");
+    streamTex(fp, 0, (uint32_t)size, s_buf, s_room, "FRTEX.PAK", 0xFFFFFFFFu);
     fclose(fp);
     bufPut();
     s_sceneInVram = 1;
+}
+
+/* The racer pages PLAYER00 / PLAYER01 (the title's racers, the menu scene's faces on pages 14 / 15) are SHR.PAK's first
+ * four rectangles (the pages at B0-B3 and their CLUT rows 509 / 510), which no front-end home overlaps; the rest of
+ * the pack (ICON00, MISC00 / MISC01) sits on front-end homes and is left to the course load. A cold boot reaches the
+ * menus before any course load: the front end uploads them once (they stay through every race). */
+#define SHR_PLAYER_RECTS 4u
+static int s_playersInVram;
+void sr_frontPlayersInVram(void) { s_playersInVram = 1; }
+static void ensurePlayers(void)
+{
+    if (s_playersInVram) return;
+    bufGet("SHR.PAK");
+    FILE *fp = fopen("CHR/SHR.PAK", "rb");
+    if (!fp) stopWith("no", "CHR/SHR.PAK");
+    fseek(fp, 0, SEEK_END);
+    const long size = ftell(fp);
+    streamTex(fp, 0, (uint32_t)size, s_buf, s_room, "SHR.PAK", SHR_PLAYER_RECTS);
+    fclose(fp);
+    bufPut();
+    s_playersInVram = 1;
+}
+
+static int isPlayerPage(const char *filename)
+{
+    const char *b = strrchr(filename, '/');
+    b = b ? b + 1 : filename;
+    const char *b2 = strrchr(b, '\\');
+    b = b2 ? b2 + 1 : b;
+    return !strncmp(b, "PLAYER00.", 9) || !strncmp(b, "PLAYER01.", 9);
 }
 
 static int findPage(const char *filename, int picture)
@@ -317,10 +387,13 @@ static int findPage(const char *filename, int picture)
 void sr_frontRaceLoad(void)
 {
     s_raceLoad = 1;
+    sr_racersDropMenu();
     /* the arena goes to the course: the scene shows the frozen picture until a menu presents again */
     g_srFrontFrozen = 1;
     g_srFront = NULL, g_srFrontOrder = NULL, s_key = NULL, s_buf = NULL, s_clut = NULL, s_tintBlue = NULL, s_dir = NULL;
-    g_srFrontCount = 0, g_srFrontBuilding = 0;
+    g_srFrontZ = NULL, g_srFrontModels = NULL, g_srFront3d = NULL, s_scene = NULL, g_srFrontPodium = NULL;
+    g_srFrontPodiumCount = 0, g_srFrontPodiumBuilding = 0;
+    g_srFrontCount = 0, g_srFrontBuilding = 0, g_srFrontModelCount = 0, g_srFrontModelsBuilding = 0;
     /* the course's pages take the front end's homes (VRAM rows 0 and 256, the CLUT rows) */
     memset(s_inVram, 0, sizeof(s_inVram));
     s_sceneInVram = 0;
@@ -332,7 +405,13 @@ void sr_frontPageLoaded(int tpage, const char *filename)
     s_front[tpage] = 0;
     if (tpage == s_pictureBase) s_pictureBase = -1;
     const int page = findPage(filename, 0);
-    if (page == -1) return;
+    if (page == -1) {
+        if (!s_raceLoad && isPlayerPage(filename)) { /* the title / the menu scene: a course load does it in a race */
+            claim();
+            ensurePlayers();
+        }
+        return;
+    }
     if (page == -2) { /* the menu scene: OPTION00 is a front-only page */
         s_raceLoad = 0;
         claim();
@@ -348,6 +427,172 @@ void sr_frontPageLoaded(int tpage, const char *filename)
     ensure(page);
     if (p->kind == SRUI_KIND_TINT) tintReset(page); /* the game's surface holds the file again */
     s_front[tpage] = (uint8_t)(page + 1);
+    if (!strcmp(p->name, "RES00")) resultsLoad();
+}
+
+/* LoadTextureSubRect (game_loop.c's no-draw branch): the title's env map, BIN/EMAP/SONICR.RAW over tpage 1, is the
+ * page EMSONICR (srconv ui: brightened as HackTPageBrightness, its own home). The race's NO<n>.RAW is the HUD
+ * atlas's (P09). */
+void sr_frontSubRect(int tpage, const char *filename)
+{
+    (void)tpage;
+    if (s_raceLoad || !strstr(filename, "EMAP")) return;
+    const char *b = strrchr(filename, '/');
+    b = b ? b + 1 : filename;
+    /* SONICR.RAW: the title's (EMSONICR); NO<k>.RAW outside a race: the results' trophy (ResultsScreen) */
+    char name[12];
+    if (!strncmp(b, "SONICR", 6)) snprintf(name, sizeof(name), "EMSONICR");
+    else if ((b[0] == 'N' || b[0] == 'n') && (b[1] == 'O' || b[1] == 'o') && b[2] >= '1' && b[2] <= '5')
+        snprintf(name, sizeof(name), "NO%c", b[2]);
+    else return;
+    for (int i = 0; i < SRUI_PAGES; i++) {
+        if (strcmp(kSrUiPages[i].name, name)) continue;
+        claim();
+        ensure(i);
+        if (name[0] == 'E') s_envPage = i;
+        else s_trophyPage = i;
+        return;
+    }
+}
+
+/* RenderEnvMappedModel3D (title_render.c's no-draw branch): the title's "R" (model 0), recorded for the frame. The
+ * race's demos "R" is the HUD's (hud.c g_srEnvR). */
+void sr_frontEnvModel(int xOff, int yOff, int zBase, int rotA, int rotB, int rotC, int modelIdx, int zNearBias)
+{
+    if (!g_srFront) return;
+    const struct SrEnvMesh *mesh = NULL;
+    if (modelIdx >= 1 && modelIdx <= 6) { /* the results' trophy: the course's env map in the HUD atlas */
+        if (s_sceneId != 3 || !s_scene || !s_trophy[modelIdx - 1].nv || s_trophyPage < 0 || !s_inVram[s_trophyPage])
+            return;
+        mesh = &s_trophy[modelIdx - 1];
+        s_envBuildPage = s_trophyPage;
+    } else if (modelIdx != 0 || s_envPage < 0 || !s_inVram[s_envPage]) {
+        return;
+    } else {
+        s_envBuildPage = s_envPage;
+    }
+    s_envBuild.active = 1;
+    s_envBuild.mesh = mesh;
+    s_envBuild.xOff = xOff, s_envBuild.yOff = yOff, s_envBuild.zBase = zBase, s_envBuild.zNearBias = zNearBias;
+    s_envBuild.rotA = rotA & 0xFFF, s_envBuild.rotB = rotB & 0xFFF, s_envBuild.rotC = rotC & 0xFFF;
+}
+
+/* racers.c is about to read the racer block again: the presented podiums point into it */
+void sr_frontRacersMoving(void)
+{
+    g_srFrontFrozen = 1;
+    g_srFrontPodiumCount = 0;
+}
+
+/* render_character_podium.c RenderCharacterOnPodium (FUN_004437fc), the console's: the PC's global matrix G (angles
+ * C, D, E; its X row takes -sin E at 1024 = 1, as the PC does) and per limb the local matrix L of the frame's angles
+ * and offset o = (x, y, -z); camera = G (L w / 4096 + o) / 4096 + 16 (xOff, yOff, zOffset), projected with the
+ * screen centre and scales over the camera z (the PC's projZ x 16). Folded for the GTE: M = G L / 4096 and
+ * T = G o / 4096 + base, the X row scaled by psX / psY and the Y row negated, H = psY / 2 on the half-size screen.
+ * DispatchFaceUVAnimation (face UVs, drawing only) is not done. The model comes from the racers' block
+ * (sr_racersMenuModel, a CD read when not there). */
+void RenderCharacterOnPodium(int xOff, int yOff, int zOffset, int angleC, int angleD, int angleE, Player *player)
+{
+    if (!player || !g_srFront || !g_srFrontPodium || g_srFrontPodiumBuilding == SR_FRONT_PODIUMS) return;
+    const int c = player->_unk_0x1E0;
+    int keep = 0;
+    for (int i = 0; i < g_srFrontPodiumBuilding; i++) keep |= 1 << s_podC[i];
+    const struct SrRacerModel *m = sr_racersMenuModel(c, keep);
+    if (!m) return;
+    const int sinC = g_sinTable[angleC & 0xFFF] >> 4, cosC = g_cosTable[angleC & 0xFFF] >> 4;
+    const int sinD = g_sinTable[angleD & 0xFFF] >> 4, cosD = g_cosTable[angleD & 0xFFF] >> 4;
+    const int sinE = g_sinTable[angleE & 0xFFF] >> 4, cosE = g_cosTable[angleE & 0xFFF] >> 4;
+    const int G[3][3] = {
+        {(cosD * cosE) >> 8, -sinE, (cosE * sinD) >> 8},
+        {((cosD * sinE * cosC) >> 18) + ((sinD * sinC) >> 8), (cosE * cosC) >> 8,
+         ((sinD * sinE * cosC) >> 18) + ((-sinC * cosD) >> 8)},
+        {((cosD * sinE * sinC) >> 18) + ((-sinD * cosC) >> 8), (sinC * cosE) >> 8,
+         ((sinD * sinE * sinC) >> 18) + ((cosC * cosD) >> 8)},
+    };
+    const int base[3] = {xOff << 4, yOff << 4, zOffset << 4};
+    const int kx = (g_projScaleXCurrent << 12) / (g_projScaleY ? g_projScaleY : 1);
+    const int sgn[3] = {1, -1, 1};
+    struct SrRacerDraw *d = &g_srFrontPodium[g_srFrontPodiumBuilding];
+    const struct SrCharInfo *info = m->info;
+    const int nl = info->nlimbs < SR_RACER_LIMBS ? info->nlimbs : SR_RACER_LIMBS;
+    const int wide = info->flags & 1;
+    uint32_t e = (uint32_t)player->animFrameIdx * (uint32_t)info->nlimbs;
+    if (player->animFrameIdx < 0 || e + (uint32_t)info->nlimbs > info->nentries) e = 0;
+    for (int l = 0; l < nl; l++) {
+        int f[6];
+        if (wide) {
+            for (int k = 0; k < 6; k++) f[k] = ((const int32_t *)m->frames)[(e + l) * 6 + k];
+        } else { /* racers.c sr_racersFrame's 9-byte entries */
+            const uint8_t *q = m->frames + (e + l) * 9u;
+            f[0] = (q[0] | (q[1] & 15) << 8) + info->bx;
+            f[1] = (q[1] >> 4 | q[2] << 4) + info->by;
+            f[2] = (q[3] | (q[4] & 15) << 8) + info->bz;
+            f[3] = q[4] >> 4 | q[5] << 4;
+            f[4] = q[6] | (q[7] & 15) << 8;
+            f[5] = q[7] >> 4 | q[8] << 4;
+        }
+        const int lsinZ = g_sinTable[f[5] & 0xFFF] >> 4, lcosZ = g_cosTable[f[5] & 0xFFF] >> 4;
+        const int aY = (f[4] + 0x400) & 0xFFF;
+        const int lsinY = g_sinTable[aY] >> 4, lcosY = g_cosTable[aY] >> 4;
+        const int lsinX = g_sinTable[f[3] & 0xFFF] >> 4, lcosX = g_cosTable[f[3] & 0xFFF] >> 4;
+        const int nZ = -lsinZ, nX = -lsinX;
+        const int L[3][3] = {
+            {((lcosY * lcosX) >> 8) + (((-lsinY) * nZ * nX) >> 18), (nX * lcosZ) >> 8,           /* l00 l11 l22 */
+             ((lsinY * lcosX) >> 8) + ((nZ * lcosY * nX) >> 18)},
+            {((lcosY * lsinX) >> 8) + (((-lsinY) * nZ * lcosX) >> 18), (lcosZ * lcosX) >> 8,      /* l01 l12 l21 */
+             ((lsinX * lsinY) >> 8) + ((lcosX * nZ * lcosY) >> 18)},
+            {-(((-lsinY) * lcosZ) >> 8), -(lsinZ * 4), -((lcosZ * lcosY) >> 8)},
+        };
+        /* the PC's rows: lx = limbX + (l00 wx + l11 wy + l22 wz), ly = limbY + (l01 wx + l12 wy + l21 wz),
+         * lz = -(limbZ + l10 wx + 4 sinZ wy + l20 wz): L above holds them as rows x, y, z by input column */
+        const int o[3] = {f[0], f[1], -f[2]};
+        struct SrRacerLimb *R = &d->limb[l];
+        for (int r = 0; r < 3; r++) {
+            int64_t t = 0;
+            for (int j = 0; j < 3; j++) t += (int64_t)G[r][j] * o[j];
+            int tr = (int)(t >> 12) + base[r];
+            for (int k = 0; k < 3; k++) {
+                int v = (G[r][0] * L[0][k] + G[r][1] * L[1][k] + G[r][2] * L[2][k]) >> 12;
+                if (r == 0) v = (int)(((int64_t)v * kx) >> 12);
+                R->r[r * 3 + k] = (int16_t)(sgn[r] * v);
+            }
+            if (r == 0) tr = (int)(((int64_t)tr * kx) >> 12);
+            R->t[r] = sgn[r] * tr;
+        }
+    }
+    d->model = m;
+    d->nlimbs = (uint8_t)nl;
+    d->depth = zOffset;
+    d->lodFar = 0, d->tint = 0, d->mirror = 0;
+    d->tr = d->tg = d->tb = 0;
+    s_podC[g_srFrontPodiumBuilding] = (int8_t)c;
+    s_podRow[g_srFrontPodiumBuilding] = 0;
+    d->light = m->light;
+    g_srFrontPodiumProj[0] = g_projScaleY >> 1;
+    g_srFrontPodiumProj[1] = (g_screenCenterX >> 1) << 16, g_srFrontPodiumProj[2] = (g_screenCenterY >> 1) << 16;
+    g_srFrontPodiumBuilding = g_srFrontPodiumBuilding + 1;
+}
+
+/* RenderTitleLogo's quad: corners (0 top, 1, 2 bottom, 3) in 640 x 480, colours BGR bytes; MODULATE on the PC
+ * (texel x c / 255) is texel x c / 128 on the GPU, so each channel is halved (255 -> 128) */
+void sr_frontTitleLogo(const int *x, const int *y, const unsigned *bgr, int zTop, int zBot)
+{
+    uint16_t tp, cl;
+    if (!g_srFront || !sr_frontMap(0, &tp, &cl)) return;
+    static const uint8_t ku[4] = {0, 224, 224, 0}, kv[4] = {200, 200, 255, 255};
+    static const uint8_t gpu[4] = {0, 1, 3, 2}; /* the GPU's quad order: 0 1 3 2 of the fan */
+    struct SrFrontLogo *o = &s_logoBuild;
+    for (int k = 0; k < 4; k++) {
+        const int i = gpu[k];
+        o->x[k] = (int16_t)(x[i] >> 1), o->y[k] = (int16_t)(y[i] >> 1);
+        o->u[k] = ku[i] == 224 ? 223 : ku[i], o->v[k] = kv[i];
+        uint32_t c = 0;
+        for (int ch = 0; ch < 3; ch++) c |= ((((bgr[i] >> (8 * ch)) & 0xff) + 1) >> 1) << (8 * ch);
+        o->bgr[k] = c;
+    }
+    o->tpage = tp, o->clut = cl;
+    o->bucket = (unsigned)((zTop + zBot) / 2) >> 1;
+    o->active = 1;
 }
 
 int sr_frontMap(int tpage, uint16_t *tp, uint16_t *clut)
@@ -425,6 +670,16 @@ void sr_frontPictureLoad(const char *filename, int tbase)
 
 /* ---- frames ---- */
 
+/* a positive float's bits -> its integer part, saturated at 65535 (negative or below 1: 0) */
+static uint32_t depthInt(int bits)
+{
+    if (bits <= 0) return 0;
+    const int e = ((bits >> 23) & 255) - 127;
+    if (e < 0) return 0;
+    if (e > 15) return 65535;
+    return (uint32_t)(((bits & 0x7FFFFF) | 0x800000) >> (23 - e));
+}
+
 static struct SrFrontPrim *add(int depthBits)
 {
     if (!g_srFront) return NULL; /* a course holds the arena: the race draws its own frames */
@@ -435,6 +690,7 @@ static struct SrFrontPrim *add(int depthBits)
     /* far to near, then call order: the depth bits of a positive float order as the float (sign 0, 23 bits kept) */
     const uint32_t d = ((uint32_t)depthBits >> 8) & 0x7FFFFFu;
     s_key[g_srFrontBuilding] = (0x7FFFFFu - d) << 9 | (uint32_t)g_srFrontBuilding;
+    g_srFrontZ[g_srFrontBuilding] = (uint16_t)(depthInt(depthBits) >> 1);
     return &g_srFront[g_srFrontBuilding++];
 }
 
@@ -598,10 +854,199 @@ void sr_frontPresent(void)
     for (int i = 0; i < n; i++) g_srFrontOrder[i] = (uint8_t)(s_key[i] & 511);
     g_srFrontCount = n;
     g_srFrontBuilding = 0;
+    g_srFrontModelCount = g_srFrontModelsBuilding;
+    g_srFrontModelsBuilding = 0;
+    g_srFrontEnv = s_envBuild;
+    g_srFrontLogo = s_logoBuild;
+    s_logoBuild.active = 0;
+    for (int i = 0; i < g_srFrontPodiumBuilding; i++) { /* the models as the block holds them now */
+        struct SrRacerDraw *d = &g_srFrontPodium[i];
+        d->model = sr_racersModel(s_podC[i]);
+        d->light = d->model ? d->model->light + (uint32_t)s_podRow[i] * d->model->info->nverts : NULL;
+    }
+    g_srFrontPodiumCount = g_srFrontPodiumBuilding;
+    g_srFrontPodiumBuilding = 0;
+    if (s_envBuildPage >= 0)
+        g_srFrontEnvTex[0] = kSrUiPages[s_envBuildPage].tpage, g_srFrontEnvTex[1] = kSrUiPages[s_envBuildPage].clut;
+    s_envBuild.active = 0;
     g_srFrontFrozen = 0;
     g_srFrontStats[0] = g_srFrontStats[0] + 1;
 #ifdef SONICR_ORACLE /* the test kind: frame-numbered shots (testmode.c) */
     extern void sr_testPresent(void);
     sr_testPresent();
 #endif
+}
+
+/* ---- P11 WP3: the menu models (Draw3DModelD3D) ---- */
+
+/* model_load.c TintTrackGourauds on the menu scene: s = (tint - 0x80) / 8 + 0x1D (0 for a zero tint), the byte
+ * ending b + s + 1 as sr_courseTint's (look.md); the title passes 0x80 (+30), the options 0x60 (+26) */
+static int s_sceneAdd[3];
+void sr_frontSceneTint(int r, int g, int b)
+{
+    const int t[3] = {r, g, b};
+    for (int k = 0; k < 3; k++) s_sceneAdd[k] = ((r | g | b) ? (t[k] - 0x80) / 8 : 0) + 0x1D + 1;
+}
+
+void sr_frontSceneLoad(const char *filename)
+{
+    const char *b = strrchr(filename, '/');
+    b = b ? b + 1 : filename;
+    const int id = !strncmp(b, "OPTION3", 7) ? 1 : !strncmp(b, "TITLES3", 7) ? 2 : 0;
+    if (!id) return;
+    claim();
+    if (s_scene && s_sceneId == id) return;
+    /* the presented models point into the pack about to be replaced: the frozen picture until the next present */
+    g_srFrontFrozen = 1;
+    s_resName[0] = 0;
+    g_srFrontModelCount = 0;
+    s_scene = NULL;
+    const char *path = id == 1 ? "UI/FRONT.PAK" : "UI/TITLE.PAK";
+    uint8_t *at = (uint8_t *)g_srFront + SCENE_AT;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) stopWith("no", path);
+    fseek(fp, 0, SEEK_END);
+    const long size = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (size <= 0 || (uint32_t)size > SCENE_ROOM) stopWith("scene pack too large:", path);
+    if (fread(at, 1, (size_t)size, fp) != (size_t)size) stopWith("read failed:", path);
+    fclose(fp);
+    if (sr_packCheck(at, (uint32_t)size, SRPK_KIND_COURSE) != SR_PK_OK) stopWith("check failed:", path);
+    s_scene = at, s_sceneId = id;
+}
+
+/* P11 WP3: the results screen (its page RES00 arrives): RES<course>.PAK into the scene's place, the results'
+ * turning decoration of the course just raced (srconv front: course-0 pack of that one decoration, its atlas
+ * RTX<course><N|S>.PAK in the scene's home, which the menu scene's FRTEX.PAK takes back later) and the trophies
+ * (ENVM). Its vertex colours take the race's tint (sr_courseTintAdd), as the PC's course models are. */
+static void resultsLoad(void)
+{
+    const int course = g_trackId;
+    if (course < 1 || course > 5) return;
+    char path[24];
+    const char var = course != 5 && g_weatherType == WEATHER_SNOW ? 'S' : 'N';
+    snprintf(path, sizeof(path), "RES%d%c", course, var);
+    sr_courseTintAdd(s_resAdd);
+    if (s_scene && s_sceneId == 3 && !strcmp(s_resName, path)) return;
+    g_srFrontFrozen = 1;
+    g_srFrontModelCount = 0;
+    g_srFrontEnv.active = 0, s_envBuild.active = 0;
+    s_scene = NULL;
+    memset(s_trophy, 0, sizeof(s_trophy));
+    snprintf(path, sizeof(path), "UI/RES%d.PAK", course);
+    uint8_t *at = (uint8_t *)g_srFront + SCENE_AT;
+    FILE *fp = fopen(path, "rb");
+    if (!fp) stopWith("no", path);
+    fseek(fp, 0, SEEK_END);
+    const long size = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    if (size <= 0 || (uint32_t)size > SCENE_ROOM) stopWith("results pack too large:", path);
+    if (fread(at, 1, (size_t)size, fp) != (size_t)size) stopWith("read failed:", path);
+    fclose(fp);
+    if (sr_packCheck(at, (uint32_t)size, SRPK_KIND_COURSE) != SR_PK_OK) stopWith("check failed:", path);
+    uint32_t n = 0;
+    const uint8_t *e = sr_packSection(at, SRPK_ID('E', 'N', 'V', 'M'), &n);
+    if (!e || n < 4) stopWith("no trophies in", path);
+    const uint16_t first = ((const uint16_t *)e)[0], count = ((const uint16_t *)e)[1];
+    if (first != 1 || count != 6 || n < 4u + 12u * count) stopWith("bad trophies in", path);
+    for (int k = 0; k < count; k++) {
+        const uint8_t *r = e + 4 + 12 * k;
+        const uint16_t nv = (uint16_t)(r[0] | r[1] << 8), nt = (uint16_t)(r[2] | r[3] << 8);
+        const uint32_t vo = (uint32_t)(r[4] | r[5] << 8 | r[6] << 16 | (uint32_t)r[7] << 24);
+        const uint32_t to = (uint32_t)(r[8] | r[9] << 8 | r[10] << 16 | (uint32_t)r[11] << 24);
+        if (nv > SR_ENV_MAX_VERTICES || nt > SR_ENV_MAX_TRIANGLES || vo + nv * 12u > n || to + nt * 3u > n || (vo & 1))
+            stopWith("bad trophy in", path);
+        s_trophy[k].nv = nv, s_trophy[k].nt = nt;
+        s_trophy[k].v = (const struct SrEnvVertex *)(e + vo), s_trophy[k].t = e + to, s_trophy[k].red = NULL;
+    }
+    s_scene = at, s_sceneId = 3;
+    /* the atlas over the scene's home (FRTEX.PAK goes again when the menu scene comes back) */
+    snprintf(path, sizeof(path), "UI/RTX%d%c.PAK", course, var);
+    fp = fopen(path, "rb");
+    if (!fp) stopWith("no", path);
+    fseek(fp, 0, SEEK_END);
+    const long tsize = ftell(fp);
+    s_sceneInVram = 0;
+    streamTex(fp, 0, (uint32_t)tsize, s_buf, s_room, path, 0xFFFFFFFFu);
+    fclose(fp);
+    snprintf(s_resName, sizeof(s_resName), "RES%d%c", course, var);
+}
+
+/* Draw3DModelD3D (render_helpers.c, FUN_00454c70): the PC's integer matrix of the three angles, the object's mode
+ * (0: vertex - position, 1: vertex - pivot, 2: the vertex as it is), the
+ * scale divisor, then the projection. Here the vertices and faces are the scene pack's decoration of the same index
+ * (LoadTrack3File loads a scene's decorations as objects 0.. in file order, no track parts). */
+void Draw3DModelD3D(int xOffset, int yOffset, int zBase, int angleA, int rotation, int angleC, intptr_t objPtr,
+                    int scale)
+{
+    if (!objPtr || !g_srFront) return;
+    /* the results' pack holds the one decoration ResultsScreen draws */
+    const int k = s_sceneId == 3 ? 0 : (int)(((char *)objPtr - (char *)g_objectStructArray) / 0x44);
+    uint32_t sz = 0;
+    const struct SrDeco *dec = s_scene ? (const struct SrDeco *)sr_packSection(s_scene, SRPK_ID('D', 'E', 'C', 'O'), &sz)
+                                       : NULL;
+    if (!dec || k < 0 || (uint32_t)k >= sz / sizeof(*dec) || g_srFrontModelsBuilding == SR_FRONT_MODELS) {
+        g_srFrontStats[3] = g_srFrontStats[3] + 1;
+        return;
+    }
+    const struct SrDeco *d = &dec[k];
+    const int *obj = (const int *)objPtr;
+    const int sA = g_sinTable[rotation & 0xFFF] >> 4, cA = g_cosTable[rotation & 0xFFF] >> 4;
+    const int sB = g_sinTable[angleC & 0xFFF] >> 4, cB = g_cosTable[angleC & 0xFFF] >> 4;
+    const int sC = g_sinTable[angleA & 0xFFF] >> 4, cC = g_cosTable[angleA & 0xFFF] >> 4;
+    /* the PC's rows: cx = v . (m00 m10 m20), cy = v . (m01 m11 m21), z = v . (m02 m12 m22), 4096 = 1 */
+    int m[3][3];
+    m[0][0] = cA * cB >> 8, m[0][1] = -sB, m[0][2] = cB * sA >> 8;
+    m[1][0] = (sB * cA * cC >> 18) + (sA * sC >> 8), m[1][1] = cB * cC >> 8;
+    m[1][2] = (-sC * cA >> 8) + (sA * sB * cC >> 18);
+    m[2][0] = (sB * cA * sC >> 18) + (-sA * cC >> 8), m[2][1] = cB * sC >> 8;
+    m[2][2] = (sA * sB * sC >> 18) + (cC * cA >> 8);
+    const int mode = *(const short *)((const char *)objPtr + 0x2E);
+    /* the offset added to a vertex before the matrix: the pack holds the file's vertices, as the PC's vertex array
+     * does for a front-end scene (LoadTrack3File; InitTitleScreen / InitOptionStuff set every object to mode 2) */
+    int off[3] = {0, 0, 0};
+    if (mode == 1) off[0] = -obj[8], off[1] = -obj[9], off[2] = -obj[10];
+    else if (mode == 0) off[0] = -obj[0], off[1] = -obj[1], off[2] = -obj[2];
+    /* a course's decoration (the results' pack): at the results the PC holds its vertices as local + pivot (the
+     * oracle there, Resort Island object 596: first vertex (4692, 704, -1470) = the pack's (-156, 365, 90) + pivot
+     * (4848, 339, -1560)), the pack local: add the pivot */
+    if (s_sceneId == 3) off[0] += d->kx, off[1] += d->ky, off[2] += d->kz;
+    const int div = scale ? scale : 1;
+    /* the console's half-size screen: H = projScaleY / 2; X rows scaled by projScaleX / projScaleY; Y flipped */
+    const int psy = g_projScaleY > 0 ? g_projScaleY : 1;
+    const int kx = (g_projScaleXCurrent << 12) / psy;
+    struct SrFrontModel *o = &g_srFrontModels[g_srFrontModelsBuilding];
+    const int base[3] = {xOffset, yOffset, zBase};
+    const int sign[3] = {1, -1, 1};
+    for (int r = 0; r < 3; r++) {
+        int t = 0;
+        for (int c = 0; c < 3; c++) t += m[r][c] * off[c];
+        t = base[r] + t / (4096 * div);
+        int f = r == 0 ? kx : 4096;
+        for (int c = 0; c < 3; c++) o->r[r * 3 + c] = (int16_t)(sign[r] * (m[r][c] * f / 4096) / div);
+        o->tr[r] = sign[r] * (r == 0 ? (int)((long long)t * kx >> 12) : t);
+    }
+    uint32_t vs = 0, fs = 0, ts = 0;
+    const uint8_t *vv = sr_packSection(s_scene, SRPK_ID('D', 'V', 'T', 'X'), &vs);
+    const uint8_t *ff = sr_packSection(s_scene, SRPK_ID('D', 'F', 'A', 'C'), &fs);
+    o->t = sr_packSection(s_scene, SRPK_ID('T', 'R', 'E', 'F'), &ts);
+    o->v = vv + d->vfirst * 8u, o->f = ff + d->ffirst * 8u;
+    o->nv = d->vcount, o->nf = (uint16_t)(d->ntris + d->nquads);
+    if (o->nv > SR_FRONT_3D_VERTS) o->nv = SR_FRONT_3D_VERTS;
+    o->h = psy / 2;
+    o->ofx = (g_screenCenterX / 2) << 16, o->ofy = (g_screenCenterY / 2) << 16;
+    const int farT = g_farClipDepth << 3;
+    o->far = farT > 0 ? farT : 0x15800;
+    o->tint[0] = g_colorTintEnable ? g_colorTintR : 0;
+    o->tint[1] = g_colorTintEnable ? g_colorTintG : 0;
+    o->tint[2] = g_colorTintEnable ? g_colorTintB : 0;
+    o->emerald = g_trackId == TRACK_RADIANT_EMERALD;
+    if (o->emerald) o->em[0] = g_emeraldSineOffX, o->em[1] = g_emeraldSineOffY, o->em[2] = g_emeraldSineOffZ;
+    else {
+        const int *add = s_sceneId == 3 ? s_resAdd : s_sceneAdd;
+        o->em[0] = add[0], o->em[1] = add[1], o->em[2] = add[2];
+    }
+    g_srFrontModelsBuilding = g_srFrontModelsBuilding + 1;
+    g_srFrontStats[5] = g_srFrontStats[5] + 1;
+
 }

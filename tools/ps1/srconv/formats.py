@@ -139,6 +139,8 @@ SECTIONS = {
         ("IMPO", "Impostor", "impostors, by decoration index"),
         ("IMPV", "ImpView", "impostor views"),
         ("IMPX", None, "one byte per decoration: its impostor, 0xFF none (padded to 4)"),
+        ("ENVM", None, "P11: the results' trophies (env models 1-6, srconv envmap.trophies_section): only in the "
+                       "results packs RES<n>.PAK"),
     ],
     KIND_TEX: [
         ("INFO", "TexInfo", "counts"),

@@ -14,7 +14,9 @@
 #ifndef SONICR_PS1_CONSOLE /* the console writes the tint page's CLUT (source/ps1/game/front.c, P11) */
 void ColorizeTpageHiColor(int targetR, int targetG, int targetB) { (void)targetR; (void)targetG; (void)targetB; }
 #endif
+#ifndef SONICR_PS1_CONSOLE /* the console draws the menu models (source/ps1/game/front.c, P11) */
 void Draw3DModelD3D(int xOffset, int yOffset, int zBase, int angleA, int rotation, int angleC, intptr_t objPtr, int scale) { (void)xOffset; (void)yOffset; (void)zBase; (void)angleA; (void)rotation; (void)angleC; (void)objPtr; (void)scale; }
+#endif
 void DrawSplitBorder(void) {  }
 #ifndef SONICR_PS1_CONSOLE /* the console draws the HUD (source/ps1/game/hud.c, P08 WP5) */
 void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int tpage, int uvX, int uvY, int uvW, int uvH, unsigned int color) { (void)xPos; (void)yPos; (void)depth; (void)width; (void)height; (void)tpage; (void)uvX; (void)uvY; (void)uvW; (void)uvH; (void)color; }

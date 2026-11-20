@@ -120,6 +120,7 @@ struct FaceCtx {
     uint32_t *q, *qEnd;
     psyqo::Fragments::ChainEntry *ot;
     int32_t last, mirror; /* mirror: -1 flips the back-face sign (the game's mirror mode), else 0 */
+    unsigned shift;       /* the four corners' SZ sum to a bucket (kOtShift in a race) */
     unsigned faces, out, full;
 };
 
@@ -202,7 +203,7 @@ __attribute__((noinline)) void limbFaces(const SrCharFace *f, unsigned n, FaceCt
             sum = s_z[i0] + s_z[i1] + s_z[i2] + s_z[i3];
             nw = 12;
         }
-        int32_t z = sum >> kOtShift;
+        int32_t z = sum >> cx.shift;
         z = z < 1 ? 1 : z > cx.last ? cx.last : z;
         q[0] = (nw << 24) | (cx.ot[z].head & 0xffffff);
         cx.ot[z].head = (uint32_t)q & 0xffffff;
@@ -216,10 +217,11 @@ __attribute__((noinline)) void limbFaces(const SrCharFace *f, unsigned n, FaceCt
 }  // namespace
 
 unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *ot, unsigned buckets,
-                    uint32_t *prims, unsigned words, int32_t farSz) {
+                    uint32_t *prims, unsigned words, int32_t farSz, unsigned otShift) {
     FaceCtx fc;
     fc.q = prims, fc.qEnd = prims + words, fc.ot = ot, fc.last = (int32_t)buckets - 1;
     fc.faces = fc.out = fc.full = 0;
+    fc.shift = otShift;
     for (int r = 0; r < n; r++) {
         const SrRacerDraw &rd = d[r];
         fc.mirror = rd.mirror ? -1 : 0;

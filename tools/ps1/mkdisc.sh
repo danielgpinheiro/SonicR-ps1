@@ -128,7 +128,10 @@ case "$KIND" in game | gametest)
     [ -f "$PACKDIR/UI.PAK" ] && [ -f "$PACKDIR/FRTEX.PAK" ] || { echo "mkdisc.sh: $KIND needs the front end's packs (srconv.py ui)" >&2; exit 1; }
     PACKXML="$PACKXML			<dir name=\"UI\">
 "
-    for p in UI.PAK UI_ENG.PAK UI_FRE.PAK UI_GER.PAK UI_ITA.PAK UI_SPA.PAK FRONT.PAK FRTEX.PAK TITLE.PAK; do
+    # the results' decoration + trophies per course and its atlas per variant (Radiant Emerald: no snow)
+    for p in UI.PAK UI_ENG.PAK UI_FRE.PAK UI_GER.PAK UI_ITA.PAK UI_SPA.PAK FRONT.PAK FRTEX.PAK TITLE.PAK \
+             RES1.PAK RES2.PAK RES3.PAK RES4.PAK RES5.PAK RTX1N.PAK RTX1S.PAK RTX2N.PAK RTX2S.PAK RTX3N.PAK RTX3S.PAK \
+             RTX4N.PAK RTX4S.PAK RTX5N.PAK; do
         PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
 "
     done

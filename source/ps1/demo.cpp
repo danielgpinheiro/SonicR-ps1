@@ -304,7 +304,7 @@ void DemoScene::frame() {
                                                   : psyqo::Color{{.r = 0x10, .g = 0x18, .b = 0x30}});
     /* P11: a menu frame (the front end's list, or its frozen picture) */
 #if SR_GAME
-    const bool menu = !world && (g_srFrontCount > 0 || g_srFrontFrozen || g_srFrontBuilding);
+    const bool menu = !world && (g_srFrontCount > 0 || g_srFrontFrozen || g_srFrontBuilding || g_srFrontModelsBuilding || g_srFrontPodiumBuilding);
 #else
     const bool menu = false;
 #endif
@@ -472,8 +472,8 @@ void DemoScene::frame() {
          * pages, the picture shown before), and a load that has lasted a quarter of a second shows LOADING and its
          * seconds (the workspace's load indicator) */
 #if SR_GAME
-        words += g_srFrontFrozen || g_srFrontBuilding ? drawFrozen(ot.m_table[1], s_prims[parity], kPrimWordsHere, parity)
-                                 : drawFront(ot.m_table[1], s_prims[parity], kPrimWordsHere);
+        words += g_srFrontFrozen || g_srFrontBuilding || g_srFrontModelsBuilding || g_srFrontPodiumBuilding ? drawFrozen(ot.m_table[1], s_prims[parity], kPrimWordsHere, parity)
+                                 : drawFront(ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWordsHere);
 #endif
         gpu().chain(ot);
     } else {

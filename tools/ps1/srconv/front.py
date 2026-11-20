@@ -86,12 +86,35 @@ def title_scene(data, dep):
     return c
 
 
+# the results' decoration per course (ResultsScreen, screen_misc.c: s_trackDecoObjIdx, objects after the track parts)
+RESULT_OBJ = {1: 596, 2: 1006, 3: 864, 4: 946, 5: 848}
+
+
+def results_scene(data, cid):
+    """RES<cid>.PAK (P11 WP3): the results screen's turning decoration of the course just raced, as a course-0 pack
+    of that one decoration with its own atlas in the scene's home (the results pages overwrite the course's atlas;
+    the menu scene is not live there), plus the trophies (ENVM). -> (scene, tex_c, layout)"""
+    full = C.parse(data, cid)
+    k = RESULT_OBJ[cid] - len(full["parts"])
+    if not 0 <= k < len(full["decs"]):
+        raise ValueError(f"course {cid}: results object {RESULT_OBJ[cid]} is not a decoration")
+    d = full["decs"][k]
+    c = {"id": 0, "name": f"course {cid} object {RESULT_OBJ[cid]}", "parts": [], "decs": [d], "subs": [],
+         "pos_counts": [0] * 7, "pos": [], "ter": b"", "map": None, "ai": b"", "no_clusters": True}
+    (sx, sy), n = U.SCENE_HOME
+    first = T.SLOT_X.index(sx)
+    tex_c = dict(c, variants=T.variants(cid), slots=[(T.SLOT_X[first + j], sy) for j in range(n)],
+                 clut_ys=SCENE_CLUT_YS, scene=True, block_pixels=lambda b, vi: T.block_pixels(data, cid, b, vi))
+    return c, tex_c, T.layout(data, tex_c)
+
+
 def build(data, course_pack, tex_pack, dep):
     """course_pack / tex_pack: srconv's. -> ({file: bytes}, log lines)"""
     c, tex_c, lay = option_scene(data)
     blob, st = course_pack(c, lay)
     tb, ups, errs = tex_pack(tex_c, lay, 0, data)
     files = {"FRONT.PAK": blob, "FRTEX.PAK": tb}
+    res = {}
     n4 = sum(1 for d in lay["depth"] if d == 4)
     log = [f"== FRONT.PAK (OPTION3): {len(blob):,} B; {len(c['decs'])} objects, "
            f"{sum(len(d['verts']) for d in c['decs'])} vertices, {sum(len(d['faces']) for d in c['decs'])} faces; "
@@ -104,20 +127,35 @@ def build(data, course_pack, tex_pack, dep):
         if e:
             log.append(f"   {kind}s {len(e)}: mean error avg {sum(x[2] for x in e) / len(e):.2f}, worst mean "
                        f"{max(x[2] for x in e):.2f}, worst p99 {max(x[3] for x in e):.1f}")
+    import envmap as E
+    trophies = E.trophies_section()
+    for cid in sorted(RESULT_OBJ):
+        rc, rt, rl = results_scene(data, cid)
+        res[cid] = (rc, rt, rl)
+        rblob, _rst = course_pack(rc, rl, [("ENVM", trophies)])
+        files[f"RES{cid}.PAK"] = rblob
+        sizes = []
+        for vi in T.variants(cid):
+            tb, _ups, _errs = tex_pack(rt, rl, vi, data)
+            files[f"RTX{cid}{'NS'[vi]}.PAK"] = tb
+            sizes.append(f"RTX{cid}{'NS'[vi]}.PAK {len(tb):,} B")
+        d = rc["decs"][0]
+        log.append(f"== RES{cid}.PAK ({rc['name']}): {len(rblob):,} B; {len(d['verts'])} vertices, "
+                   f"{len(d['faces'])} faces, trophies {len(trophies):,} B; " + ", ".join(sizes))
     t = title_scene(data, dep)
     tblob, tst = course_pack(t, {"blocks": []})
     files["TITLE.PAK"] = tblob
     log.append(f"== TITLE.PAK (TITLES3): {len(tblob):,} B; {len(t['decs'])} objects, "
                f"{sum(len(d['verts']) for d in t['decs'])} vertices, {sum(len(d['faces']) for d in t['decs'])} faces; "
                f"texrefs {tst['texrefs']}")
-    return files, (c, tex_c, lay, t), log
+    return files, (c, tex_c, lay, t, res), log
 
 
 def texel_check(data, files, scenes, ui_files):
     """every face's corner texels read back through the VRAM the packs upload (FRTEX.PAK, SHR.PAK's racer pages,
     UI_ENG.PAK's TITLES00) against the source page, as srconv check does for the courses -> (notes, problems)"""
     import check as K
-    c, _tex_c, _lay, t = scenes
+    c, _tex_c, _lay, t, res = scenes
     notes, bad = [], []
     shr = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../../../build/ps1data/SHR.PAK"), "rb").read() \
         if "SHR.PAK" not in files else files["SHR.PAK"]
@@ -149,6 +187,34 @@ def texel_check(data, files, scenes, ui_files):
         notes.append(f"   {name}: {n} corner texels read back, mean error {mean:.2f}, transparency mismatches {keyfail}")
         if keyfail or mean > K.MAX_MEAN:
             bad.append(f"{name}: texels mean {mean:.2f}, key mismatches {keyfail}")
+    # the results' decorations, per variant through their own atlas alone
+    for cid, (rc, _rt, _rl) in sorted(res.items()):
+        _h, s = F.parse(files[f"RES{cid}.PAK"])
+        trefs = F.unpack_many("TexRef", s["TREF"])
+        faces = F.unpack_many("DecoFace", s["DFAC"])
+        src = rc["decs"][0]["faces"]
+        for vi in T.variants(cid):
+            name = f"RTX{cid}{'NS'[vi]}.PAK"
+            v = K.vram_from([files[name]])
+            n = err = keyfail = 0
+            for f, sf in zip(faces, src):
+                tr = trefs[f["tref"]]
+                img = T.Img.get(C.find(data, T.page_file(cid, sf["page"], vi)))
+                for k, (x, y) in enumerate(C.corners(sf)):
+                    want = img.px[y * 256 + x]
+                    got = K.sample(v, tr["tpage"], tr["clut"], tr[f"u{k}"], tr[f"v{k}"])
+                    n += 1
+                    if want == T.KEY:
+                        keyfail += got != 0
+                    elif got == 0:
+                        keyfail += 1
+                    else:
+                        err += T.dist2(want, K.to15(got)) ** 0.5
+            mean = err / max(1, n)
+            notes.append(f"   RES{cid}.PAK + {name}: {n} corner texels read back, mean error {mean:.2f}, "
+                         f"transparency mismatches {keyfail}")
+            if keyfail or mean > K.MAX_MEAN:
+                bad.append(f"RES{cid}.PAK + {name}: texels mean {mean:.2f}, key mismatches {keyfail}")
     return notes, bad
 
 
@@ -162,17 +228,24 @@ def _ui_pages(blob):
 def check(files, scenes):
     """the packs parse; every face's TexRef lies in its page and in the scene's home or a shared / UI page; the
     atlas uploads stay inside the scene's home and CLUT rows. -> problems"""
-    c, tex_c, lay, t = scenes
+    c, tex_c, lay, t, res = scenes
     bad = []
     (sx, sy), n = U.SCENE_HOME
     home = (sx, sy, 64 * n, 256)
-    _h, s = F.parse(files["FRTEX.PAK"])
-    for r in F.unpack_many("Rect", s["RECT"]):
-        rr = (r["x"], r["y"], r["w"], r["h"])
-        in_home = U.overlaps(rr, home) and sx <= r["x"] and r["x"] + r["w"] <= sx + 64 * n and r["y"] >= sy
-        in_clut = r["x"] == 0 and r["y"] == SCENE_CLUT_YS[0] and r["h"] <= len(SCENE_CLUT_YS)
-        if not (in_home or in_clut):
-            bad.append(f"FRTEX.PAK: upload {rr} outside the scene's home and CLUT rows")
+    texs = ["FRTEX.PAK"] + [f"RTX{cid}{'NS'[vi]}.PAK" for cid in sorted(res) for vi in T.variants(cid)]
+    for tname in texs:
+        _h, s = F.parse(files[tname])
+        for r in F.unpack_many("Rect", s["RECT"]):
+            rr = (r["x"], r["y"], r["w"], r["h"])
+            in_home = U.overlaps(rr, home) and sx <= r["x"] and r["x"] + r["w"] <= sx + 64 * n and r["y"] >= sy
+            in_clut = r["x"] == 0 and r["y"] == SCENE_CLUT_YS[0] and r["h"] <= len(SCENE_CLUT_YS)
+            if not (in_home or in_clut):
+                bad.append(f"{tname}: upload {rr} outside the scene's home and CLUT rows")
+    for cid in sorted(res):
+        _h, s = F.parse(files[f"RES{cid}.PAK"])
+        info = F.unpack_many("CourseInfo", s["INFO"])[0]
+        if info["ndecs"] != 1 or info["nparts"] != 0 or "ENVM" not in s:
+            bad.append(f"RES{cid}.PAK: INFO {info}, sections {list(s)}")
     for name, sc in (("FRONT.PAK", c), ("TITLE.PAK", t)):
         _h, s = F.parse(files[name])
         info = F.unpack_many("CourseInfo", s["INFO"])[0]

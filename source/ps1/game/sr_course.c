@@ -86,10 +86,23 @@ static uint16_t tintColour(uint16_t w, const int *add)
 /* P09 WP1: the game's TintTrackGourauds (model_load.c) on the course pack, once per load: every track and decoration
  * vertex colour and every strip face's flat colour. The ground grid is not a gouraud model (the PC draws it with
  * MODULATE in 0xE0: texel x 0.88), so its colour becomes the GPU's 112 in the same << 3 expansion. */
+/* P11: the add the last course tint used per channel (the results' decoration takes it: front.c resultsLoad) */
+static int s_tintRGB[3] = {0x80, 0x80, 0x80};
+void sr_courseTintAdd(int add[3])
+{
+    const int r = s_tintRGB[0], g = s_tintRGB[1], b = s_tintRGB[2];
+    for (int k = 0; k < 3; k++) add[k] = ((r | g | b) ? (s_tintRGB[k] - 0x80) / 8 : 0) + 0x1D + 1;
+}
+
 void sr_courseTint(int tintR, int tintG, int tintB)
 {
-    if (!s_pack || s_tinted) return;
+    if (!s_pack) {
+        sr_frontSceneTint(tintR, tintG, tintB); /* P11: the menu scene (OPTION3 / TITLES3) instead of a course */
+        return;
+    }
+    if (s_tinted) return;
     s_tinted = 1;
+    s_tintRGB[0] = tintR, s_tintRGB[1] = tintG, s_tintRGB[2] = tintB;
 #ifdef SONICR_ORACLE
     const uint16_t h0 = *(volatile uint16_t *)0xBF801110; /* root counter 1: horizontal blanks (psyqo's mode) */
 #endif
@@ -165,6 +178,7 @@ static void loadTextures(int course, uint8_t *arena, uint32_t room)
         if (!si || !sr) stopWith("no rectangles:", "CHR/SHR.PAK", SR_PK_COUNTS);
         for (unsigned i = 0; i < si->nrects; i++) uploadRect(arena, sr[i].x, sr[i].y, sr[i].w, sr[i].h, sr[i].offset);
         s_shared = 1;
+        sr_frontPlayersInVram();
     }
     snprintf(path, sizeof(path), "TEX%d%c.PAK", course, course != 5 && g_weatherType == WEATHER_SNOW ? 'S' : 'N');
     readPack(path, SRPK_KIND_TEX, arena, room);

@@ -48,7 +48,39 @@ FREE = {
     "SONICR": "GENERAL/SONICR.RAW", "ICON01": "GENERAL/ICON01.RAW", "SCRSE01": "BIN/OPTION/SCRSE01.RAW",
     "EM01": "BIN/RESULT/EM01.RAW", "CREDIT00": "BIN/CREDITS/CREDIT00.RAW", "VIEWS00": "BIN/CREDITS/VIEWS00.RAW",
     "VIEWS01": "BIN/CREDITS/VIEWS01.RAW", "VIEWS02": "BIN/CREDITS/VIEWS02.RAW",
+    # the title's env map (InitTitleScreen: LoadTextureSubRect of BIN/EMAP/SONICR.RAW over tpage 1's (0, 0), then
+    # HackTPageBrightness x 1.5): its own page, derived on the host (derived_page), drawn by RenderEnvMappedModel3D
+    "EMSONICR": "BIN/EMAP/SONICR.RAW",
+    # the results' trophy env maps (ResultsScreen, GP: LoadTextureSubRect of BIN/EMAP/NO<place>.RAW over
+    # g_tpageParallax2's (0, 0), not brightened): gold, silver, bronze, dim, darkest
+    **{f"NO{k}": f"BIN/EMAP/NO{k}.RAW" for k in range(1, 6)},
 }
+# pages made from a game file on the host (into build/ps1data/derived, never the data folder)
+DERIVED_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "build", "ps1data", "derived")
+
+
+def derived_page(data, name):
+    """EMSONICR: the 128 x 128 env map brightened as HackTPageBrightness does (game_loop.c: each 5-bit channel
+    expanded to 8 bits, x 6 >> 2, clamped, back to 5 bits; the key green left alone), at (0, 0) of a 256 x 256 page
+    filled with the key. NO<k>: the same without the brightening (ResultsScreen loads them as they are)."""
+    b = open(C.find(data, FREE[name]), "rb").read()
+    assert len(b) == 128 * 128 * 3, name
+    out = bytearray(bytes((0, 255, 0)) * (256 * 256))
+    for y in range(128):
+        for x in range(128):
+            i = 3 * (y * 128 + x)
+            c5 = [b[i + k] >> 3 for k in range(3)]
+            if tuple(c5) != T.KEY and name == "EMSONICR":
+                c5 = [min(255, ((v << 3 | v >> 2) * 6) >> 2) >> 3 for v in c5]
+            out[3 * (y * 256 + x):3 * (y * 256 + x) + 3] = bytes(v << 3 for v in c5)
+    os.makedirs(DERIVED_DIR, exist_ok=True)
+    path = os.path.join(DERIVED_DIR, name + ".RAW")
+    if not os.path.exists(path) or open(path, "rb").read() != bytes(out):
+        open(path, "wb").write(bytes(out))
+    return path
+
+
+DERIVED = {"EMSONICR", "NO1", "NO2", "NO3", "NO4", "NO5"}
 TINT = {"SONICR"}
 # pictures (640 x 480): the logos, the title, the ending (screen_misc.c's s_endingImages)
 PICTURES = {"SEGALOGO": "BIN/TITLES/SEGALOGO.RAW", "TTLOGO": "BIN/TITLES/TTLOGO.RAW",
@@ -81,6 +113,11 @@ HOMES = {
     "TITLES00": A(5),
     # the scene's page 16 and the title's page 1 (ICON00's place: ICON00 is the race's)
     "ICON01": A(8),
+    # the title's env map: a smooth gradient, 8-bit (16 colours: mean 3.97 steps, worst 18.9), in the menu scene's
+    # home (not live on the title; the scene's atlas is uploaded again after it, front.c invalidate)
+    "EMSONICR": B(4),
+    # the results' trophy env map of the player's place (one at a time; CTRL00 / CREDIT00 are not live there)
+    **{f"NO{k}": A(6) for k in range(1, 6)},
     # credits
     "CREDIT00": A(6), "VIEWS00": B(4), "VIEWS01": B(6), "VIEWS02": B(8),
 }
@@ -92,7 +129,7 @@ SHARED_ICON00 = T.SHARED_PAGES["ICON00"]
 SCENE_SET = ["SCENE", "ICON01", "PLAYER00", "PLAYER01"]
 COLIVE = {
     "logos": ["PICTURE", "TITLES00"],
-    "title": ["PICTURE", "TITLES00", "ICON01", "PLAYER00", "PLAYER01"],
+    "title": ["PICTURE", "TITLES00", "ICON01", "EMSONICR", "PLAYER00", "PLAYER01"],
     "mode select": SCENE_SET + ["SONICR", "SMODE00"],
     "character select": SCENE_SET + ["SONICR", "SCHAR00"],
     "course select": SCENE_SET + ["SONICR", "SCRSE00", "SCRSE01"],
@@ -102,7 +139,8 @@ COLIVE = {
     "options": SCENE_SET + ["SONICR", "OPT00", "OPT01", "CTRL00"],
     "load / save": SCENE_SET + ["SONICR", "LOAD00"],
     "times": SCENE_SET + ["SONICR", "RANK00"],
-    "results": ["SONICR", "RES00", "PLAYER00", "PLAYER01"],
+    # SCENE: the results' decoration atlas (srconv front RTX<n>); NO1 stands for the one NO<place> loaded
+    "results": ["SONICR", "RES00", "PLAYER00", "PLAYER01", "SCENE", "NO1"],
     "emerald": ["SONICR", "EM00", "EM01", "PLAYER00", "PLAYER01"],
     "credits": ["PICTURE", "CREDIT00", "VIEWS00", "VIEWS01", "VIEWS02", "PLAYER00", "PLAYER01"],
 }
@@ -118,6 +156,8 @@ def page_names():
 def src(data, name, lang):
     if name in LOCAL:
         return C.find(data, f"LOCALISE/{lang}/{LOCAL[name][1]}.RAW")
+    if name in DERIVED:
+        return derived_page(data, name)
     if name in FREE:
         return C.find(data, FREE[name])
     return C.find(data, PICTURES[name])

@@ -100,6 +100,12 @@ void LoadTrack3(void)
     if (g_nextLoadFilename == NULL) {
         return;
     }
+#ifdef SONICR_PS1_CONSOLE
+    {
+        extern void sr_frontSceneLoad(const char *filename); /* P11: the scene's models (source/ps1/game/front.c) */
+        sr_frontSceneLoad(g_nextLoadFilename);
+    }
+#endif
     g_fileHandle = fOpen(g_nextLoadFilename, "rb");
     if (g_fileHandle == NULL) {
         return;

@@ -30,9 +30,10 @@ HUD's pages do (`docs/ps1/hud-layout.md`).
 | Pack | Contents |
 |---|---|
 | `UI_<LANG>.PAK` (ENG, FRE, GER, ITA, SPA) | the 15 localised pages, from `LOCALISE/<LANG>/_X.RAW`: TITLES00, ICON00, CTRL00, LOAD00, MP00, OPT00, OPT01, RANK00, SCHAR00, SCRSE00, SMODE00, SMPMOD00, STAMOD00, EM00, RES00 |
-| `UI.PAK` | the language-free pages: SONICR, ICON01, SCRSE01, EM01, CREDIT00, VIEWS00–02; and the 15 pictures: SEGALOGO, TTLOGO, TITLES, and the 12 `BIN/END` images |
+| `UI.PAK` | the language-free pages: SONICR, ICON01, SCRSE01, EM01, CREDIT00, VIEWS00–02, the env maps EMSONICR and NO1–NO5 (derived on the host); and the 15 pictures: SEGALOGO, TTLOGO, TITLES, and the 12 `BIN/END` images |
 | `FRONT.PAK` + `FRTEX.PAK` | the menu scene: 24 objects, 7,854 vertices, 4,711 faces, and its atlas |
 | `TITLE.PAK` | the title scene: 6 objects (the five racers on the title and one more), 923 vertices, 629 faces |
+| `RES<n>.PAK` + `RTX<n><N\|S>.PAK` | the results (WP3): course n's turning decoration (object 596, 1006, 864, 946, 848: palm tree, …) as a course-0 pack of that one decoration, with its own atlas per texture variant (Radiant Emerald: no snow), plus the six trophies (section `ENVM`, env models 1–6 of `envmap_model_data.c`, 10,704 B). 12–18 KiB each; each `RTX` 110,592 B (45,056 B for course 5) |
 
 The localised sources:
 - The installer's `_<LANG>.BAT` copies `LOCALISE/<LANG>/_X.RAW` over the install's names.
@@ -91,9 +92,9 @@ pages PLAYER00 / PLAYER01 (B0–B3) stay.
 | A2–A3 | (448, 0) | the screen's own page (`g_uiTexPage + 1`): SMODE00, SCHAR00, SCRSE00, MP00, STAMOD00, SMPMOD00, LOAD00, RANK00, OPT00, RES00; EM00 | (0, 497) |
 | A4 | (576, 0) | `g_uiTexPage + 2`: SCRSE01 (4-bit), OPT01 (8-bit, A4–A5); EM01 (4-bit) | (0, 498) |
 | A5–A6 | (640, 0) | TITLES00 (logos, title: beside the picture) | (0, 499) |
-| A6–A7 | (704, 0) | CTRL00 (`g_uiTexPage + 3`); CREDIT00 | (0, 500) |
+| A6–A7 | (704, 0) | CTRL00 (`g_uiTexPage + 3`); CREDIT00; NO1–NO5, the results' trophy env map (NO1, NO3 8-bit; NO2, NO4, NO5 4-bit) | (0, 500) |
 | A8–A9 | (832, 0) | ICON01 (ICON00's home: ICON00 is the race's) | (0, 501) |
-| B4–B7 | (576, 256) | the menu scene's atlas (3 of its 4 slots used) | rows 240–255 (the course CLUT rows) |
+| B4–B7 | (576, 256) | the menu scene's atlas (3 of its 4 slots used); the results' decoration atlas (`RTX<n>`) | rows 240–255 (the course CLUT rows) |
 | B4–B5, B6–B7, B8–B9 | (576, 256), (704, 256), (832, 256) | VIEWS00, VIEWS01, VIEWS02 (credits) | (0, 502), (0, 503), (0, 504) |
 | ICON00 (each language) | (832, 0) | the race's HUD page | (0, 506), the shared one |
 
@@ -111,8 +112,8 @@ framebuffer. A deliberate collision (CTRL00 at A5) fails with "options: OPT01 an
 | Check | How |
 |---|---|
 | Pages | every page re-read from its pack, back to the source: key texels transparent, no other texel transparent, worst texel within 16 steps; tint texels = the blue byte; pictures = the box filter, word for word |
-| Scenes | every face's corner texels read back through the VRAM the packs upload (SHR.PAK, then FRTEX.PAK, then TITLES00): FRONT.PAK 17,659 texels, mean 0.09 steps, no key mismatch; TITLE.PAK 2,498, mean 0.03 |
-| Homes | the screens' sets above; the scene's uploads inside its home and CLUT rows; every atlas face's page in the home |
+| Scenes | every face's corner texels read back through the VRAM the packs upload (SHR.PAK, then FRTEX.PAK, then TITLES00): FRONT.PAK 17,659 texels, mean 0.09 steps, no key mismatch; TITLE.PAK 2,498, mean 0.03. The results' decorations through their `RTX` alone, per variant: 190–848 texels each, mean 0.00–0.57, no key mismatch |
+| Homes | the screens' sets above (results: SONICR, RES00, the racer pages, the scene's home, one NO page); the scene's and the `RTX` uploads inside the scene's home and CLUT rows; every atlas face's page in the home; each `RES<n>.PAK` one decoration and its `ENVM` |
 | Determinism | `--twice`: two builds give the same bytes |
 | Course packs | after the shared code changed (`tex.layout`, `course.read_decs`, `srconv.course_pack`), all 51 course, texture and sky packs are byte-identical to the previous build |
 
@@ -173,8 +174,11 @@ After a race, the racer packs still hold most of the heap: the results' podium d
 - The course load (`sr_frontRaceLoad`) takes the arena back. The scene shows the frozen picture until a menu presents
   again.
 
-In the test kind, the heap now has 258.2 KiB at 2 MiB (256.1 before WP2); the release game kind has 307.0 KiB. The
-front end's code (about 10 KiB) moves into the overlay in WP4.
+In the test kind, the heap had 258.2 KiB at 2 MiB after WP2 (256.1 before); the release game kind had 307.0 KiB. WP3
+brings them to 245.5 KiB and 294.2 KiB (the front end's 3D drawers, about 12 KiB of code). At 245.5 KiB the test kind
+no longer holds courses 4 and 5's racer set (247,784 bytes plus the race's other blocks): `race_course4` and
+`race_course5` stop at the race setup with "no heap for the racer packs" until WP4 moves the front end into the
+overlay. The release kind keeps 41 KiB above that set.
 
 The cost: a race after the menus always reads its course pack again, even the same course. Before, a menu → race
 trip on the same course kept it. That is 244–272 sectors plus the seek back from the music, about 2–3 s on
@@ -185,3 +189,43 @@ text. `ApplySoftwareFade` is never called.
 
 **Pictures in the test kind.** Trace rows are race ticks only, so a menu frame is named by the oracle's presented
 frame (`menu.log`'s numbers): `ps1_shots.sh --ref menu_tour f300,f4200`.
+
+## On the console (WP3): the 3D drawers and the results
+
+**Menu models (`Draw3DModelD3D`).** `game/front.c` records each call as a model of the scene pack in place
+(`FRONT.PAK`, `TITLE.PAK`, or the results' `RES<n>.PAK`), with the PC's integer matrix of the three angles, its scale
+divisor and the offset of the object's mode, folded for the GTE (X row × psX / psY, Y negated, H = psY / 2 on the
+half-size screen). `render/front.cpp` draws them into the ordering table by depth (bucket = depth / 2).
+- Mode 2 (InitTitleScreen and InitOptionStuff set every scene object to it): the vertex as it is. Mode 1: vertex −
+  pivot (`obj[8..10]`). Mode 0: vertex − position (`obj[0..2]`).
+- A course decoration at the results is mode 1 and the PC holds its vertices as local + pivot (measured in the oracle
+  under lldb at the results, Resort Island object 596: first vertex (4692, 704, −1470) = the pack's local
+  (−156, 365, 90) + pivot (4848, 339, −1560)). The pack keeps them local, so the drawer adds the pivot.
+- Colours: the scene's tint add of `TintTrackGourauds` at draw time (title 0x80: +30, options 0x60: +26), the
+  results' the race's (`sr_courseTintAdd`); Radiant Emerald's the sine offsets.
+
+**Racers on turntables and podiums (`RenderCharacterOnPodium`).** The PC's matrices (global G of angles C, D, E;
+per limb L of the frame's angles and its offset) folded for the GTE and drawn by the race's racer renderer
+(`render/racers.cpp`, `drawRacers` with an ordering-table shift of 7). The model comes from the racer block
+(`sr_racersMenuModel`: a CD read of the missing racer, the models of this frame kept). The menus' block is dropped at
+the next course load (`sr_racersDropMenu`), so the race reads its own set into an unfragmented heap. The light row is
+0; `DispatchFaceUVAnimation` (face UVs, drawing only) is not done.
+
+**Env-mapped models (`RenderEnvMappedModel3D`).** `render/envmap.cpp`'s drawer (P09's "R") takes any mesh:
+- the title's "R" (model 0, resident tables, red / blue, ADD_SIGNED as P09) on EMSONICR;
+- the results' trophy of the player's place (models 1–6 from `RES<n>.PAK`'s `ENVM`), white MODULATE, one textured
+  triangle each, on `NO<place>` (ResultsScreen's `LoadTextureSubRect` of `BIN/EMAP/NO<place>.RAW`: gold, silver,
+  bronze, dim, darkest; `sr_frontSubRect` uploads the page).
+
+**The title's logo** (`RenderTitleLogo`): one textured quad (`sr_frontTitleLogo`).
+
+**The results.** The page RES00 arriving loads `UI/RES<course>.PAK` into the scene's place and streams
+`UI/RTX<course><N|S>.PAK` (snow when the race was) over the scene's home; the menu scene's `FRTEX.PAK` is uploaded
+again when it comes back. The times are `RenderTimeDigits` on `g_tpageParallax1` (ICON01): in a menu frame ICON01's
+rectangles map to the HUD atlas (x 960, never a front home) by the HUD's region table.
+
+**No loading screen.** The PC closes the iris to black and stays black while the course loads (the oracle's frames
+730–752 of `menu_results`); the console shows the same.
+
+`menu_results` (`race_course1`'s drive, 4,500 frames) reaches the results. The results beside REFPIC: the gold "1"
+trophy turning, the palm tree turning, Sonic on the podium, the lap times and records, the three buttons.

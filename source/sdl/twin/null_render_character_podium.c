@@ -11,4 +11,6 @@
 #include "r_state.h"
 #include "r_draw.h"
 
+#ifndef SONICR_PS1_CONSOLE /* P11: the console's is game/front.c */
 void RenderCharacterOnPodium(int xOff, int yOff, int zOffset, int angleC, int angleD, int angleE, Player *player) { (void)xOff; (void)yOff; (void)zOffset; (void)angleC; (void)angleD; (void)angleE; (void)player; }
+#endif

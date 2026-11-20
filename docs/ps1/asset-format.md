@@ -434,6 +434,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `IMPO` | Impostor | impostors, by decoration index |
 | `IMPV` | ImpView | impostor views |
 | `IMPX` | bytes | one byte per decoration: its impostor, 0xFF none (padded to 4) |
+| `ENVM` | bytes | P11: only in the results packs `UI/RES<n>.PAK`: the trophies (env models 1–6). u16 first model (1), u16 count (6), then per model u16 nv, u16 nt, u32 vertex offset, u32 triangle offset (from the section's start); vertices x, y, z, nx, ny, nz as int16; triangles three u8 indices, each model padded to 4. Adding the id left every course pack byte-identical (sections may be absent, never reordered) |
 
 **Sections of a texture pack (kind 2)**
 

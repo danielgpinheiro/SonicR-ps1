@@ -172,6 +172,9 @@ void LoadTextureSubRect(const char *filename, int tpage, int width, int height,
 #ifdef SR_NODRAW
     (void)width; (void)height; (void)destX; (void)destY;
     SR_TPAGE_MARK_PIXELS(tpage); /* the original allocates the page once the file opens */
+#ifdef SONICR_PS1_CONSOLE
+    { extern void sr_frontSubRect(int tpage, const char *filename); sr_frontSubRect(tpage, filename); } /* P11 */
+#endif
     return; /* P07 D27: texels are draw-only (packs, P09 / P11) */
 #endif
 

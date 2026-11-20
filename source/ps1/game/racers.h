@@ -44,6 +44,11 @@ void sr_racersLoad(void);
 int sr_racersFrame(struct SrRacerDraw *out, int farDepth8);
 uint32_t sr_racersBytes(void);
 const uint8_t *sr_coursePack(uint32_t *generation);
+/* P11: a racer model in the menus, loaded with `keep` (a key of models to keep) when not in the block; NULL if none */
+const struct SrRacerModel *sr_racersMenuModel(int c, int keep);
+void sr_racersDropMenu(void); /* P11: before a race loads */
+const struct SrRacerModel *sr_racersModel(int c);
+void sr_frontRacersMoving(void); /* game/front.c */
 
 #ifdef __cplusplus
 }

@@ -24,11 +24,46 @@ def _array(path, name):
     return [int(t) for t in re.findall(r"-?\d+", body)]
 
 
+def _mesh(k):
+    """the decompilation's env model k: -> (vertex ints, 16 a vertex; triangle ints, 6 a triangle), counts checked"""
+    data = os.path.join(SRC, "envmap_model_data.c")
+    vtx, poly = _array(data, f"s_envMapVtx{k}"), _array(data, f"s_envMapPoly{k}")
+    nv, nt = _array(data, "s_envMapVtxCount")[k], _array(data, "s_envMapPolyCount")[k]
+    if (len(vtx) // 16, len(poly) // 6) != (nv, nt):
+        raise ValueError(f"env model {k}: {len(vtx) // 16} vertices, {len(poly) // 6} triangles ({nv}, {nt} listed)")
+    if any(not 0 <= i < nv for t in range(nt) for i in poly[6 * t:6 * t + 3]):
+        raise ValueError(f"env model {k}: a triangle index past the vertices")
+    return vtx, poly
+
+
+TROPHIES = range(1, 7)  # the results' place trophies: RenderEnvMappedModel3D(..., racePosition) (screen_misc.c)
+
+
+def trophies_section():
+    """ENVM (P11 WP3): the trophies, env models 1..6, drawn white with MODULATE (BuildEnvMapRenderVertex: model 0
+    alone takes the lighting ramp's colours). u16 first model, u16 count, then per model u16 nv, u16 nt, u32 vertex
+    offset, u32 triangle offset (from the section's start); vertices x, y, z, nx, ny, nz as int16; triangles three
+    u8 indices (each model padded to 4)."""
+    import struct
+    head = struct.pack("<HH", TROPHIES[0], len(TROPHIES))
+    table, body = b"", b""
+    at = 4 + 12 * len(TROPHIES)
+    for k in TROPHIES:
+        vtx, poly = _mesh(k)
+        nv, nt = len(vtx) // 16, len(poly) // 6
+        if nv > 255:
+            raise ValueError(f"env model {k}: {nv} vertices (u8 indices)")
+        v = b"".join(struct.pack("<6h", *vtx[16 * i:16 * i + 6]) for i in range(nv))
+        t = bytes(i for j in range(nt) for i in poly[6 * j:6 * j + 3])
+        t += b"\0" * (-len(t) % 4)
+        table += struct.pack("<HHII", nv, nt, at + len(body), at + len(body) + len(v))
+        body += v + t
+    return head + table + body
+
+
 def model():
     """-> (vertices [(x, y, z, nx, ny, nz, red)], triangles [(a, b, c)])"""
-    data = os.path.join(SRC, "envmap_model_data.c")
-    vtx = _array(data, "s_envMapVtx0")
-    poly = _array(data, "s_envMapPoly0")
+    vtx, poly = _mesh(0)
     depth = _array(os.path.join(SRC, "globals_extra.c"), "g_lightingDepthTable")
     nv, nt = len(vtx) // 16, len(poly) // 6
     if (nv, nt) != (188, 198):

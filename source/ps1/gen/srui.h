@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRUI_PAGES 38
+#define SRUI_PAGES 44
 #define SRUI_LANGS 5
 #define SRUI_KIND_PAGE 0
 #define SRUI_KIND_TINT 1
@@ -47,6 +47,12 @@ static const struct SrUiPage kSrUiPages[SRUI_PAGES] = {
     {"VIEWS00", 0, 0, 0x0099, 0x7d80, 576, 256, 128, 256},
     {"VIEWS01", 0, 0, 0x009b, 0x7dc0, 704, 256, 128, 256},
     {"VIEWS02", 0, 0, 0x009d, 0x7e00, 832, 256, 128, 256},
+    {"EMSONICR", 0, 0, 0x0099, 0x7d80, 576, 256, 128, 256},
+    {"NO1", 0, 0, 0x008b, 0x7d00, 704, 0, 128, 256},
+    {"NO2", 0, 0, 0x000b, 0x7d00, 704, 0, 64, 256},
+    {"NO3", 0, 0, 0x008b, 0x7d00, 704, 0, 128, 256},
+    {"NO4", 0, 0, 0x000b, 0x7d00, 704, 0, 64, 256},
+    {"NO5", 0, 0, 0x000b, 0x7d00, 704, 0, 64, 256},
     {"SEGALOGO", 2, 0, 0x0105, 0x0000, 320, 0, 320, 240},
     {"TTLOGO", 2, 0, 0x0105, 0x0000, 320, 0, 320, 240},
     {"TITLES", 2, 0, 0x0105, 0x0000, 320, 0, 320, 240},

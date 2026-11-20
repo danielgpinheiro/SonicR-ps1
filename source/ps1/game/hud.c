@@ -65,6 +65,31 @@ static void census(int tpage, int u, int v, int w, int h)
 }
 #endif
 
+/* ICON01's rectangles in the HUD atlas: the first region holding the rectangle -> its CLUT and atlas texel; a frame
+ * asks for the same few rectangles again and again, so the answer is kept in a small table by rectangle (exact: the
+ * regions never change) */
+static int atlasRect(int uvX, int uvY, int uvW, int uvH, uint16_t *cl, int *u, int *v)
+{
+    static uint32_t s_memoKey[64];
+    static uint8_t s_memoIdx[64];
+    const uint32_t key = (uint32_t)(uvX & 0xff) << 24 | (uint32_t)(uvY & 0xff) << 16 | (uint32_t)(uvW & 0x1ff) << 7 |
+                         (uint32_t)(uvH & 0x7f); /* uvW > 0: never 0 */
+    const unsigned slot = (key * 0x9E3779B1u) >> 26;
+    const struct SrHudRegion *r, *e = srHudRegions + SR_HUD_NREGIONS;
+    if (s_memoKey[slot] == key && uvH < 128) {
+        r = srHudRegions + s_memoIdx[slot];
+    } else {
+        for (r = srHudRegions; r < e; r++) {
+            const int rw = r->w ? r->w : 256;
+            if (uvX >= r->u && uvX + uvW <= r->u + rw && uvY >= r->v && uvY + uvH <= r->v + r->h) break;
+        }
+        if (r == e) return 0;
+        if (uvH < 128) s_memoKey[slot] = key, s_memoIdx[slot] = (uint8_t)(r - srHudRegions);
+    }
+    *cl = r->clut, *u = r->au + (uvX - r->u), *v = r->av + (uvY - r->v);
+    return 1;
+}
+
 void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int tpage, int uvX, int uvY, int uvW,
                       int uvH, unsigned int color)
 {
@@ -94,6 +119,17 @@ void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int 
                         ic ? SR_HUD_ICON00_CLUT : SR_HUD_MISC00_CLUT, uvX, uvY, uvW, uvH, color);
             return;
         }
+        /* ICON01's (the results' times, RenderTimeDigits on g_tpageParallax1): the HUD atlas, untouched by the front
+         * end's homes (x 960) */
+        if (s_pageKind[tpage] == HUD_PAGE_ICON01) {
+            uint16_t acl;
+            int au, av;
+            if (atlasRect(uvX, uvY, uvW, uvH, &acl, &au, &av) && au + uvW <= 256 && av + uvH <= 256) {
+                sr_frontAdd(sx0 >> 1, sy0 >> 1, sx1 >> 1, sy1 >> 1, depth, SR_HUD_ATLAS_TPAGE, acl, au, av, uvW, uvH,
+                            color);
+                return;
+            }
+        }
         g_srFrontStats[2] = g_srFrontStats[2] + 1;
         return;
     }
@@ -106,31 +142,13 @@ void DrawTexturedQuad(int xPos, int yPos, int depth, int width, int height, int 
     switch (s_pageKind[tpage]) {
     case HUD_PAGE_ICON00: tp = SR_HUD_ICON00_TPAGE, cl = SR_HUD_ICON00_CLUT; break;
     case HUD_PAGE_MISC00: tp = SR_HUD_MISC00_TPAGE, cl = SR_HUD_MISC00_CLUT; break;
-    case HUD_PAGE_ICON01: {
-        /* the first region holding the rectangle; a frame asks for the same few rectangles again and again, so the
-         * answer is kept in a small table by rectangle (exact: the regions never change) */
-        static uint32_t s_memoKey[64];
-        static uint8_t s_memoIdx[64];
-        const uint32_t key = (uint32_t)(uvX & 0xff) << 24 | (uint32_t)(uvY & 0xff) << 16 | (uint32_t)(uvW & 0x1ff) << 7 |
-                             (uint32_t)(uvH & 0x7f); /* uvW > 0: never 0 */
-        const unsigned slot = (key * 0x9E3779B1u) >> 26;
-        const struct SrHudRegion *r, *e = srHudRegions + SR_HUD_NREGIONS;
-        if (s_memoKey[slot] == key && uvH < 128) {
-            r = srHudRegions + s_memoIdx[slot];
-        } else {
-            for (r = srHudRegions; r < e; r++) {
-                const int rw = r->w ? r->w : 256;
-                if (uvX >= r->u && uvX + uvW <= r->u + rw && uvY >= r->v && uvY + uvH <= r->v + r->h) break;
-            }
-            if (r == e) {
-                g_srHudMiss++;
-                return;
-            }
-            if (uvH < 128) s_memoKey[slot] = key, s_memoIdx[slot] = (uint8_t)(r - srHudRegions);
+    case HUD_PAGE_ICON01:
+        if (!atlasRect(uvX, uvY, uvW, uvH, &cl, &u, &v)) {
+            g_srHudMiss++;
+            return;
         }
-        tp = SR_HUD_ATLAS_TPAGE, cl = r->clut, u = r->au + (uvX - r->u), v = r->av + (uvY - r->v);
+        tp = SR_HUD_ATLAS_TPAGE;
         break;
-    }
     default: g_srHudMiss++; return;
     }
     if (u < 0 || v < 0 || u + uvW > 256 || v + uvH > 256) {

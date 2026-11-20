@@ -42,7 +42,7 @@ come from `BIN/OPTION`, the installer copies the chosen language's `LOCALISE/<LA
 | Options | `OptionsMenuScreen` (screen_misc.c) | SONICR, OPT00, OPT01, CTRL00 | waving background | Up / Down, Left / Right (values), Jump, back | 5; silent on the Sound page except the music test | Times, Load/Save, pages, back |
 | Times (ranking) | `TimeRankingScreen` | SONICR, RANK00 | racers on podiums, models | Left / Right (course), back | 5 | Options |
 | Load / Save | `LoadSaveScreen` (+ `LoadSaveScreenInit`, `RenderSlotD3D`) | SONICR, LOAD00 | waving background | slots | 5 | Options (P14 brings the memory card) |
-| Loading | `race_setup.c` (`LOAD00` page in the loading frame) | LOAD00 | waving background | — | (the hold, P10) | the race |
+| Loading | none: the iris closes to black and the screen stays black while the course loads (WP3: the oracle's frames, the console the same; LOAD00 is the Load / Save screen's page only) | — | — | — | (the hold, P10) | the race |
 | Results | `ResultsScreen` (screen_misc.c) + `RenderResultsScreen`, `RenderPortraitStandings_D3D` (screen_results.c) | SONICR | the racers on the podium (`RenderCharacterOnPodium`, `Draw3DModelD3D`), balloons, the env-mapped trophy | Jump | 21 (once) | next race / ranking / menu |
 | Emerald / character unlock | `ShowEmeraldUnlockScreen` (race_setup.c) | SONICR, `BIN/RESULT/EM00`, `EM01` | waving background | Jump | 19 / 20 (once) | results |
 | Credits | `CreditsScreen` (+ `render_character_credits.c`) | GENERAL pages, the font | the racers (`RenderCharacterCredits`) | any button | 18 | title |
@@ -77,6 +77,7 @@ not define, so it never saw the back button there (`menu_tour` failed at frame 3
 |---|---|---|
 | `menu_tour` (`menu_script.py tour`) | title → mode select → Options: Times, Load/Save, the Graphics, Sound, Controls and Game pages → back → Time Attack menu → back → VS → back → Grand Prix: character select (Right, Right, Left, Left) → course select → 500 frames of the race | 5,300 |
 | `menu_roundtrip` (`menu_script.py roundtrip 10`) | ten times: Grand Prix on Resort Island with Sonic → 120 frames of accelerating → pause → Quit → mode select | 10,700 |
+| `menu_results` (WP3; `race_course1`'s recorded drive with a `frames=4500` header) | the Grand Prix on Resort Island to the finish → the results with the podium and the trophy | 4,500 |
 
 Both equal the oracle on the twin and on DuckStation: trace, sound log and, since P11, the **menu log** (`menu.log`:
 one line whenever the screen, track, mode, weather, time of day, character or player count changes). gametest's

@@ -147,6 +147,41 @@ static void racersRead(int key)
 
 uint32_t sr_racersBytes(void) { return s_block ? s_blockBytes : 0; }
 
+/* P11: a race is about to load: a block the menus read (character select, results) goes, so the race's set is read
+ * into a heap with no hole behind it (a menu block left in place fragmented it: course 4's set, 247,784 bytes, then
+ * found no room) */
+void sr_racersDropMenu(void)
+{
+    if (s_setKey != -2) return;
+    sr_frontRacersMoving();
+    free(s_block);
+    s_block = NULL;
+    s_blockBytes = 0;
+    memset(s_model, 0, sizeof(s_model));
+    s_setKey = -1;
+}
+
+/* P11: a racer shown in the menus (RenderCharacterOnPodium: character select, results). Packs already in the block
+ * (the last race's set, or one loaded here) are used as they are; else the block is read again with `keep` (the
+ * models this menu frame already uses) and c. The race's own set is read again at its setup (s_setKey invalid). */
+const struct SrRacerModel *sr_racersModel(int c)
+{
+    return c >= 0 && c < SR_RACER_MODELS && s_model[c].info ? &s_model[c] : NULL;
+}
+
+const struct SrRacerModel *sr_racersMenuModel(int c, int keep)
+{
+    if (c < 0 || c >= SR_RACER_MODELS) return NULL;
+    if (s_model[c].info) return &s_model[c];
+    const int key = (keep | 1 << c) & ((1 << SR_RACER_MODELS) - 1);
+    sr_frontRacersMoving(); /* game/front.c: the presented podiums point into the block about to be freed */
+    const int held = sr_cdaHoldPush();
+    racersRead(key);
+    sr_cdaHoldPop(held);
+    s_setKey = -2;
+    return sr_racersModel(c);
+}
+
 /* ------------------------------------------------------------------ per frame (the scene, main stack) */
 static inline int sdiv4096(int v) { return (v + ((v >> 31) & 0xFFF)) >> 12; }
 static inline int sn(int a) { return g_sinTable[a & 0xFFF] >> 2; }

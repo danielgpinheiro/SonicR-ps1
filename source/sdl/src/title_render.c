@@ -330,6 +330,12 @@ void RenderEnvMappedModel3D(int xOff, int yOff, int zBase, int rotA,
     /* P07 console (D27): drawing only. The body saves and restores the viewport globals it changes and keeps
      * nothing else (its scratch is local), so it is left out; the NODRAW twin suite proves the trace unchanged.
      * In soft double on the R3000A it cost about five vertical blanks a title-screen tick. */
+#ifdef SONICR_PS1_CONSOLE
+    { /* P11: the front end draws it (game/front.c, render/envmap.cpp) */
+        extern void sr_frontEnvModel(int, int, int, int, int, int, int, int);
+        sr_frontEnvModel(xOff, yOff, zBase, rotA, rotB, rotC, modelIdx, zNearBias);
+    }
+#endif
     return;
 #endif
 
@@ -870,6 +876,16 @@ void RenderTitleLogo(void)
                      ((unsigned int)cornG[i] << 8) | (unsigned int)cornB[i];
         }
 
+#ifdef SONICR_PS1_CONSOLE
+        { /* P11: the front end draws it (game/front.c): the corners are integers (the floats above are their casts) */
+            extern void sr_frontTitleLogo(const int *x, const int *y, const unsigned *bgr, int zTop, int zBot);
+            const int x[4] = {(int)xTopLeft, (int)xBotLeft, (int)xBotLeft, (int)xTopLeft};
+            const int y[4] = {yBase - ySpanTop, yBase - ySpanBot, yBase + ySpanBot, yBase + ySpanTop};
+            unsigned bgr[4];
+            for (int i = 0; i < 4; i++) bgr[i] = (unsigned)cornR[i] | (unsigned)cornG[i] << 8 | (unsigned)cornB[i] << 16;
+            sr_frontTitleLogo(x, y, bgr, zTop, zBot);
+        }
+#endif
         R_SetTexture(0);
         R_SetTexEnv(R_TEXENV_MODULATE);
 
