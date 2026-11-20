@@ -1,7 +1,7 @@
 # The music map (P10)
 
-Status: WP0 census 2026-11-20 (the source's calls and the oracle's sound logs); WP3 checks that the console's CD
-plays each of these tracks at the logged row.
+Status: WP0 census 2026-11-20 (the source's calls and the oracle's sound logs); since WP3 the console's drive plays
+these tracks as CD audio, in the game's order on all 15 logs (`tools/ps1/cdacheck.py`, `docs/ps1/p10-report.md`).
 
 ## The disc's audio tracks
 

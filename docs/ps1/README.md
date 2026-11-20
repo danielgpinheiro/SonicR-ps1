@@ -7,6 +7,7 @@ revisions every result depends on. The plan of record and the phase briefs live 
 | File | What |
 |---|---|
 | `p09-report.md` | P09 (the look: time of day, weather, water, effects): done 2026-11-20 |
+| `p10-report.md` | P10 (audio: SPU effects, CD audio music, the replay commentary): engineering done 2026-11-20; the listening and the reserve answer are the user's |
 | `p08-report.md` | P08 (first playable race): done 2026-11-19 |
 | `look.md` | the race's look on the console (P09): each PC effect, its PS1 treatment, the numbers against the reference |
 | `sfx-banks.md` | the effects in SPU RAM (P10): slot census, sizes, the rate list, the SPU RAM map |

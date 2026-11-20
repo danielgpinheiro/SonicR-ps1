@@ -1,6 +1,7 @@
 # The effects in SPU RAM (P10)
 
-Status: WP0 census 2026-11-20; the rate list is proposed and waits for the user's listening (WP1).
+Status: WP0 census 2026-11-20; the bank is on the console since WP2 (`docs/ps1/p10-report.md`); the rate list is
+proposed and waits for the user's listening (WP1).
 Made by `tools/ps1/sndcensus.py` (slot table of `sound/sfx_sdl.c`, the WAV headers, the source's calls, the oracle's
 sound logs in `build/twin/ref/<hash>/*.sound`).
 
