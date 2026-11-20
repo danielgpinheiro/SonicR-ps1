@@ -285,7 +285,8 @@ struct Ctx {
     const uint32_t *xy;      /* s_xy and s_z for the assembly loops */
     const int32_t *z;
     uint32_t tmp[4];         /* hot.S: a face's vertex offsets while its corners are in registers */
-    unsigned impostors;      /* whole decorations drawn as their impostor (P05d); last: hot.S never reads it */
+    unsigned impostors;      /* whole decorations drawn as their impostor (P05d); hot.S never reads it */
+    int32_t easyZ;           /* the lean loops' depth bound: fog0, capped so their unclamped buckets stay in the table */
 #if SR_PERF
     uint32_t slowLines;
 #endif
@@ -979,6 +980,18 @@ inline void linkAt(psyqo::Fragments::ChainEntry *ot, uint32_t *q, uint32_t words
     ot[z].head = (uint32_t)q & 0xffffff;
 }
 
+#if SR_TEST
+int32_t s_testOtLast; /* draw()'s otLast, for linkEasy's check */
+#endif
+/* the lean loops' link: unclamped, easyZ bounds their depth. A bucket outside the table writes past it (P09: the rain
+ * race's far clip took decorations past bucket 2047; the stray links reached the code and hung the console). */
+inline void linkEasy(psyqo::Fragments::ChainEntry *ot, uint32_t *q, uint32_t words, int32_t z) {
+#if SR_TEST
+    if (z < 1 || z > s_testOtLast) sr::stop("world: a lean-path bucket outside the ordering table");
+#endif
+    linkAt(ot, q, words, z);
+}
+
 /* The general face, out of line (slots packed two per word): the hot loops below hand it what they do not handle
  * (a vertex near the eye or nearer than the perspective limit, a face too large for the GPU, the band variant). */
 __attribute__((noinline)) void faceOut(Ctx &x, bool quad, uint32_t s01, uint32_t s23, uint32_t flat, uint8_t flags,
@@ -1374,7 +1387,7 @@ inline bool easyObject(const Camera &c, const Ctx &x, int32_t ox, int32_t oy, in
     const int32_t dx = ox - c.x, dy = oy - c.y, dz = oz - c.z;
     const int32_t cz = (c.m[6] * dx + c.m[7] * dy + c.m[8] * dz) >> 12;
     const int32_t zn = cz - r;
-    if (4 * zn < kAffineZ || 4 * (cz + r) > x.fog0) return false;
+    if (4 * zn < kAffineZ || 4 * (cz + r) > x.easyZ) return false;
     return 512 * r < 240 * zn;
 }
 
@@ -1389,7 +1402,8 @@ inline bool easyGridZ(const Ctx &x, int32_t cz, int32_t r, int32_t tile) {
 }
 
 /* A track part's strip faces (slots 2f, 2f+1, 2f+3, 2f+2), all quads. The bucket needs no clamp here: the depth
- * sum is at most 4 x fog0 + kRoadBias, under 1,500 buckets at the largest far distance. */
+ * sum is at most 4 x easyZ + kRoadBias, inside the ordering table (draw() caps easyZ; fog0 alone is not enough: it
+ * follows the game's far clip, and a far clip past about 2,400 took it past the table's end). */
 __attribute__((noinline)) void easyStrip(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
     uint32_t *q = x.prims + x.used;
     psyqo::Fragments::ChainEntry *const ot = x.ot;
@@ -1418,7 +1432,7 @@ __attribute__((noinline)) void easyStrip(Ctx &x, const SrStripFace *sf, unsigned
             q[7] = t[2] >> 16;
             q[8] = c;
             q[9] = t[2] & 0xffff;
-            linkAt(ot, q, 9, bucket);
+            linkEasy(ot, q, 9, bucket);
             q += 10;
             flat++;
         } else {
@@ -1435,7 +1449,7 @@ __attribute__((noinline)) void easyStrip(Ctx &x, const SrStripFace *sf, unsigned
             q[10] = gpuColour(col[2].rgb);
             q[11] = c;
             q[12] = t[2] & 0xffff;
-            linkAt(ot, q, 12, bucket);
+            linkEasy(ot, q, 12, bucket);
             q += 13;
         }
     }
@@ -1478,7 +1492,7 @@ __attribute__((noinline)) void easyDeco(Ctx &x, const SrDecoFace *df, unsigned n
             q[10] = gpuColour(vt[s2].rgb);
             q[11] = c;
             q[12] = t[2] & 0xffff;
-            linkAt(ot, q, 12, (s_z[s0] + s_z[s1] + s_z[s2] + s_z[s3] + bias) >> kOtShift);
+            linkEasy(ot, q, 12, (s_z[s0] + s_z[s1] + s_z[s2] + s_z[s3] + bias) >> kOtShift);
             q += 13;
         } else {
             if ((fl & 2) == 0 && crossGte(a, b, c) < 0) {
@@ -1494,7 +1508,7 @@ __attribute__((noinline)) void easyDeco(Ctx &x, const SrDecoFace *df, unsigned n
             q[7] = gpuColour(vt[s2].rgb);
             q[8] = c;
             q[9] = t[2] & 0xffff;
-            linkAt(ot, q, 9, (s_z[s0] + s_z[s1] + 2 * s_z[s2] + bias) >> kOtShift);
+            linkEasy(ot, q, 9, (s_z[s0] + s_z[s1] + 2 * s_z[s2] + bias) >> kOtShift);
             q += 10;
         }
     }
@@ -2140,9 +2154,9 @@ inline void cullCentre(const SrDeco &d, int32_t *c) {
 }
 
 /* easyObject from the sphere's camera depth */
-inline bool easyZ(int32_t cz, int32_t r, int32_t fog0) {
+inline bool easyZ(int32_t cz, int32_t r, int32_t zmax) {
     const int32_t zn = cz - r;
-    if (4 * zn < kAffineZ || 4 * (cz + r) > fog0) return false;
+    if (4 * zn < kAffineZ || 4 * (cz + r) > zmax) return false;
     return 512 * r < 240 * zn;
 }
 
@@ -2152,7 +2166,7 @@ inline bool easyZ(int32_t cz, int32_t r, int32_t fog0) {
  * asks it); the cull camera shares the eye and rows with the view, so the depth is the same. */
 template <class T>
 void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const T *obj, uint32_t *easy,
-              int32_t fog0, int32_t rHalf) {
+              int32_t zmax, int32_t rHalf) {
     if (lo >= hi) return;
     const int32_t ex = cam.x, ey = cam.y, ez = cam.z, far = cam.far8;
     const bool gte = s_gteCull;
@@ -2200,7 +2214,7 @@ void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const
             }
             if (vis) {
                 keep |= 1u << k;
-                if (easyZ(z0, r * rHalf / 2, fog0)) ez_ |= 1u << k;
+                if (easyZ(z0, r * rHalf / 2, zmax)) ez_ |= 1u << k;
             }
         }
         bits[w] = keep;
@@ -2398,6 +2412,15 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     if (g_srWorldFade >= 1 && g_srWorldFade <= 3) x.fade = g_srWorldFade;
 #endif
     x.fog0 = x.far4 / 10 * 7;
+    {
+        /* every vertex of an easy object is at most easyZ deep: four of them plus kRoadBias, >> kOtShift, stay
+         * below otLast with 512 to spare for the GTE's rounding */
+        const int32_t cap = ((int32_t)x.otLast << kOtShift) / 4 - kRoadBias / 4 - 512;
+        x.easyZ = x.fog0 < cap ? x.fog0 : cap;
+    }
+#if SR_TEST
+    s_testOtLast = (int32_t)x.otLast;
+#endif
     x.fog1 = x.far4 / 10 * 9;
     x.fogK = (256 << 12) / (x.fog1 - x.fog0 > 0 ? x.fog1 - x.fog0 : 1);
     x.fadeZ = x.fade >= 2 ? x.fog0 : 0x7fffffff;
@@ -2473,8 +2496,8 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         for (unsigned k = 0; k < (nall + 31) / 32; k++) cand[k] = ~0u;
     }
     uint32_t easy[kMaxCellObjects / 32] = {};
-    cullBits(cull, cand, 0, nparts, m_parts, easy, x.fog0, 2);
-    if (m_decos) cullBits(cull, cand, nparts, nall, m_decos, easy, x.fog0, 5);
+    cullBits(cull, cand, 0, nparts, m_parts, easy, x.easyZ, 2);
+    if (m_decos) cullBits(cull, cand, nparts, nall, m_decos, easy, x.easyZ, 5);
     /* the next visible object from i */
     auto next = [&](unsigned i, unsigned end) -> unsigned {
         while (i < end) {

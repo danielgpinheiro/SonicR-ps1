@@ -59,7 +59,7 @@ the eye (`kNearSz` = 128). Translations `R (origin − camera)` are computed on 
 
 | Path | Used for | Where |
 |---|---|---|
-| Lean loops (`easyStrip`, `easyDeco`, lean grid block) | an object wholly inside every limit (past the split depth, short of the fade band, small on screen): no per-face tests but the back face | `easyObject` (from `cullBits`), `easyGridZ` |
+| Lean loops (`easyStrip`, `easyDeco`, lean grid block) | an object wholly inside every limit (past the split depth, short of the fade band and of `easyZ`, small on screen): no per-face tests but the back face, and no bucket clamp | `easyObject` (from `cullBits`), `easyGridZ`; `easyZ` = `fog0` capped so four depths + `kRoadBias` stay inside the ordering table (P09 fix below) |
 | Hot loops (`sr_stripFaces`, `sr_decoFaces`, `sr_gridTiles`, `sr_gridLean` in `hot.S`; the C loops with `WORLD_ASM=0`) | every other face: the tests above, then a 2Ch / 3Ch / 34h packet with the fade inline | assembly (P05b WP1): context offsets in `hot_abi.h` (static_assert in `world.cpp`), load-delay and branch slots filled, the screen tests as sign-bit ANDs and one OR of offsets; faces nearer than the perspective limit get the back-face and screen tests and the clip path's edge rule (`EDGE`) there too (P05c); only faces at the near plane, faces too large for the GPU and real splits go to the C `sr_faceOut` |
 | General face (`faceOut` → `face`) | what the hot loops hand over: near the eye, wider than the GPU's limit, the band variant | out of line |
 | Impostor (`drawImpostor`, P05d) | a whole static decoration with a picture in the pack (`IMPO`), past max(its size limit, `g_srImpPct` % of far), 5 % hysteresis; off by default (`kImpPct` 100) | one 2Ch quad at the cull centre, view of the eye's yaw sector (8), faded at the centre's depth |
@@ -141,3 +141,25 @@ their mean depth. Variant 1 (cull at the fog end only) and 3 (+ one semi-transpa
 
 The DuckStation host takes no pokes: `world_sweep.sh` writes them into a copy of `CAM1.BIN` (header word 3:
 bit 0 start at boot, byte 1 experiment, byte 2 far %, byte 3 fade; byte 10: flat %; byte 11: LOD %).
+
+## P09 fix: the lean loops' buckets (2026-11-19)
+
+The lean loops link without clamping the bucket. `easyStrip`'s comment said the depth sum stays "under 1,500 buckets
+at the largest far distance", because an easy object ends short of `fog0`. But `fog0` follows the game's far clip
+(`g_farClipDepth` × 8 × far % × 4 × 0.7 = 13.4 × the far clip at 60 %), and any far clip past about 2,440 put easy
+decorations past bucket 2047. The attract demos and the rain race reach that; the clear race does not.
+
+The bad links wrote past the ordering table, into the other table, then into psyqo's application object. From there
+the corruption reached code: in the rain race on DuckStation, four words of `.text` held ordering-table links. The CPU
+took a reserved-instruction exception (cause 0x28) in `drawPieces`, and the BIOS sat in its exception loop with
+interrupts off. Only one memory layout crashed that way; the others corrupted data silently.
+
+- **Fix:** `draw()` sets `easyZ` = min(`fog0`, (otLast << 6) / 4 − kRoadBias / 4 − 512). That is 32,112 with
+  2,048 buckets, so the deepest lean link is bucket 2015. `easyObject` and `cullBits` test against `easyZ`, and a
+  deeper object takes the general path, which clamps. The release picture changes only by losing the stray links.
+- **Test:** in the test kind, `linkEasy` stops the console on any lean bucket outside 1..otLast. `ps1_trace.sh` fails
+  a run whose console stopped, even after its traced rows ended.
+- **Proof:** with the cap removed, `race_course1_rain` and `attract` fail with "a lean-path bucket outside the ordering
+  table". With it, all 13 logs and attract pass on DuckStation, the rain race passes on PCSX-Redux, and the game kind
+  races the attract demos through SCPH-101 for 24,000 frames.
+
