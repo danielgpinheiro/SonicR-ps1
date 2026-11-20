@@ -36,6 +36,7 @@ volatile uint32_t g_srSndSlotKeys[64]; /* keys on per slot: equal to the sound l
 /* the first 1024 keys on of the run, slot << 24 | live vertical blank (tools/ps1/sndcheck.py renders them against an
  * audio capture; race_course1 has 834) */
 volatile uint32_t g_srSndRing[1024], g_srSndRingN;
+volatile uint32_t g_srSndClipAt[2]; /* the last clip play: clip + 1, live vertical blank */
 #endif
 
 namespace {
@@ -243,6 +244,8 @@ extern "C" void sr_sndClipPlay(void) {
     PS1SpuVoicePlay(kClipVoice, SR_SND_CLIP_ADDR, SR_SND_CLIP_PITCH, 0x3fff, 0x3fff);
 #if SR_TEST
     g_srSnd[7]++;
+    g_srSndClipAt[0] = (uint32_t)s_clip + 1;
+    g_srSndClipAt[1] = frameNow();
 #endif
 }
 

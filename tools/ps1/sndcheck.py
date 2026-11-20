@@ -134,10 +134,15 @@ def main():
             ren[k] += e[k - k0]
     ren = [x ** 0.5 for x in ren]
     lo, hi = max(0, t[0] - 50), min(n_env, max(t) + 200)
+    # the replay commentary is not in the expected track: its span (+ 1 s) is left out of the window
+    clip, cvb = rd("g_srSndClipAt", 2)
+    c0 = off + int(cvb / hz * fps)
+    cspan = range(c0 - int(fps), c0 + int(9 * fps)) if clip else range(0)
+    win = [k for k in range(lo, hi) if k not in cspan]
 
     def corr(lag):
-        a = env[lo:hi]
-        b = [ren[k - lag] if 0 <= k - lag < n_env else 0.0 for k in range(lo, hi)]
+        a = [env[k] for k in win]
+        b = [ren[k - lag] if 0 <= k - lag < n_env else 0.0 for k in win]
         ma, mb = sum(a) / len(a), sum(b) / len(b)
         sab = sum((x - ma) * (y - mb) for x, y in zip(a, b))
         sa = sum((x - ma) ** 2 for x in a) ** 0.5
@@ -146,10 +151,35 @@ def main():
     cs = [(lag * WIN * 1000 // rate, corr(lag)) for lag in range(-40, 41, 2)]
     blag, bc = max(cs, key=lambda x: x[1])
     far = max(c for lag, c in cs if abs(lag) > 100)
-    print(f"expected track vs capture ({(hi - lo) * WIN / rate:.0f} s): correlation {bc:.3f} at {blag:+d} ms; "
+    print(f"expected track vs capture ({len(win) * WIN / rate:.0f} s): correlation {bc:.3f} at {blag:+d} ms; "
           f"best beyond 100 ms {far:.3f}")
     print("  by lag (ms): " + " ".join(f"{lag:+d}:{c:.2f}" for lag, c in cs[::4]))
     good = ok and not sil and abs(blag) <= 20 and bc >= 0.85 and bc >= far + 0.05
+    # 5. the replay commentary (D35): the clip's envelope against the capture with the expected effects taken out,
+    # at its play's vertical blank; the peak must be within 20 ms and stand over the lags beyond 300 ms
+    if clip:
+        cb = open(os.path.join(here, f"../../build/ps1data/RPL{clip}.BNK"), "rb").read()
+        pcm = sound.decode(cb)
+        per, ce, k = WIN * sound.CLIP_RATE / rate, [], 0.0
+        while int(k + per) <= len(pcm):
+            seg = pcm[int(k):int(k + per)]
+            ce.append((sum(x * x for x in seg) / max(1, len(seg))) ** 0.5)
+            k += per
+        res = [max(0.0, env[k] ** 2 - ren[k] ** 2) ** 0.5 for k in range(n_env)]
+
+        def ccorr(lag):
+            a = [res[c0 + lag + i] if 0 <= c0 + lag + i < n_env else 0.0 for i in range(len(ce))]
+            ma, mb = sum(a) / len(a), sum(ce) / len(ce)
+            sab = sum((x - ma) * (y - mb) for x, y in zip(a, ce))
+            sa = sum((x - ma) ** 2 for x in a) ** 0.5
+            sb = sum((y - mb) ** 2 for y in ce) ** 0.5
+            return sab / (sa * sb) if sa and sb else 0.0
+        cl = [(lag * WIN * 1000 // rate, ccorr(lag)) for lag in range(-120, 121, 2)]
+        clag, cc = max(cl, key=lambda x: x[1])
+        cfar = max(c for lag, c in cl if abs(lag) > 300)
+        print(f"replay clip RPL{clip}.BNK ({len(ce) * WIN / rate:.1f} s) played at vertical blank {cvb}: correlation "
+              f"{cc:.3f} at {clag:+d} ms; best beyond 300 ms {cfar:.3f}")
+        good = good and abs(clag) <= 20 and cc >= 0.7 and cc >= cfar + 0.1
     print("sndcheck: " + ("PASS" if good else "FAIL"))
     sys.exit(0 if good else 1)
 
