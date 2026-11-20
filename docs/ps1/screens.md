@@ -99,5 +99,11 @@ text 74.0, rodata 9.5, data 1.0, bss 44.5. Resident code refers to them in 25 pl
 | `InitUVLUT` | `LoadGameState` (init.c, boot) | no (or a stub: boot only) |
 | `g_optSubPageState`, `g_optSubPageCounter` | `ScanInputForAction` (input.c) | no |
 
-The front end calls 326 resident symbols, which is allowed. The work package for the overlay links it from this
-list.
+The front end calls 326 resident symbols, which is allowed.
+
+**As linked (WP4).** `ovlgraph.py --ld` derives the overlay from this graph at every build: the screen files' text and
+rodata, less every section resident code reaches. Front data and bss stay resident, and so do the strings they point
+at. The overlay is 78.7 KiB, with 4.0 KiB kept resident. `InitTitleScreen` and `InitOptionStuff` live in
+`game_loop.c`, which is resident, so they stay resident too. The 16 stubs are `--wrap`s in `source/ps1/ui/overlay.c`
+(`main()` calls `SegaLogoScreen` … `ResultsScreen` as before). `ovlgraph.py --check` on the linked ELF runs after
+every game-kind build. Memory, the reserve and round trips: `docs/ps1/memory-map.md` § P11.

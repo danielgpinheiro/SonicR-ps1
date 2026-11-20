@@ -8,15 +8,19 @@ namespace sr {
 
 namespace {
 alignas(8) uint8_t s_poolResident[kArenaBytes[kArResident]];
-alignas(8) uint8_t s_poolCourse[kArenaBytes[kArCourse]];
 alignas(8) uint8_t s_poolScreen[kArenaBytes[kArScreen]];
 }  // namespace
+
+/* P11 WP4: the course arena is a fixed region below the top of RAM (front.ld), not .bss: the front end's overlay is
+ * linked inside it */
+extern "C" uint8_t __sr_arena_course[], __sr_arena_course_bytes[];
 
 Arena g_arena[kArCount];
 
 void arenaInit() {
     g_arena[kArResident].setup(kArResident, s_poolResident, sizeof(s_poolResident));
-    g_arena[kArCourse].setup(kArCourse, s_poolCourse, sizeof(s_poolCourse));
+    static_assert(kArenaBytes[kArCourse] == 544u * 1024u, "front.ld's __sr_arena_course_bytes");
+    g_arena[kArCourse].setup(kArCourse, __sr_arena_course, kArenaBytes[kArCourse]);
     g_arena[kArScreen].setup(kArScreen, s_poolScreen, sizeof(s_poolScreen));
 }
 

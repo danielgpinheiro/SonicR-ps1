@@ -83,6 +83,69 @@ volatile uint32_t g_srShotHold;
 volatile uint32_t g_srPaced;
 volatile uint32_t g_srShotRows[kMaxShots];
 extern volatile uint32_t g_srPcGate; /* pc_sampler.cpp: bit 1 = a race is being traced */
+/* P11 WP4: the bytes the heap's blocks hold (each block's size is in its header, the word before the pointer: nugget
+ * common/libc/alloc.c), counted by wrapping the allocator's entry points in this kind (build.mk), and at each load of
+ * the front end's overlay (ui/overlay.c): the heap in use, its break and the load's vertical blanks. Round trips leak
+ * nothing when the in-use figure is the same at every return to the menus. */
+volatile uint32_t g_srHeapUsed;
+volatile uint32_t g_srOvlLoads[16][4]; /* in use, break above the start, vertical blanks, course arena marks */
+volatile uint32_t g_srOvlCount;
+static uint32_t s_ovlT0;
+uint32_t sr_consoleLiveFrames(void);
+static uint32_t blockBytes(void *p) { return p ? ((uint32_t *)p)[-1] : 0; }
+#define WRAP_ALLOC(name)                                                                                              \
+    void *__real_##name(size_t n);                                                                                     \
+    void *__wrap_##name(size_t n)                                                                                      \
+    {                                                                                                                  \
+        void *p = __real_##name(n);                                                                                    \
+        g_srHeapUsed += blockBytes(p);                                                                                 \
+        return p;                                                                                                      \
+    }
+#define WRAP_FREE(name)                                                                                               \
+    void __real_##name(void *p);                                                                                       \
+    void __wrap_##name(void *p)                                                                                        \
+    {                                                                                                                  \
+        g_srHeapUsed -= blockBytes(p);                                                                                 \
+        __real_##name(p);                                                                                              \
+    }
+#define WRAP_FREE_SIZED(name)                                                                                         \
+    void __real_##name(void *p, unsigned n);                                                                           \
+    void __wrap_##name(void *p, unsigned n)                                                                            \
+    {                                                                                                                  \
+        g_srHeapUsed -= blockBytes(p);                                                                                 \
+        __real_##name(p, n);                                                                                           \
+    }
+WRAP_ALLOC(libc_malloc)
+WRAP_ALLOC(_Znwj)
+WRAP_ALLOC(_Znaj)
+WRAP_FREE(libc_free)
+WRAP_FREE(_ZdlPv)
+WRAP_FREE(_ZdaPv)
+WRAP_FREE_SIZED(_ZdlPvj)
+WRAP_FREE_SIZED(_ZdaPvj)
+void *__real_libc_realloc(void *p, size_t n);
+void *__wrap_libc_realloc(void *p, size_t n)
+{
+    const uint32_t old = blockBytes(p);
+    void *q = __real_libc_realloc(p, n);
+    if (q || !n) g_srHeapUsed = g_srHeapUsed - old + blockBytes(q);
+    return q;
+}
+extern volatile uint32_t g_srArena[][4];
+void sr_testOverlay(int done)
+{
+    if (!done) {
+        s_ovlT0 = sr_consoleLiveFrames();
+        return;
+    }
+    volatile uint32_t *e = g_srOvlLoads[g_srOvlCount % 16];
+    e[0] = g_srHeapUsed;
+    e[1] = (uint32_t)((uintptr_t)libc_heap_end() - (uintptr_t)libc_heap_start());
+    e[2] = sr_consoleLiveFrames() - s_ovlT0;
+    e[3] = g_srArena[1][1]; /* kArCourse, kAsUsed */
+    g_srOvlCount = g_srOvlCount + 1;
+}
+
 static void heapMark(void)
 {
     const uint32_t used = (uint32_t)((uintptr_t)libc_heap_end() - (uintptr_t)libc_heap_start());

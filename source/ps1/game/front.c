@@ -199,6 +199,7 @@ static uint8_t *s_buf;
 static uint32_t s_room;
 
 extern void sr_courseDrop(void); /* sr_course.c */
+extern void sr_frontOverlayLost(void); /* ui/overlay.c */
 
 static uint8_t *s_arenaEnd;
 static const uint8_t *s_scene; /* the scene pack (FRONT.PAK / TITLE.PAK) in the claimed arena, or null */
@@ -388,6 +389,7 @@ void sr_frontRaceLoad(void)
 {
     s_raceLoad = 1;
     sr_racersDropMenu();
+    sr_frontOverlayLost(); /* ui/overlay.c: the course takes the arena, the overlay's code with it */
     /* the arena goes to the course: the scene shows the frozen picture until a menu presents again */
     g_srFrontFrozen = 1;
     g_srFront = NULL, g_srFrontOrder = NULL, s_key = NULL, s_buf = NULL, s_clut = NULL, s_tintBlue = NULL, s_dir = NULL;

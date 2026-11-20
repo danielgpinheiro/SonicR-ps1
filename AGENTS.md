@@ -57,8 +57,10 @@ the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility
 - `printf` from `frame()` is lost under psyqo: report through RAM words (`g_sr*`), read by the runner from the map.
 - A frame is two vertical blanks: `frame()` waits for the second one before returning (psyqo flips at once).
 - psyqo's `OrderingTable::clear()` is wrong at this pin: `srOtClear` (`source/ps1/platform/ot.hh`).
-- Memory: main stack in `.bss` (`platform/stack.*`, guard + low-water mark), three arenas as `.bss` pools
-  (`platform/arena.*`; sizes are placeholders until P06), psyqo's heap is what is left above `.bss`. An
+- Memory: main stack in `.bss` (`platform/stack.*`, guard + low-water mark), three arenas (P11 WP4: the course arena
+  is a fixed region below the RAM top, `source/ps1/front.ld`, where the front end's overlay `UI/FRONT.OVL` runs between
+  races; resident code enters it only through `source/ps1/ui/overlay.c`'s stubs), the others as `.bss` pools
+  (`platform/arena.*`; sizes are placeholders until P06), psyqo's heap is what is left between `.bss` and the course arena. An
   allocation that must not fail uses `allocOrStop` → `sr::stop()` (red screen, message, TTY).
 - Test-only code is in files compiled only with `TEST=1` or behind `#if SR_TEST` / `SR_PERF`; `make dist`
   refuses an EXE with their symbols.
@@ -184,5 +186,5 @@ python3 -I tools/ps1/sndcheck.py CAP.wav build/ps1/gametest/ds/game/ram.bin buil
 python3 -I tools/ps1/cdacheck.py build/ps1/gametest/ds/game/ram.bin build/ps1/gametest/sonicr.elf REF.sound   # P10: CD audio tracks = the game's, no read cut the music
 MUSIC=full|short|none tools/ps1/mkdisc.sh game|gametest   # P10: CD audio tracks 2-21 + CDDA.TOC (game: full, gametest: short 10 s)
 python3 tools/ps1/menu_script.py tour|roundtrip N   # P11: the menu logs tests/ps1/inputs/menu_tour.txt, menu_roundtrip.txt (docs/ps1/screens.md)
-python3 -I tools/ps1/ovlgraph.py [build/ps1/game] [--edges] [--check]   # P11: the front end's size and every resident -> front reference
+python3 -I tools/ps1/ovlgraph.py [build/ps1/game] [--edges] [--check] [--ld OUT]   # P11: the front end's size and every resident -> front reference; --ld writes the overlay's sections (the build runs it); --check on an overlay build: jumps into .front only from the stubs (the build runs it)
 ```

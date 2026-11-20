@@ -178,11 +178,13 @@ In the test kind, the heap had 258.2 KiB at 2 MiB after WP2 (256.1 before); the 
 brings them to 245.5 KiB and 294.2 KiB (the front end's 3D drawers, about 12 KiB of code). At 245.5 KiB the test kind
 no longer holds courses 4 and 5's racer set (247,784 bytes plus the race's other blocks): `race_course4` and
 `race_course5` stop at the race setup with "no heap for the racer packs" until WP4 moves the front end into the
-overlay. The release kind keeps 41 KiB above that set.
+overlay. The release kind keeps 41 KiB above that set. **WP4:** with the overlay and the save-slot lever, the heap has
+351.8 KiB (test) and 402.8 KiB (release), and both courses race again: `docs/ps1/memory-map.md` § P11.
 
 The cost: a race after the menus always reads its course pack again, even the same course. Before, a menu → race
 trip on the same course kept it. That is 244–272 sectors plus the seek back from the music, about 2–3 s on
-DuckStation. WP4's overlay has the same flow (results drop the course).
+DuckStation. WP4's overlay keeps the same flow: its code sits in the arena from 192 KiB on, and loading it at the first
+screen after a race takes 0.42 s.
 
 **Not drawn** (out of scope): `R_DrawQuad2DSolid`, which only the network, sign-in and QR screens use, and the debug
 text. `ApplySoftwareFade` is never called.

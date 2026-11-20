@@ -135,6 +135,11 @@ case "$KIND" in game | gametest)
         PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
 "
     done
+    # P11 WP4: the front end's overlay, the section .front of this EXE's link (front.ld), never an older one
+    OVL=$OUT/Overlay.front
+    [ -s "$OVL" ] && [ ! "$OVL" -ot "$EXE" ] || { echo "mkdisc.sh: $OVL missing or older than $EXE" >&2; exit 1; }
+    PACKXML="$PACKXML				<file name=\"FRONT.OVL\" type=\"data\" source=\"$ROOT/$OVL\" date=\"$DATE\"/>
+"
     PACKXML="$PACKXML			</dir>
 "
     GAMEXML=$(python3 -I tools/ps1/game_disc.py ../SonicR_Data tools/ps1/game_files.txt "$DATE" 2>"$OUT/game_disc.log") || {

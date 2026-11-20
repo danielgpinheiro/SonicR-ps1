@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """P11: the front end's overlay boundary, from the objects' relocations.
 
-  ovlgraph.py [BUILD_DIR] [--edges] [--check]
+  ovlgraph.py [BUILD_DIR] [--edges] [--check] [--ld OUT]
 
 BUILD_DIR (default build/ps1/game) holds the console's objects, one section per function and per data object
 (nugget's -ffunction-sections -fdata-sections). A node is one section of one object; an edge is a relocation in one
@@ -14,7 +14,13 @@ The front end is the objects of FRONT (below): everything in them leaves the res
 - default: the front end's size by kind (text, rodata, data, bss), the resident -> front edges by callee, the front
   -> resident callees count;
 - --edges: every resident -> front edge with its caller section;
-- --check: exit 1 when a resident -> front edge is not to an entry point of ENTRIES (a stub exists for each).
+- --check: exit 1 when a resident -> front edge is not to an entry point of ENTRIES (a stub exists for each). On a
+  build with the overlay (WP4: front_sections.ld present) it checks the linked ELF instead: every jal / j into .front
+  from resident .text must be in a __wrap_ stub (ui/overlay.c).
+- --ld OUT (WP4): writes the overlay's input sections for source/ps1/front.ld: the front objects' text and rodata
+  sections, less every section resident code reaches (and, to a fixpoint, what those reach), the ENTRIES excepted
+  (resident code calls them through ui/overlay.c's --wrap stubs). Front data and bss stay resident: screen state then
+  survives an overlay reload, and resident code may name them. Prints what was kept resident and the overlay's size.
 """
 import collections
 import os
@@ -118,6 +124,8 @@ def main(argv):
                     into[name].add(f"{os.path.basename(p)}:{sec}")
                 elif src_front and not tgt_front:
                     out[name] += 1
+    if "--ld" in argv:
+        return write_ld(argv[argv.index("--ld") + 1], info, owner)
     total = sum(size.values())
     print(f"front end: {total / 1024:.1f} KiB (" + ", ".join(f"{k} {v / 1024:.1f}" for k, v in sorted(size.items())) + ")")
     print(f"resident -> front: {len(into)} symbols")
@@ -127,12 +135,89 @@ def main(argv):
                                                        + c.split(':')[1].replace('.text.', '') for c in callers[:6])
               + (" ..." if len(callers) > 6 else ""))
     print(f"front -> resident: {len(out)} symbols")
+    if "--check" in argv and os.path.exists(os.path.join(build, "front_sections.ld")):
+        return check_elf(os.path.join(build, "sonicr.elf"))
     if "--check" in argv:
         bad = [n for n in into if n not in ENTRIES]
         if bad:
             print("ovlgraph: FAIL resident code reaches the front end outside the stubs: " + ", ".join(sorted(bad)))
             return 1
         print("ovlgraph: PASS")
+    return 0
+
+
+def check_elf(elf):
+    """WP4, on the linked image: every jal into the overlay (.front) from outside it comes from a __wrap_ stub"""
+    nm = subprocess.run(["mipsel-none-elf-nm", elf], capture_output=True, text=True).stdout
+    sym = {w[2]: int(w[0], 16) for w in (l.split() for l in nm.split("\n")) if len(w) == 3}
+    lo, hi = sym["__sr_front_start"], sym["__sr_front_end"]
+    dis = subprocess.run(["mipsel-none-elf-objdump", "-d", "--no-show-raw-insn", "-j", ".text", elf],
+                         capture_output=True, text=True).stdout
+    func, bad, calls = "", [], 0
+    for line in dis.split("\n"):
+        m = re.match(r"^[0-9a-f]{8} <(.+)>:$", line)
+        if m:
+            func = m.group(1)
+            continue
+        m = re.match(r"^\s*[0-9a-f]+:\s+(jal|j)\s+([0-9a-f]+)", line)
+        if m and lo <= int(m.group(2), 16) < hi:
+            calls += 1
+            if not func.startswith("__wrap_"):
+                bad.append(f"{func} -> {m.group(2)}")
+    if bad:
+        print("ovlgraph: FAIL resident code jumps into the overlay outside the stubs: " + ", ".join(bad[:12]))
+        return 1
+    print(f"ovlgraph: PASS ({calls} jumps into the overlay, all from the stubs; overlay {(hi - lo) / 1024:.1f} KiB)")
+    return 0
+
+
+def write_ld(out, info, owner):
+    """the overlay's input sections (see --ld above) -> 0"""
+    cand = {(p, s) for p, (secs, _, _, _) in info.items() if front_obj(p) for s in secs if kind(s) in ("text", "rodata")}
+    edges = collections.defaultdict(set)  # (object, section) -> targets
+    entry_secs = set()
+    for p, (secs, defs, glob, relocs) in info.items():
+        for sec, syms in relocs.items():
+            if not kind(sec):
+                continue
+            for name in syms:
+                tgt = (p, defs[name]) if name in defs and name not in glob else owner.get(name)
+                if not tgt or tgt == (p, sec):
+                    continue
+                if name in ENTRIES and tgt[0] != p:
+                    entry_secs.add(tgt)
+                    continue  # through a stub
+                edges[(p, sec)].add(tgt)
+    # sections resident at run time: everything outside the front objects, and the front objects' data and bss
+    keep = set()
+    # roots: every section that stays resident -- outside the movable objects, and their data and bss (a function
+    # pointer stored there may be called by resident code). The console's glue (game/front.c, render/front.cpp) was
+    # measured as a candidate too: 1.7 KiB movable, the rest reached from resident hooks; it stays resident.
+    work = [n for n in edges if n not in cand]
+    seen = set(work)
+    while work:
+        n = work.pop()
+        for t in edges.get(n, ()):
+            if t in cand and t not in keep:
+                keep.add(t)
+                work.append(t)
+            if t not in seen:
+                seen.add(t)
+                if t not in cand:
+                    work.append(t)
+    # the front data / bss sections are resident too: what they name stays where it is (a pointer into the overlay is
+    # fine as long as only front code follows it), so they are not roots
+    ovl = sorted(cand - keep)
+    size = sum(info[p][0][s] for p, s in ovl)
+    kept = sum(info[p][0][s] for p, s in keep)
+    lines = ["/* Generated by tools/ps1/ovlgraph.py --ld -- do not edit. The front end's overlay sections (WP4). */"]
+    for p, s in ovl:
+        lines.append(f"        *{os.path.basename(p)}({s})")
+    with open(out + ".tmp", "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    os.replace(out + ".tmp", out)
+    print(f"ovlgraph: overlay {len(ovl)} sections {size / 1024:.1f} KiB; kept resident {len(keep)} sections "
+          f"{kept / 1024:.1f} KiB: " + ", ".join(sorted(s.replace('.text.', '') for _, s in keep if kind(s) == "text")))
     return 0
 
 

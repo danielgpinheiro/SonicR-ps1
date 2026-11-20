@@ -1,0 +1,86 @@
+/*
+ * P11 WP4: the front end's overlay (front.ld). Resident code calls the screens only through these stubs (the link
+ * wraps each entry: -Wl,--wrap=<name>, source/ps1/build.mk): a stub loads FRONT.OVL into the course arena when it is
+ * not there (dropping the course pack: every race setup loads its course again) and flushes the I-cache. A course
+ * load takes the arena back (sr_frontOverlayLost, game/front.c sr_frontRaceLoad). tools/ps1/ovlgraph.py --check
+ * fails the build when resident code names another front function.
+ */
+#include <stdint.h>
+#include <stdio.h>
+
+#include "common/syscalls/syscalls.h"
+#include "game/sr_console.h"
+
+extern uint8_t __sr_front_start[], __sr_front_end[];
+extern void sr_courseDrop(void); /* sr_course.c */
+void sr_frontOverlayLost(void);
+
+static int s_loaded;
+#ifdef SONICR_ORACLE
+void sr_testOverlay(int done); /* gametest (testmode.c): heap in use and load time at each load */
+#endif
+volatile uint32_t g_srOverlayLoads; /* times FRONT.OVL was read (the round-trip check reads it) */
+
+static void stopWith(const char *what)
+{
+    static char msg[64];
+    snprintf(msg, sizeof(msg), "overlay: %s", what);
+    sr_consoleStop(msg);
+}
+
+void sr_frontOverlay(void)
+{
+    if (s_loaded) return;
+    const uint32_t want = (uint32_t)(__sr_front_end - __sr_front_start);
+    sr_courseDrop();
+#ifdef SONICR_ORACLE
+    sr_testOverlay(0);
+#endif
+    FILE *fp = fopen("UI/FRONT.OVL", "rb");
+    if (!fp) stopWith("no UI/FRONT.OVL");
+    fseek(fp, 0, SEEK_END);
+    const long size = ftell(fp);
+    fseek(fp, 0, SEEK_SET);
+    /* the disc's file is the ELF's section padded to whole sectors */
+    if (size < (long)want || size > (long)want + 2048) stopWith("FRONT.OVL is not this build's");
+    if (fread(__sr_front_start, 1, want, fp) != want) stopWith("read failed: FRONT.OVL");
+    fclose(fp);
+    syscall_flushCache(); /* the BIOS A(44h): the new code, not the I-cache's old lines */
+    s_loaded = 1;
+    g_srOverlayLoads++;
+#ifdef SONICR_ORACLE
+    sr_testOverlay(1);
+#endif
+}
+
+void sr_frontOverlayLost(void) { s_loaded = 0; }
+
+#define STUB(name)                                                                                                     \
+    int __real_##name(void);                                                                                           \
+    int __wrap_##name(void)                                                                                            \
+    {                                                                                                                  \
+        sr_frontOverlay();                                                                                             \
+        return __real_##name();                                                                                        \
+    }
+STUB(SegaLogoScreen)
+STUB(TravellersTalesLogoScreen)
+STUB(TitleScreen)
+STUB(MainMenuScreen)
+STUB(CharacterSelectScreen)
+STUB(CourseSelectScreen)
+STUB(MultiPlayerScreen)
+STUB(TimeAttackModeSelect)
+STUB(MultiPlayerModeSelect)
+STUB(OptionsMenuScreen)
+STUB(LoadSaveScreen)
+STUB(TimeRankingScreen)
+STUB(CreditsScreen)
+STUB(NetworkScreen)
+STUB(NetworkScreenReentry)
+
+int __real_ResultsScreen(int screenType);
+int __wrap_ResultsScreen(int screenType)
+{
+    sr_frontOverlay();
+    return __real_ResultsScreen(screenType);
+}

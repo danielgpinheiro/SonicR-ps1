@@ -49,12 +49,12 @@ SRCS += $(GAME_WRAPS) \
         game/game_glue.cpp game/cdfile.cpp game/draw_frame.cpp game/platform_ps1.c game/sr_course.c \
         game/racers.c render/racers.cpp game/objects.c render/objects.cpp game/hud.c render/hud.cpp game/front.c render/front.cpp render/weather.cpp render/envmap.cpp \
         audio/spu.cpp audio/sound.cpp audio/cdda.cpp audio/sound_io.c \
-        libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c
+        libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c ui/overlay.c
 
 GAME_DEFS := -DSONICR_PS1 -DSONICR_PS1_CONSOLE -DSR_NODRAW $(if $(filter gametest,$(KIND)),-DSONICR_ORACLE)
 GAME_INCS := -I$(ROOT)/source/ps1/libc/include -I$(SDL)/src -I$(SDL)/src/sound -I$(SDL)/src/input \
              -I$(SDL)/oracle/shim -I$(SDL)/oracle -I$(SDL)/twin
-GAME_C_OBJS := $(GAME_WRAPS:.c=.o) $(if $(filter gametest,$(KIND)),game/bot_stub.o game/testmode.o) sr_imath.o game/platform_ps1.o game/sr_course.o game/racers.o game/objects.o game/hud.o game/front.o libc/sr_stdio.o libc/sr_stdlib.o \
+GAME_C_OBJS := $(GAME_WRAPS:.c=.o) $(if $(filter gametest,$(KIND)),game/bot_stub.o game/testmode.o) sr_imath.o game/platform_ps1.o game/sr_course.o game/racers.o game/objects.o game/hud.o game/front.o ui/overlay.o libc/sr_stdio.o libc/sr_stdlib.o \
                libc/sr_math.o audio/sound_io.o
 $(GAME_C_OBJS) $(GAME_C_OBJS:.o=.dep): CPPFLAGS += $(GAME_INCS) $(GAME_DEFS) -std=gnu11 -w
 game/game_glue.o game/game_glue.dep game/cdfile.o game/cdfile.dep fiber.o fiber.dep: CPPFLAGS += -I$(SDL)/src
@@ -68,6 +68,24 @@ endif
 
 CPPFLAGS += -I$(ROOT)/source/ps1 -I.
 CXXFLAGS += -std=c++20 -fcoroutines
+
+# P11 WP4: the front end's overlay (front.ld: the course arena below the RAM top, the section .front inside it;
+# front_end.ld: the heap stops at the arena). front_sections.ld lists the overlay's input sections
+# (tools/ps1/ovlgraph.py --ld, from the objects); the other kinds have no front end and an empty list.
+OVERLAYSCRIPT := $(ROOT)/source/ps1/front.ld
+EXTRA_LDSCRIPT := $(ROOT)/source/ps1/front_end.ld
+OVERLAYSECTION := .front
+EXTRA_DEPS += front_sections.ld
+FRONT_ENTRIES := SegaLogoScreen TravellersTalesLogoScreen TitleScreen MainMenuScreen CharacterSelectScreen \
+                 CourseSelectScreen MultiPlayerScreen TimeAttackModeSelect MultiPlayerModeSelect OptionsMenuScreen \
+                 LoadSaveScreen TimeRankingScreen CreditsScreen ResultsScreen NetworkScreen NetworkScreenReentry
+ifneq ($(filter game gametest,$(KIND)),)
+LDFLAGS += $(foreach e,$(FRONT_ENTRIES),-Wl,--wrap=$(e))
+endif
+# gametest: the heap's bytes in use, counted at the allocator's entry points (game/testmode.c)
+ifeq ($(KIND),gametest)
+LDFLAGS += $(foreach e,libc_malloc libc_realloc libc_free _Znwj _Znaj _ZdlPv _ZdaPv _ZdlPvj _ZdaPvj,-Wl,--wrap=$(e))
+endif
 
 include $(ROOT)/../nugget/psyqo/psyqo.mk
 
@@ -86,3 +104,12 @@ LDFLAGS += -Wl,--defsym,RAM_SIZE=2M
 STAMP := $(shell cd $(ROOT) && git rev-parse --short=8 HEAD 2>/dev/null || echo nogit)$(if $(shell cd $(ROOT) && git status --porcelain -- source/ps1 tools/ps1 2>/dev/null),+)
 $(shell $(ROOT)/tools/ps1/gen_build.sh . $(KIND) $(STAMP))
 $(info sonicr build: KIND=$(KIND) stamp=$(STAMP))
+
+# P11 WP4: the overlay's input sections from this kind's objects (before the link): what resident code reaches stays
+# resident (ovlgraph.py prints it), the screens are entered through the stubs
+front_sections.ld: $(OBJS) $(ROOT)/tools/ps1/ovlgraph.py
+ifneq ($(filter game gametest,$(KIND)),)
+	python3 -I $(ROOT)/tools/ps1/ovlgraph.py . --ld $@
+else
+	echo "/* no front end in this kind */" > $@
+endif

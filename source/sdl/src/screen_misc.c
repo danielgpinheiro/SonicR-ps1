@@ -2118,7 +2118,21 @@ int OptionsMenuScreen(void)
 static void *g_fileHandle2;             /* 0x00625C00 — transient file handle (keys.bin write) */
 
 /* Save slot data — defined in leaf_small.c */
+#ifdef SONICR_PS1
+#include <stdlib.h>
+/* PS1 (P11 WP4): a slot's storage comes from the heap the first time a save file fills it, as the PC's did (the
+ * decompilation's static 34.7 KiB held every slot whether a save existed or not; the console has none before P14).
+ * A slot is never given back, like the PC's. */
+static void *configSlotStorage(int slot)
+{
+    static uint32_t *s_slots[16];
+    if (!s_slots[slot]) s_slots[slot] = malloc((0x8a8 / 4 + 1) * sizeof(uint32_t));
+    return s_slots[slot];
+}
+#else
 uint32_t __attribute__((aligned(32))) g_configSlotStorage[16][0x8a8 / 4 + 1]; /* 16 slots × 0x8a8 bytes */
+#define configSlotStorage(slot) ((void *)g_configSlotStorage[slot])
+#endif
 void *g_configPtrTable[16];                   /* 0x0068AF44 */
 extern const char *s_saveFilenames[10];           /* ROM at 0x502818 */
 
@@ -2167,7 +2181,7 @@ int SaveConfigSlot(int slot)  /* EAX */
 
     /* Allocate persistent slot if needed */
     if (g_configPtrTable[slot] == NULL) {
-        g_configPtrTable[slot] = g_configSlotStorage[slot];
+        g_configPtrTable[slot] = configSlotStorage(slot);
     }
     if (g_configPtrTable[slot] != NULL) {
         memcpy(g_configPtrTable[slot], g_saveBlock, 554 * 4);
@@ -2260,7 +2274,7 @@ static void LoadSaveScreenInit(void)
             g_configPtrTable[i] = NULL;                  /* 0x48F854 */
         }
         else {
-            g_configPtrTable[i] = g_configSlotStorage[i];
+            g_configPtrTable[i] = configSlotStorage(i);
             fRead(g_configPtrTable[i], 0x8A8, 1, fp);   /* 0x48F882-895 */
             bswap32_arr(g_configPtrTable[i], 554);
             fClose(fp);                                  /* 0x48F89F */

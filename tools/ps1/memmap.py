@@ -41,6 +41,13 @@ def main(argv):
     md = "--md" in argv
     lines = open(path).read().split("\n")
     sizes, items, end = {}, [], 0
+    # P11 WP4: the course arena is a fixed region below the RAM top (front.ld); the heap ends at its base, and the
+    # front end's overlay (.front) is linked inside it: counted apart, not as resident
+    arena = ovl = 0
+    for l in lines:
+        ma = re.match(r"^\s+0x([0-9a-f]+)\s+__sr_arena_course = ", l)
+        if ma:
+            arena = int(ma.group(1), 16)
     for i, l in enumerate(lines):
         m = re.match(r"^ (\.(?:text|rodata|data|sdata|bss|sbss)[.\w$-]*)\s*(0x[0-9a-f]+)?\s*(0x[0-9a-f]+)?\s*(\S+)?", l)
         if not m:
@@ -56,6 +63,9 @@ def main(argv):
         if not size or not addr or int(addr, 16) < 0x80000000:
             continue
         sz = int(size, 16)
+        if arena and int(addr, 16) >= arena:
+            ovl += sz
+            continue
         sec = name.split(".")[1]
         sec = {"sdata": "data", "sbss": "bss"}.get(sec, sec)
         g = group(obj or "")
@@ -78,7 +88,12 @@ def main(argv):
             v = sizes[g]
             print(f"{g:<32}" + "".join(f"{v.get(s, 0) / 1024:9.1f}" for s in secs) + f"{sum(v.values()) / 1024:9.1f}")
         print(f"{'total':<32}" + "".join(f"{tot[s] / 1024:9.1f}" for s in secs) + f"{sum(tot.values()) / 1024:9.1f}")
-    if end:
+    if end and arena:
+        print(f"\nimage end 0x{end:08x}: {(end - 0x80000000) / 1024:.1f} KiB from 0x80000000 (BIOS 64 KiB included), "
+              f"{(arena - end) / 1024:.1f} KiB left for the heap at 2 MiB (up to the course arena at 0x{arena:08x}, "
+              f"{(RAM_TOP - arena) / 1024:.0f} KiB with the 4 KiB above it; the front end's overlay in it: "
+              f"{ovl / 1024:.1f} KiB)")
+    elif end:
         print(f"\nimage end 0x{end:08x}: {(end - 0x80000000) / 1024:.1f} KiB from 0x80000000 (BIOS 64 KiB included), "
               f"{(RAM_TOP - end) / 1024:.1f} KiB left for the heap at 2 MiB")
     print(f"\nlargest arrays:")

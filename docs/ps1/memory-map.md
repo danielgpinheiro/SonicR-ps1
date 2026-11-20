@@ -1,11 +1,66 @@
-# Memory map — the console image (P07, P08)
+# Memory map — the console image (P07, P08, P11)
 
-Status: P07 measurement, 2026-11-18 (port `4b0c2ab`); P08's drawing race measured 2026-11-19 (section "P08", first). Scope: main RAM of the game kind (`make -C source/ps1
+Status: P07 measurement, 2026-11-18 (port `4b0c2ab`); P08's drawing race measured 2026-11-19; P11 WP4's overlay
+measured 2026-11-20 (section "P11", first). Scope: main RAM of the game kind (`make -C source/ps1
 GAME=1`: the shared game code on its fiber, no-draw data set D27), what the full race will add (P08–P11), and the
 reserve against plan 77 §6. Host-side store sizes and pool peaks: `docs/ps1/memory-model.md` (P06).
 
 Tools: `python3 -I tools/ps1/memmap.py build/ps1/game/sonicr.map [--md]` (link map by origin); `tools/ps1/ps1_trace.sh
 NAME [--ds]` prints the run-time marks (heap peak, both stacks' free bytes) at the end of an input log.
+
+## P11: the front end as an overlay (WP4, measured 2026-11-20)
+
+**Layout** (`source/ps1/front.ld`, `front_end.ld`):
+
+| Region | Address | Size |
+|---|---|---|
+| image (`.text` … `.sbss`) | `0x80010000` – image end | game kind 1,033 KiB |
+| heap | image end – course arena (`__stack_start` is set to the arena, so nugget's allocator stops there) | game kind **402.8 KiB**, gametest 351.8 |
+| course arena (`__sr_arena_course`, no longer a `.bss` pool) | `0x80177000` – `0x801ff000` | 544 KiB |
+| boot frames (crt0, `main()`; the program runs on the `.bss` stack) | `0x801ff000` – `0x801fff00` (`__sp`) | 3.75 KiB |
+
+Between races the front end owns the arena:
+- lists 0–40 KiB;
+- scratch 40–64 KiB;
+- the scene pack 64–192 KiB;
+- **its code from 192 KiB on** (section `.front`, 78.7 KiB: `UI/FRONT.OVL` on the disc, left out of the EXE).
+
+The overlay holds the text and rodata of the ten screen files, less what resident code reaches (`ovlgraph.py --ld`
+writes `front_sections.ld` from the objects before each link):
+- the course loads' `SetupD3DTexturesBegin` / `FinalizeD3DTextures`;
+- `WaitForFrameCap`, `InitUVLUT`, the title texture setters;
+- a string pool that front data points at.
+
+That is 4.0 KiB kept resident. Front data and bss stay resident, so screen state survives a race.
+
+Resident code enters the overlay only through the 16 `--wrap` stubs of `source/ps1/ui/overlay.c`. A stub reads the
+file when it is absent (dropping the course) and flushes the I-cache. A course load marks it gone
+(`sr_frontRaceLoad`). After every game-kind link, `ovlgraph.py --check` disassembles the ELF and fails on any jump into
+`.front` from outside a stub: 16 jumps, all from stubs.
+
+**Lever applied (behaviour-free, shared code under `SONICR_PS1`):** the save slots (`g_configSlotStorage`, 16 × 2,216
+B = 34.7 KiB of `.bss`) are taken from the heap when a save file fills one, as the PC did (`screen_misc.c`). The console
+has no save file before P14, so nothing is taken. P14 (memory card) gives back up to 10 × 2,216 B = 21.6 KiB with a
+full card: P14 must recount the reserve. Twin and all 18 logs unchanged.
+
+**Reserve as D31 counts it** (free = heap room − the race's heap peak, out of 2 MiB). Peaks from `ps1_trace.sh --ds`
+(gametest; they include the input script's 8-byte runs, so they slightly overstate the game kind):
+
+| Courses | Heap peak | Free (game kind, 402.8 KiB room) | Reserve | P10's projection |
+|---|---:|---:|---:|---:|
+| 1–3 (Resort Island, Radical City, Regal Ruin) | 206.4–211.2 | 191.6 | **9.4 %** | 9.1 % |
+| 4–5 (Reactive Factory, Radiant Emerald) | 250.1–255.1 | 147.7 | **7.2 %** | 6.96 % |
+
+Measured, no longer projected; D31's ~7 % is met on every course. Without the save-slot lever, courses 4–5 would be
+5.6 %: the P11 front end's resident glue (2D layer, 3D drawers, page streaming, about 21 KiB) ate most of what the
+overlay gave.
+
+**Round trips** (`menu_roundtrip`: ten Grand Prix races quit from the pause menu, 11 overlay loads, the test kind
+counting the allocator's blocks): the heap in use is 200.7 KiB at every return to the menus, and the break stays at
+201.6 KiB. No leak.
+
+**Load time.** Reading `FRONT.OVL` takes 25–26 vertical blanks (0.42 s) at each return to the menus or the results.
+A race start costs nothing more: the front end already dropped the course in WP2.
 
 ## P08: the drawing race (measured 2026-11-19)
 

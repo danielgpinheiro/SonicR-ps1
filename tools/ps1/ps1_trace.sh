@@ -177,8 +177,16 @@ fstack = words("g_srFiber", 4)[3]
 ms = syms["g_ps1Stack"] & 0x1fffff
 mfree = 0
 while struct.unpack_from("<I", mem, ms + mfree)[0] == 0x57ACC0DE: mfree += 4
-print(f"  memory: heap peak {heap / 1024:.1f} KiB above {syms['__heap_start']:#x} (2 MiB leaves "
-      f"{(0x80200000 - syms['__heap_start']) / 1024:.1f}), game stack free {fstack} B, main stack free {mfree} B")
+top = syms.get("__sr_arena_course", 0x80200000)  # P11 WP4: the heap ends at the course arena (front.ld)
+print(f"  memory: heap peak {heap / 1024:.1f} KiB above {syms['__heap_start']:#x} (the heap holds "
+      f"{(top - syms['__heap_start']) / 1024:.1f}, free {(top - syms['__heap_start'] - heap) / 1024:.1f}), "
+      f"game stack free {fstack} B, main stack free {mfree} B")
+if "g_srOvlCount" in syms:  # P11 WP4: each load of the front end's overlay (game/testmode.c)
+    n, = words("g_srOvlCount", 1)
+    rec = words("g_srOvlLoads", 64)
+    loads = [rec[(i % 16) * 4:(i % 16) * 4 + 4] for i in range(max(0, n - 16), n)]
+    print(f"  overlay: {n} loads; heap in use / break KiB, vertical blanks, course arena used: "
+          + ", ".join(f"{u / 1024:.1f}/{b / 1024:.1f} {t} {a}" for u, b, t, a in loads))
 st = "exit %d" % (done & 0xff)
 if bad:
     print(f"{name}: FAIL {st}: " + "; ".join(bad))

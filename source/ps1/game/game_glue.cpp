@@ -80,3 +80,6 @@ extern "C" uint16_t sr_consolePadBits(void)
     }
     return bits;
 }
+
+/* P11 WP4: vertical blanks so far, live (not frame()'s latched count), for the test kind's load timings */
+extern "C" uint32_t sr_consoleLiveFrames(void) { return g_ps1GPU->getLiveFrameCount(); }
