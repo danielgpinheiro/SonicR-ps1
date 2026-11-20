@@ -10,6 +10,7 @@
 #include <string.h>
 
 #include "game/hud.h"
+#include "game/envmap.h"
 #define SR_HUD_DEFINE
 #include "gen/srhud.h"
 #include "sonicr_types.h"
@@ -138,10 +139,21 @@ void sr_irisQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3)
     q->x[2] = (int16_t)(x3 >> 1), q->y[2] = (int16_t)(y3 >> 1), q->x[3] = (int16_t)(x2 >> 1), q->y[3] = (int16_t)(y2 >> 1);
 }
 
+struct SrEnvCall g_srEnvR;
+
 int sr_hudFrame(void)
 {
     g_srHudCount = 0;
     g_srIrisCount = 0;
+    /* RenderHUD's demo / replay "R" (hud_full.c, binary 0x4CD71B), its arguments as the game passes them; drawn by
+     * the scene (render/envmap.cpp) under the HUD (P09 WP4) */
+    g_srEnvR.active = g_skipThisFrame == 0 && g_demoMode != DEMO_NONE;
+    if (g_srEnvR.active) {
+        g_srEnvR.xOff = -1500, g_srEnvR.yOff = 1125, g_srEnvR.zBase = 3072, g_srEnvR.zNearBias = -2816;
+        g_srEnvR.rotA = (g_totalFrames & 0x3F) << 6;
+        g_srEnvR.rotB = (g_totalFrames & 0x7F) << 5;
+        g_srEnvR.rotC = (g_totalFrames & 0xFF) << 4;
+    }
     if (g_demoMode == DEMO_NONE) {
         const int vp = (g_isNetworkGame != 0) ? g_localPlayerIndex : 0;
 #ifdef SONICR_ORACLE

@@ -27,6 +27,10 @@
 #include "render/objects.hh"
 #include "render/hud.hh"
 #include "render/weather.hh"
+#include "render/envmap.hh"
+#if SR_TEST
+volatile uint32_t g_srEnvCost[3]; /* P09 WP4: drawEnvR's frames, lines summed, worst (CPU, 64 us lines) */
+#endif
 #endif
 #include "fiber.hh"
 #include "platform/arena.hh"
@@ -397,6 +401,23 @@ void DemoScene::frame() {
             const unsigned at = g_srWorld[kWdWords];
             if (at < kPrimWordsHere)
                 g_srWorld[kWdWords] = at + drawHud(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
+        }
+        {
+            /* P09 WP4: the demos' env-mapped "R", over the world and under the HUD (render/envmap.hh); linked before
+             * the flash, so the flash is drawn first and leaves it untinted, as the PC */
+            const unsigned at = g_srWorld[kWdWords];
+#if SR_TEST
+            const uint16_t e0 = lines();
+#endif
+            if (at < kPrimWordsHere)
+                g_srWorld[kWdWords] = at + drawEnvR(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
+#if SR_TEST
+            if (g_srWorld[kWdWords] != at) { /* frames that drew it: count, lines summed, worst */
+                const uint32_t d = (uint16_t)(lines() - e0);
+                g_srEnvCost[0] = g_srEnvCost[0] + 1, g_srEnvCost[1] = g_srEnvCost[1] + d;
+                if (d > g_srEnvCost[2]) g_srEnvCost[2] = d;
+            }
+#endif
         }
         {
             /* P09 WP2: the lightning's flash on the world, before the HUD (render/weather.hh) */

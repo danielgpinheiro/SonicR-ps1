@@ -28,6 +28,10 @@ CLUT_X, CLUT_Y0, CLUT_ROWS = 960, 48, 16         # 4 CLUTs a row (64 halfwords),
 
 MAPS = {1: "ISLAND/MAP_I.RAW", 2: "CITY/MAP_C.RAW", 3: "RUIN/MAP_R.RAW", 4: "FACTORY/MAP_F.RAW",
         5: "EMERALD/MAP_E.RAW"}
+# P09 WP4: the env-mapped models' texture, the composite's (0, 0) 128 x 128 (track_per_level.c LoadTextureSubRect of
+# BIN/EMAP/NO<course>.RAW), held at half size: one more atlas entry, last, outside the HUD's region table
+EMAPS = {c: f"BIN/EMAP/NO{c}.RAW" for c in range(1, 6)}
+EMAP_SIZE = 64
 
 
 def regions():
@@ -67,8 +71,9 @@ def regions():
 
 
 def layout():
-    """-> [(name, u, v, w, h, au, av, clut_x, clut_y)]: shelf-packed, tallest first (stable), fixed for every course."""
-    R = regions()
+    """-> [(name, u, v, w, h, au, av, clut_x, clut_y)]: shelf-packed, tallest first (stable), fixed for every course.
+    The last entry is the env map (EMAPS), not a HUD region."""
+    R = regions() + [("emap", 0, 0, EMAP_SIZE, EMAP_SIZE)]
     order = sorted(range(len(R)), key=lambda i: (-R[i][4], i))
     place = {}
     x, y, shelf = 0, ATLAS_V0, 0
@@ -111,7 +116,12 @@ def uploads(data, cid, vi):
     clut = [0] * (64 * CLUT_ROWS)
     errs = []
     for name, u, v, w, h, au, av, cx, cy in layout():
-        cpx = [px[(v + j) * 256 + u + i] for j in range(h) for i in range(w)]
+        if name == "emap":  # the 128 x 128 env map, 2 x 2 averaged
+            e = T.Img.get(os.path.join(data, EMAPS[cid]), 128).px
+            cpx = [tuple(sum(e[(2 * j + dy) * 128 + 2 * i + dx][k] for dy in (0, 1) for dx in (0, 1)) // 4
+                         for k in range(3)) for j in range(h) for i in range(w)]
+        else:
+            cpx = [px[(v + j) * 256 + u + i] for j in range(h) for i in range(w)]
         pal, idx, mean, p99, key = T.quantise(cpx, 16)
         pal = pal + [(0, 0, 0)] * (16 - len(pal))
         for j in range(h):
@@ -137,15 +147,19 @@ def header_c():
         (px, py), (cx, cy), depth = T.SHARED_PAGES[name]
         L += [f"#define SR_HUD_{name}_TPAGE 0x{T.tpage_word(px, py, depth):04x}u",
               f"#define SR_HUD_{name}_CLUT 0x{T.clut_word(cx, cy):04x}u"]
+    em = layout()[-1]
     L += [
+         "/* the env map (P09 WP4): BIN/EMAP/NO<course>.RAW at half size, the atlas's last entry (not a HUD region) */",
+         f"#define SR_HUD_EMAP_AU {em[5]}", f"#define SR_HUD_EMAP_AV {em[6]}", f"#define SR_HUD_EMAP_SIZE {em[3]}",
+         f"#define SR_HUD_EMAP_CLUT 0x{T.clut_word(em[7], em[8]):04x}u",
          "/* w = 0: 256 wide */",
-         f"#define SR_HUD_NREGIONS {len(layout())}",
+         f"#define SR_HUD_NREGIONS {len(layout()) - 1}",
          f"#define SR_HUD_SPLASH0 {[r[0] for r in layout()].index('splash0')} /* splash0..6, consecutive */",
          "#ifdef __cplusplus", "extern \"C\" const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS];", "#else",
          "extern const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS];", "#endif",
          "#ifdef SR_HUD_DEFINE /* one file defines the table (game/hud.c) */",
          "const struct SrHudRegion srHudRegions[SR_HUD_NREGIONS] = {"]
-    for name, u, v, w, h, au, av, cx, cy in layout():
+    for name, u, v, w, h, au, av, cx, cy in layout()[:-1]:
         L.append(f"    {{{u}, {v}, {w & 0xff}, {h}, {au}, {av}, 0x{T.clut_word(cx, cy):04x}}}, /* {name} */")
     L += ["};", "#endif", ""]
     return "\n".join(L)

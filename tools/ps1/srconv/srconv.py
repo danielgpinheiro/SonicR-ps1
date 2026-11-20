@@ -30,6 +30,7 @@ import course as C  # noqa: E402
 import formats as F  # noqa: E402
 import tex as T  # noqa: E402
 import hud as H  # noqa: E402
+import envmap as E  # noqa: E402
 import check  # noqa: E402
 import impostor as I  # noqa: E402
 
@@ -348,6 +349,10 @@ def main():
         p = os.path.join(REPO, "source/ps1/gen/srhud.h")
         with open(p, "w") as fh:
             fh.write(H.header_c())
+        print(p)
+        p = os.path.join(REPO, "source/ps1/gen/srenvmap.h")
+        with open(p, "w") as fh:
+            fh.write(E.header_c())
         print(p)
         return
     if a.cmd == "doc":

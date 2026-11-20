@@ -190,3 +190,51 @@ advance while paused or in snow (the lake is frozen).
 - **The additive bands** cost the GPU 14 lines at the median (large semi-transparent areas) and the CPU almost nothing.
 - **Six rows** spans the same water with the gradient and texture sampled at fewer steps. It saves 3–4 lines and
   looks almost the same at the lake. It stays a P16 option (plan §6), not the default.
+
+## 4. Env-mapped models (WP4)
+
+**The PC.** One env-mapped model is drawn in a race: the rotating "R" in the top-left corner of the attract demos and
+replays (`hud_full.c` RenderHUD, `RenderEnvMappedModel3D(-1500, 1125, 3072, …, 0, -2816)`, model 0 of
+`envmap_model_data.c`, 188 vertices and 198 triangles). Its texture is the ICON01 composite's (0, 0) 128 × 128,
+which the course load overwrites with `BIN/EMAP/NO<course>.RAW`. Its colours come from `FillVertexColorsByDepth`
+(init.c): red on the letter's faces, blue on its sides. It is drawn ADD_SIGNED over a cleared depth buffer.
+
+**The balloon is not env-mapped** (`RenderBalloonModelForRace`, render_track_d3d.c): it is a lit model whose 34
+quads all sample one 8 × 8 texel patch of page 4, drawn only in Balloon submode (`AnimateBalloons`, frame_logic.c).
+No input log reaches that mode before P13, whose brief already covers the mode and its compiled-in model, so it is
+drawn there (choice logged in plan 77 with P09).
+
+**The console** (`render/envmap.cpp`, `game/envmap.h`, generated `gen/srenvmap.h`):
+- **Call.** `sr_hudFrame` records the call's arguments as RenderHUD makes it (`g_skipThisFrame == 0`, a demo or
+  replay); the scene draws it after the HUD's links, so it lands under the HUD and over the world.
+- **Model.** `srconv header` writes the decompilation's vertices (position and normal as int16), triangles and the
+  red/blue bit per vertex (`tools/ps1/srconv/envmap.py`; it checks that the depth table it reads is the normals'
+  z). The no-draw build still leaves the other six models out (D31).
+- **Texture.** The env map is the HUD atlas's last entry at half size (64 × 64, 2 × 2 averaged, 16 colours); the
+  atlas had the room without moving its bottom row (243), and the CLUT rows take 63 of 64 entries.
+- **Maths.** The game's integer matrix, projection (display centre and scales, halved), culls and UV rule, with the
+  view vector (0, 0, −z) every vertex has here. The two square roots are integer ones (a table for the second):
+  drawing only, within a texel.
+- **Colour.** ADD_SIGNED split as for the water: the textured triangle modulates by min(c, 128) (red: the texel's
+  red, green and blue gone), an untextured additive triangle adds max(c − 128, 0) (+127 red or blue).
+- **Order.** 128 depth buckets far to near in place of the depth buffer.
+
+**Pictures** (attract rows 1,500, 1,510, 3,000, 5,200, close-up beside the reference): the same place, size and
+rotation; dark red faces with blue sides over the night course, bright red over the lit stadium, the edge-on pose at
+row 3,000 blue with a red rim on both.
+
+**Cost** (attract, DuckStation, 2,537 frames with the "R", CPU lines in the scene, test counter `g_srEnvCost`):
+
+| Version | Mean | Worst |
+|---|---:|---:|
+| first build (the game's `(int)sqrtf` through `sr_sqrtF`) | 292.6 | 337 |
+| integer square root | 92.1 | 117 |
+| + depth buckets in place of an insertion sort (the version of record) | 68.9 | 75 |
+
+The rest is the per-vertex maths (about 14 lines for the vertices, 38 for culls and UVs, 16 for the primitives):
+the GTE's rotation and projection are a P16 lever. The "R" is drawn only in demos and replays, never in a race.
+
+**Memory.** About 8.9 KiB of image: code 2.8, vertices 2.2, the square-root table 1.0, the per-frame vertices 1.5,
+triangles 0.6, buckets 0.6. All of P09 so far: the game kind's image ends at `0x801b106c` (315.9 KiB of heap room,
+P08 332.2). Heap peaks of the 14 logs (gametest): courses 1–3 at most 211.2 KiB, courses 4–5 255.1 (WP2's music
+buffer gave 16 KiB back). Counted as D31 counts it: courses 1–3 **9.6 %**, courses 4–5 **7.5 %** (P08: 9.7 / 7.5).
