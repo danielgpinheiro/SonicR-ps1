@@ -48,13 +48,14 @@ SRCS += $(GAME_WRAPS) \
         fiber.cpp fiber_switch.S sr_imath.c \
         game/game_glue.cpp game/cdfile.cpp game/draw_frame.cpp game/platform_ps1.c game/sr_course.c \
         game/racers.c render/racers.cpp game/objects.c render/objects.cpp game/hud.c render/hud.cpp render/weather.cpp render/envmap.cpp \
+        audio/spu.cpp audio/sound.cpp audio/sound_io.c \
         libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c
 
 GAME_DEFS := -DSONICR_PS1 -DSONICR_PS1_CONSOLE -DSR_NODRAW $(if $(filter gametest,$(KIND)),-DSONICR_ORACLE)
 GAME_INCS := -I$(ROOT)/source/ps1/libc/include -I$(SDL)/src -I$(SDL)/src/sound -I$(SDL)/src/input \
              -I$(SDL)/oracle/shim -I$(SDL)/oracle -I$(SDL)/twin
 GAME_C_OBJS := $(GAME_WRAPS:.c=.o) $(if $(filter gametest,$(KIND)),game/bot_stub.o game/testmode.o) sr_imath.o game/platform_ps1.o game/sr_course.o game/racers.o game/objects.o game/hud.o libc/sr_stdio.o libc/sr_stdlib.o \
-               libc/sr_math.o
+               libc/sr_math.o audio/sound_io.o
 $(GAME_C_OBJS) $(GAME_C_OBJS:.o=.dep): CPPFLAGS += $(GAME_INCS) $(GAME_DEFS) -std=gnu11 -w
 game/game_glue.o game/game_glue.dep game/cdfile.o game/cdfile.dep fiber.o fiber.dep: CPPFLAGS += -I$(SDL)/src
 endif

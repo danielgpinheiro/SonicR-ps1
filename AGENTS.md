@@ -176,4 +176,8 @@ tools/ps1/ps1_shots.sh --ref NAME[@W-T] ROW[,ROW...] [OUTDIR]   # P09: console f
 [SR_LOOK="far flat imp water"] tools/ps1/ps1_perf.sh NAME[@W-T]   # P09: any log at any condition; water = reflection rows (docs/ps1/harness.md "The look")
 tools/ps1/ds_boot.sh --kind game --frames 24000 --keep   # P08: the game kind through SCPH-101; idle, the attract demos race (read g_srDrawFrames; delete build/ps1/game/ds)
 python3 -I tools/ps1/memmap.py [build/ps1/game/sonicr.map]  # the console image by origin, heap left at 2 MiB (docs/ps1/memory-map.md)
+python3 -I tools/ps1/sndcensus.py build/twin/ref/<hash>   # P10: slots, clip sizes, effects at once, music events (docs/ps1/sfx-banks.md)
+python3 -I tools/ps1/srconv/srconv.py sound [--twice] [--preview-dir $SCRATCH/l]   # P10: SFX.BNK + RPL1-6.BNK -> build/ps1data, gen/srsound.h
+DS_CAPTURE=$SCRATCH/c.wav tools/ps1/ps1_trace.sh race_course1 --ds --keep   # P10: the console's audio (then sndcheck.py; scratch only)
+python3 -I tools/ps1/sndcheck.py CAP.wav build/ps1/gametest/ds/game/ram.bin build/ps1/gametest/sonicr.elf REF.sound   # P10: effects where the game started them
 ```

@@ -5,6 +5,9 @@
 #include "oracle.h"
 #include <stdio.h>
 #include <stdlib.h>
+#ifdef SONICR_PS1_CONSOLE
+#include "audio/sr_sound.h" /* P10: the calls below also drive the SPU (source/ps1/audio) */
+#endif
 
 struct Mix_Music {
     uint32_t lengthMs;
@@ -81,29 +84,44 @@ void Mix_FreeChunk(Mix_Chunk *chunk)
 
 int Mix_AllocateChannels(int n)
 {
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndInit(); /* InitDirectSound's first call: the effects bank into SPU RAM */
+#endif
     return n;
 }
 
 int Mix_PlayChannel(int channel, Mix_Chunk *chunk, int loops)
 {
     oracle_sound_log("sfx slot=0x%02X loops=%d ms=%u\n", channel, loops, chunk ? (unsigned)((uint64_t)chunk->alen * 10u / 1764u) : 0);
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndPlay(channel, loops);
+#endif
     return channel;
 }
 
 int Mix_HaltChannel(int channel)
 {
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndHalt(channel);
+#endif
     (void)channel;
     return 0;
 }
 
 int Mix_Volume(int channel, int volume)
 {
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndVolume(channel, volume);
+#endif
     (void)channel;
     return volume;
 }
 
 int Mix_SetPanning(int channel, Uint8 left, Uint8 right)
 {
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndPan(channel, left, right);
+#endif
     (void)channel; (void)left; (void)right;
     return 1;
 }

@@ -27,6 +27,7 @@
 #include "render/objects.hh"
 #include "render/hud.hh"
 #include "render/weather.hh"
+#include "audio/sr_sound.h"
 #include "render/envmap.hh"
 #if SR_TEST
 volatile uint32_t g_srEnvCost[3]; /* P09 WP4: drawEnvR's frames, lines summed, worst (CPU, 64 us lines) */
@@ -205,6 +206,7 @@ void DemoScene::frame() {
 #endif
     packService(gpu()); /* a texture / sky pack the boot loaded: into VRAM before anything is chained */
 #if SR_GAME
+    sr_sndFrame(); /* P10: the key offs the game asked for (audio/sound.cpp) */
     gameVramService(gpu()); /* a course load's copy the fiber asked for (game_glue.cpp) */
 #endif
     /* P07: one game frame on its fiber (fiber.hh); it comes back at its frame wait */

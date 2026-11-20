@@ -45,7 +45,7 @@ OUT := $(ROOT)/build/ps1/$(KIND)
 .PHONY: all disc dist test twin clean
 
 all:
-	@mkdir -p $(OUT)/platform $(OUT)/render $(OUT)/game $(OUT)/libc $(OUT)/game_src
+	@mkdir -p $(OUT)/platform $(OUT)/render $(OUT)/game $(OUT)/libc $(OUT)/game_src $(OUT)/audio
 	@$(MAKE) --no-print-directory -C $(OUT) -f $(ROOT)/source/ps1/build.mk ROOT=$(ROOT) KIND=$(KIND)
 
 disc:

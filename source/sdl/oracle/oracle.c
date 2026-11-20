@@ -36,7 +36,14 @@ static FILE *out_open(const char *name, const char *mode)
 
 static void copy_str(char *dst, size_t n, const char *src)
 {
+#ifdef SONICR_PS1_CONSOLE
+    if ((size_t)snprintf(dst, n, "%s", src) >= n) {
+        fprintf(stderr, "oracle: run file value longer than %u bytes: %s\n", (unsigned)n - 1, src);
+        exit(2);
+    }
+#else
     snprintf(dst, n, "%s", src);
+#endif
 }
 
 #ifdef SONICR_PS1_CONSOLE

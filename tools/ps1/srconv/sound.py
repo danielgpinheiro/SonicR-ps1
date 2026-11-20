@@ -106,17 +106,21 @@ def header_c(bank, rows, clips):
            f"#define SR_SND_CLIP_ADDR 0x{clip_addr:05X}u",
            f"#define SR_SND_CLIP_MAX {max(len(c) for c, _ in clips)}u",
            f"#define SR_SND_CLIP_RATE {CLIP_RATE}u",
-           "", "struct SrSndSlot { uint32_t addr; uint32_t bytes; uint16_t rate, srcRate; uint8_t loop; };",
+           f"#define SR_SND_CLIP_PITCH 0x{CLIP_RATE * 4096 // 44100:04X}u",
+           "", "/* a slot's sample: SPU address / 8 (0: the game loads nothing there) and the pitch register of its stored",
+           " * rate (0x1000 = 44.1 kHz); the comment: address, bytes, stored rate, source rate, encode (tools/ps1/sndcheck.py",
+           " * reads it) */",
+           "struct SrSndSlot { uint16_t addr8, pitch; };",
            "struct SrSndClip { uint32_t bytes, samples; };", "",
            "#ifdef SR_SND_DEFINE",
-           "/* slot -> sample (addr 0: the game loads nothing there) */",
            "const SrSndSlot srSndSlot[64] = {"]
     for s in range(64):
         if s in rows:
             a, n, r, sr, lp = rows[s]
-            out.append(f"    {{0x{a:05X}u, {n}u, {r}u, {sr}u, {1 if lp else 0}}}, /* 0x{s:02X} */")
+            out.append(f"    {{0x{a >> 3:04X}u, 0x{r * 4096 // 44100:04X}u}}, /* 0x{s:02X}: 0x{a:05X} {n} B {r} Hz "
+                       f"from {sr} Hz {'loop' if lp else 'once'} */")
         else:
-            out.append(f"    {{0, 0, 0, 0, 0}}, /* 0x{s:02X} */")
+            out.append(f"    {{0, 0}}, /* 0x{s:02X} */")
     out.append("};")
     out.append("const SrSndClip srSndClip[6] = {")
     for i, (c, n) in enumerate(clips):

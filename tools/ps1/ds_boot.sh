@@ -8,7 +8,8 @@
 # never the DuckStation application, and never while either is already running (another session's run).
 # The BIOS intro runs in full unless --fastboot. Evidence: the host's RAM export at the end of the run (the boot
 # words and the counter block, read through `nm`), its frame dumps (PNG) and the frontmost application sampled
-# every second. Exit: 0 pass, 1 a check failed, 2 busy / missing / host error, 3 watchdog, 5 focus taken.
+# every second. DS_CAPTURE=PATH.wav records the console's audio output (the SPU's mix, CD audio included; the host's
+# audio-only capture, emulated time; P10). Exit: 0 pass, 1 a check failed, 2 busy / missing / host error, 3 watchdog, 5 focus taken.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
@@ -42,7 +43,7 @@ echo "before $(frontmost)" >"$OUT/focus.log"
 /usr/bin/timeout $((FRAMES / 20 > 120 ? FRAMES / 20 : 120)) "$HOST" -frames "$FRAMES" -dumpdir "$OUT" -dumpinterval ${DS_DUMPINTERVAL:-$((FRAMES - 2))} -renderer Software \
     -console -log Info -setting Main/EmulationSpeed=0 -setting GPU/UseThread=false \
     -setting "BIOS/SearchDirectory=$BIOSDIR" -setting BIOS/PathNTSCU=SCPH101.BIN -setting "BIOS/PatchFastBoot=$FAST" \
-    -setting BIOS/TTYLogging=true ${DS_SETTINGS:-} "$ROOT/$BUILD/game.cue" >"$OUT/run.log" 2>&1 &
+    -setting BIOS/TTYLogging=true ${DS_SETTINGS:-} ${DS_CAPTURE:+-capture "$DS_CAPTURE"} "$ROOT/$BUILD/game.cue" >"$OUT/run.log" 2>&1 &
 PID=$!
 trap 'kill "$PID" 2>/dev/null' INT TERM
 ticks=0

@@ -88,18 +88,29 @@ static void open_files(void)
     done = 1;
     const OracleCfg *c = oracle_cfg();
     if (c->trace[0]) {
-        static char h[8192];
-        int n = snprintf(h, sizeof(h),
+#ifdef SONICR_PS1_CONSOLE
+        /* P10: borrowed from the heap at the start of the run (8 KiB of RAM back) */
+        enum { HN = 8192 };
+        char *h = (char *)malloc(HN);
+        if (!h) oracle_exit(2, "no heap for the trace header");
+#else
+        enum { HN = 8192 };
+        static char h[HN];
+#endif
+        int n = snprintf(h, HN,
             "tick:u32,frame:u32,clock_ms:u32,race:u32,rng:u32,race_sec:i32,intro_countdown:i32,"
             "race_finished:i32,race_result:i32,track:i32,num_players:i32,num_humans:i32,demo_mode:i32,"
             "paused:i32,pad0:u16,pad1:u16,pad2:u16,pad3:u16,"
             "cam_x:i32,cam_y:i32,cam_z:i32,cam_ox:i32,cam_oy:i32,cam_oz:i32");
         for (int p = 0; p < RACERS; p++)
             for (int i = 0; i < NPF; i++)
-                n += snprintf(h + n, sizeof(h) - (size_t)n, ",p%d_%s:%s", p, s_pf[i].name,
+                n += snprintf(h + n, HN - (size_t)n, ",p%d_%s:%s", p, s_pf[i].name,
                               s_pf[i].size == 4 ? "i32" : "i16");
         s_trace = open_out(c->trace);
         write_header(s_trace, h);
+#ifdef SONICR_PS1_CONSOLE
+        free(h);
+#endif
     }
     if (c->poses[0]) {
         static char h[1024];

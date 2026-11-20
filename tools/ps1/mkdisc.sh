@@ -114,6 +114,16 @@ case "$KIND" in game | gametest)
     done
     PACKXML="$PACKXML			</dir>
 "
+    # P10: the effects bank and the replay clips in SND/ (srconv.py sound)
+    [ -f "$PACKDIR/SFX.BNK" ] || { echo "mkdisc.sh: $KIND needs the effects bank (srconv.py sound)" >&2; exit 1; }
+    PACKXML="$PACKXML			<dir name=\"SND\">
+"
+    for p in SFX.BNK RPL1.BNK RPL2.BNK RPL3.BNK RPL4.BNK RPL5.BNK RPL6.BNK; do
+        PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
+"
+    done
+    PACKXML="$PACKXML			</dir>
+"
     GAMEXML=$(python3 -I tools/ps1/game_disc.py ../SonicR_Data tools/ps1/game_files.txt "$DATE" 2>"$OUT/game_disc.log") || {
         cat "$OUT/game_disc.log" >&2; exit 1; }
     python3 -I tools/ps1/game_disc.py --sizes ../SonicR_Data >"$ISO/MUSIC.SZ"

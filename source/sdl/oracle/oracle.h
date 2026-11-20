@@ -4,23 +4,29 @@
 #define ORACLE_H
 #include <stdint.h>
 
+#ifdef SONICR_PS1_CONSOLE
+#define ORACLE_PATH 128  /* P10: the console's run file names short CD paths (8 KiB of RAM back); longer stops */
+#else
+#define ORACLE_PATH 1024
+#endif
+
 typedef struct {
-    char game[1024];        /* data folder the game runs in (a private clone) */
-    char out[1024];         /* folder for the logs, traces and pictures */
+    char game[ORACLE_PATH];        /* data folder the game runs in (a private clone) */
+    char out[ORACLE_PATH];         /* folder for the logs, traces and pictures */
     long frames;            /* stop after this many presented frames (0 = no limit) */
     long ticks;             /* stop after this many race logic steps (0 = no limit) */
-    char input[1024];       /* input script */
-    char record[1024];      /* write the pad words of the run as an input script */
-    char trace[1024];       /* state trace */
-    char poses[1024];       /* camera pose trace */
-    char dump[1024];        /* comma list of frames to write as PNG */
+    char input[ORACLE_PATH];       /* input script */
+    char record[ORACLE_PATH];      /* write the pad words of the run as an input script */
+    char trace[ORACLE_PATH];       /* state trace */
+    char poses[ORACLE_PATH];       /* camera pose trace */
+    char dump[ORACLE_PATH];        /* comma list of frames to write as PNG */
     long seed;              /* Random() seed (-1 = the game's own) */
     int race;               /* 1 = direct start with the fields below */
     int course, character, mode, weather, tod, laps, players, autopilot, demo;
     int stop_at_finish;
-    char path[1024];        /* autopilot line (x z per line) */
+    char path[ORACLE_PATH];        /* autopilot line (x z per line) */
     int lookahead, deadband;
-    char census[1024];      /* per-tick draw census (CSV) */
+    char census[ORACLE_PATH];      /* per-tick draw census (CSV) */
     int far_pct;            /* scale the course's far distance (percent; 0 = unchanged) */
 } OracleCfg;
 

@@ -21,6 +21,9 @@
 #include "sonicr_functions.h"
 #include "sonicr_paths.h"
 #include "replay_voice.h"
+#ifdef SONICR_PS1_CONSOLE
+#include "audio/sr_sound.h" /* P10: the pitched voices' pitch and gain to the SPU (source/ps1/audio) */
+#endif
 
 extern void SetAllSoundVolumes(void);        /* 0x4D0760 */
 
@@ -178,6 +181,9 @@ static void SFX_PlayVoice(int slot, int gain256, int freqHz, int loop)
     /* Loop the underlying channel forever so Mix never auto-halts it — WE own
      * the lifetime (the effect ends one-shots and SFX_Tick reaps them). Mix's
      * own volume is irrelevant since the effect overwrites the buffer. */
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndVoice(slot, freqHz > 0 ? freqHz : SFX_BASE_RATE, gain256, loop);
+#endif
     Mix_Volume(slot, MIX_MAX_VOLUME);
     Mix_PlayChannel(slot, c, -1);
     Mix_RegisterEffect(slot, SFX_VoiceEffect, NULL, v);
@@ -358,6 +364,9 @@ void SFX_Play(int slot, int loop, int freq)
         }
         if (freq && freq != SDL_AtomicGet(&s_voice[slot].freqHz)) {
             SDL_AtomicSet(&s_voice[slot].freqHz, freq);
+#ifdef SONICR_PS1_CONSOLE
+            sr_sndVoiceFreq(slot, freq);
+#endif
         }
         return;
     }
@@ -446,6 +455,9 @@ void SFX_SetVolume(int slot, int dsVolume)
         /* Live voice: update the in-effect gain — Mix_Volume can't touch the
          * buffer our effect overwrites. */
         SDL_AtomicSet(&s_voice[slot].gain, (int)(linear * 256.0f));
+#ifdef SONICR_PS1_CONSOLE
+        sr_sndVoiceGain(slot, (int)(linear * 256.0f));
+#endif
     }
     else {
         Mix_Volume(slot, (int)(linear * MIX_MAX_VOLUME));

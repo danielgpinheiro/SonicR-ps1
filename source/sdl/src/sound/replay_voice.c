@@ -22,6 +22,11 @@
 
 #define REPLAY_VOICE_TABLE
 #include "replay_voice.h"
+#ifdef SONICR_PS1_CONSOLE
+/* P10 (plan D35): the install lacks the pre-split pieces, so the slots below stay empty as on the oracle; the
+ * console plays the whole clip (RPLn.BNK) on its own voice, beside these calls (source/ps1/audio) */
+#include "audio/sr_sound.h"
+#endif
 
 /* The main loop runs at 30fps, so a piece can only be started on a 33 ms
  * boundary. Aiming half a frame early splits that error either side of the
@@ -64,6 +69,9 @@ void ReplayVoice_Load(int clipIndex)
 
     s_clipIndex = clipIndex;
     s_pieceCount = info->pieceCount;
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndClipLoad(clipIndex);
+#endif
 }
 
 /**
@@ -88,6 +96,9 @@ void ReplayVoice_Start(void)
     s_endMs = at;
 
     PlaySoundEffect(REPLAY_VOICE_SLOT(0), 0, 0);
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndClipPlay();
+#endif
     s_nextPiece = 1;
     s_playing = 1;
 
@@ -129,6 +140,9 @@ void ReplayVoice_Stop(void)
     for (int i = 0; i < REPLAY_MAX_PIECES; i++) {
         SFX_Stop(REPLAY_VOICE_SLOT(i));
     }
+#ifdef SONICR_PS1_CONSOLE
+    sr_sndClipStop();
+#endif
     s_playing = 0;
     s_nextPiece = 0;
 }
