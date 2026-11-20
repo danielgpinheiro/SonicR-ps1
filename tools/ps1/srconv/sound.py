@@ -53,16 +53,13 @@ def wav_info(path):
 
 
 def encode(src, rate, loop):
-    args = [PSXAVENC, "-q", "-t", "spu", "-f", str(rate), "-a", "16"] + (["-l", "0"] if loop else []) + [src, "-"]
-    r = subprocess.run(args, capture_output=True)
-    if r.returncode or not r.stdout:
-        # some psxavenc builds cannot write to stdout: go through a temporary file next to the outputs
-        tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"srconv_{os.getpid()}.spu")
-        subprocess.run(args[:-1] + [tmp], check=True, capture_output=True)
-        data = open(tmp, "rb").read()
-        os.remove(tmp)
-        return data
-    return r.stdout
+    """psxavenc cannot write to stdout (it makes a file named "-"): a temporary file in the system's temp folder"""
+    tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"srconv_{os.getpid()}.spu")
+    args = [PSXAVENC, "-q", "-t", "spu", "-f", str(rate), "-a", "16"] + (["-l", "0"] if loop else []) + [src, tmp]
+    subprocess.run(args, check=True, capture_output=True)
+    data = open(tmp, "rb").read()
+    os.remove(tmp)
+    return data
 
 
 def pad(b, n):
