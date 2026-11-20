@@ -65,7 +65,8 @@ LOG=tests/ps1/inputs/${NAME%%@*}.txt
 [ -n "${SR_SHOTS:-}" ] && echo "$SR_SHOTS" | tr ',' ' ' >"$DIR/SHOTS.TXT"
 # P08 WP7 (tools/ps1/ps1_perf.sh): SR_PACED=1 runs one tick a frame and records each race frame's costs
 [ -n "${SR_PACED:-}" ] && echo 1 >"$DIR/PACED.TXT"
-# SR_LOOK="far flat imp" (percentages, 0 = default): the world's look switches (docs/ps1/renderer.md)
+# SR_LOOK="far flat imp [water]" (percentages, 0 = default; water = the water's rows, 2..8): the world's look switches
+# (docs/ps1/renderer.md, docs/ps1/look.md §3)
 [ -n "${SR_LOOK:-}" ] && echo "$SR_LOOK" >"$DIR/LOOK.TXT"
 
 SRTEST_DIR=$DIR tools/ps1/mkdisc.sh gametest >"$DIR/../mkdisc.log" 2>&1 || { cat "$DIR/../mkdisc.log" >&2; exit 2; }

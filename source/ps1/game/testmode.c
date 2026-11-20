@@ -259,14 +259,15 @@ int sr_testMain(int argc, char *argv[])
     }
     if (readSmall("SRTEST/PACED.TXT", ring, sizeof(ring)) >= 0) g_srPaced = 1; /* P08 WP7: tools/ps1/ps1_perf.sh */
     {
-        /* P08 WP7 (ps1_perf.sh SR_LOOK="far flat imp"): the world's look switches for a measurement run
-         * (docs/ps1/renderer.md; 0 keeps a switch's default) */
-        extern volatile uint32_t g_srFarPct, g_srFlatPct, g_srImpPct;
+        /* P08 WP7 (ps1_perf.sh SR_LOOK="far flat imp [water]"): the world's look switches for a measurement run
+         * (docs/ps1/renderer.md; 0 keeps a switch's default; water = the water's rows, P09 WP3) */
+        extern volatile uint32_t g_srFarPct, g_srFlatPct, g_srImpPct, g_srWaterRows;
         static char look[32];
         if (readSmall("SRTEST/LOOK.TXT", look, sizeof(look)) > 0) {
             char *t = look;
             const uint32_t far = (uint32_t)strtoul(t, &t, 10), flat = (uint32_t)strtoul(t, &t, 10),
-                           imp = (uint32_t)strtoul(t, &t, 10);
+                           imp = (uint32_t)strtoul(t, &t, 10), water = (uint32_t)strtoul(t, &t, 10);
+            if (water) g_srWaterRows = water;
             if (far) g_srFarPct = far;
             if (flat) g_srFlatPct = flat;
             if (imp) g_srImpPct = imp;

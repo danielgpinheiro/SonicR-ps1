@@ -129,6 +129,7 @@ volatile uint32_t g_srLodPct;  /* P05b: ground blocks wholly past this share of 
                                   0 = the default (kLodPct), 100 or more = off */
 volatile uint32_t g_srImpPct;  /* P05d: whole decorations with an impostor past this share of the far distance (and past
                                   their own size limit) drawn as one quad; 0 = the default (kImpPct), 100 or more = off */
+volatile uint32_t g_srWaterRows; /* P09 WP3: the water's rows (2..8) for a measurement run; 0 = the game's 8 */
 #endif
 #endif
 
@@ -181,6 +182,7 @@ enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
 }  // namespace
 }  // namespace sr
 extern "C" int g_sinTable[5120]; /* the game's (globals.c): the same table, never written (P08: -10 KiB) */
+extern "C" int g_isPaused, g_weatherType; /* the game's: the water stands still while paused or in snow (P09) */
 extern "C" void *g_objectStructArray; /* the game's track objects, 68 bytes each (P08: live visibility and angles) */
 namespace sr {
 namespace {
@@ -1868,15 +1870,33 @@ constexpr int kSub = 32;          /* g_projScaleXCurrent / 8: a water substrip *
 /* The game's per-course panorama offset (ComputeParallaxAndPlayfieldState's switch), course 1..5 */
 const uint8_t kPanMult[6] = {0, 0x60, 0x46, 0x6F, 0x66, 0x4D};
 
-/* Water gradient s_waterColors (0x4FC5A8), as GP0 colours: the game's D3D modulate (x / 255) is the GPU's x / 128,
- * so each channel is halved */
-constexpr uint32_t waterColour(uint32_t argb) {
-    return (((argb >> 16) & 0xff) >> 1) | ((((argb >> 8) & 0xff) >> 1) << 8) | (((argb & 0xff) >> 1) << 16);
+/* Water gradient s_waterColors (0x4FC5A8). FUN_0045ca28 sets no texture mode: the water inherits the frame's,
+ * ADD_SIGNED on the desktop reference (texel + c - 1/2; P09 WP3, docs/ps1/look.md §3). The GPU cannot add from a
+ * textured primitive, so each channel splits at 1/2: the part below it stays a modulation (GP0 colour min(c, 128):
+ * texel x c / 128, exact for a mid texel, WP1's rule), the part above it is drawn as additive bands after the rows
+ * (max(c - 128, 0)). Every channel of the gradient is linear between rows 0, 2, 4 and 8, so three Gouraud bands
+ * carry it exactly. */
+constexpr uint32_t ch(uint32_t argb, int k) { return (argb >> (16 - 8 * k)) & 0xff; }
+constexpr uint32_t waterMod(uint32_t argb) {
+    return (ch(argb, 0) < 128 ? ch(argb, 0) : 128) | ((ch(argb, 1) < 128 ? ch(argb, 1) : 128) << 8) |
+           ((ch(argb, 2) < 128 ? ch(argb, 2) : 128) << 16);
 }
+constexpr uint32_t waterAdd(uint32_t argb) {
+    return (ch(argb, 0) > 128 ? ch(argb, 0) - 128 : 0) | ((ch(argb, 1) > 128 ? ch(argb, 1) - 128 : 0) << 8) |
+           ((ch(argb, 2) > 128 ? ch(argb, 2) - 128 : 0) << 16);
+}
+constexpr uint32_t kWaterArgb[9] = {0x3F5F7F, 0x4F6F8F, 0x5F7F9F, 0x6F8FAF, 0x7F9FBF,
+                                    0x8FAFCF, 0x9FBFDF, 0xAFCFEF, 0xBFDFFF};
 const uint32_t kWater[9] = {
-    waterColour(0x3F5F7F), waterColour(0x4F6F8F), waterColour(0x5F7F9F), waterColour(0x6F8FAF),
-    waterColour(0x7F9FBF), waterColour(0x8FAFCF), waterColour(0x9FBFDF), waterColour(0xAFCFEF),
-    waterColour(0xBFDFFF)};
+    waterMod(kWaterArgb[0]), waterMod(kWaterArgb[1]), waterMod(kWaterArgb[2]), waterMod(kWaterArgb[3]),
+    waterMod(kWaterArgb[4]), waterMod(kWaterArgb[5]), waterMod(kWaterArgb[6]), waterMod(kWaterArgb[7]),
+    waterMod(kWaterArgb[8])};
+constexpr int kWaterBand[4] = {0, 2, 4, 8}; /* rows where a channel's add starts: the bands' edges */
+/* the fill: texel (0, 0) + the gradient's last entry - 1/2, per channel (ADD_SIGNED) */
+inline uint32_t waterFill(uint32_t r, uint32_t g, uint32_t b) {
+    auto f = [](uint32_t t, uint32_t c) { const int v = (int)t + (int)c - 128; return (uint32_t)(v > 255 ? 255 : v < 0 ? 0 : v); };
+    return f(r, 0xBF) | (f(g, 0xDF) << 8) | (f(b, 0xFF) << 16);
+}
 
 /* Heading of the view in 4096ths of a turn from (cos h, sin h) in 4.12: the angle whose table sine matches */
 int32_t heading(int32_t c, int32_t s) {
@@ -1911,8 +1931,8 @@ void World::setSky(const uint8_t *pack) {
     __builtin_memcpy(&c, pix + 65536 + 2 * pix[0], 2);
     const uint32_t r = (c & 31) << 3, g = ((c >> 5) & 31) << 3, b = ((c >> 10) & 31) << 3;
     m_skyColour = r | (g << 8) | (b << 16);
-    /* the water fill: texel (0, 0) x 0xBFDFFF (the gradient's last entry), modulated as the game does */
-    m_fillColour = (r * 0xBF / 255) | ((g * 0xDF / 255) << 8) | ((b * 0xFF / 255) << 16);
+    /* the water fill: texel (0, 0) with the gradient's last entry, as the water's rows (kWater) */
+    m_fillColour = waterFill(r, g, b);
     /* the horizon tone: the panorama's mean colour (every 4th texel of each row), what a faded far face shows
      * through on the PC (its bottom row alone is the dark coast and sea: the far track went dark, WP8) */
     uint32_t sr = 0, sg = 0, sb = 0;
@@ -1934,7 +1954,7 @@ void World::setSkyStats(unsigned x, unsigned y, unsigned clutX, unsigned clutY, 
     uint16_t c = clut[texel0];
     const uint32_t r = (c & 31) << 3, g = ((c >> 5) & 31) << 3, b = ((c >> 10) & 31) << 3;
     m_skyColour = r | (g << 8) | (b << 16);
-    m_fillColour = (r * 0xBF / 255) | ((g * 0xDF / 255) << 8) | ((b * 0xFF / 255) << 16);
+    m_fillColour = waterFill(r, g, b);
     /* setSky's mean over every 4th texel, from the histogram of their indices */
     uint32_t sr = 0, sg = 0, sb = 0;
     for (unsigned i = 0; i < 256; i++) {
@@ -1965,7 +1985,7 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
     while (scroll < 0) scroll += kPanW;
     g_srWorld[kWdHorizon] = (uint32_t)(horizon + 0x8000);
     g_srWorld[kWdScroll] = (uint32_t)scroll;
-    if (x.used + 1400 > x.words) {
+    if (x.used + 1440 > x.words) { /* P09: + the water's add bands (30 words) */
         g_srWorld[kWdDropped] = g_srWorld[kWdDropped] + 1;
         return 0;
     }
@@ -1983,11 +2003,17 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
 #if SR_TEST
         if (g_srWaterStill) sc[0] = sc[1] = sc[2] = sc[3] = sc[4] = 0;
 #endif
-        sc[0] = (sc[0] + 0x13) & 0xfff;
-        sc[1] = (sc[1] - 0x22) & 0xfff;
-        sc[2] = (sc[2] + 0x19) & 0xfff;
-        sc[3] = (sc[3] - 0x2A) & 0xfff;
-        sc[4] = (sc[4] + 0x1B) & 0xfff;
+        /* the game skips the step while paused or in snow (the lake is frozen: its ripple holds still) */
+#if SR_GAME
+        if (g_isPaused == 0 && g_weatherType != 2)
+#endif
+        {
+            sc[0] = (sc[0] + 0x13) & 0xfff;
+            sc[1] = (sc[1] - 0x22) & 0xfff;
+            sc[2] = (sc[2] + 0x19) & 0xfff;
+            sc[3] = (sc[3] - 0x2A) & 0xfff;
+            sc[4] = (sc[4] + 0x1B) & 0xfff;
+        }
         int32_t sA = sc[0], sB = sc[1], sC = sc[2], sD = sc[3], sE = sc[4];
         int16_t nx[37] = {}, ny[37] = {};
         for (int f = 0; f < 8; f++) {
@@ -2020,17 +2046,53 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
             x.used += 4;
             prims++;
         }
-        for (int row = 0; row < 8; row++) {
-            const int yT = horizon + row * kRowH, yB = yT + kRowH;
+        /* the gradient's part above 1/2, added after the rows (linked before them) and before the fill (linked
+         * after it): three Gouraud bands from the horizon to the fill's top, then their draw mode (additive) */
+        {
+            const int bottom = fillTop < horizon + 8 * kRowH ? fillTop : horizon + 8 * kRowH;
+            for (int k = 0; k < 3; k++) {
+                const int r0 = kWaterBand[k], r1 = kWaterBand[k + 1];
+                int yT = horizon + r0 * kRowH, yB = horizon + r1 * kRowH;
+                uint32_t cT = waterAdd(kWaterArgb[r0]), cB = waterAdd(kWaterArgb[r1]);
+                if (yB > bottom) yB = bottom; /* the fill takes over there (its colour has the add already) */
+                if (yB <= yT || yB <= 0 || yT >= kScreenH || (cT | cB) == 0) continue;
+                uint32_t *q = x.prims + x.used;
+                q[1] = 0x3a000000u | cT;
+                q[2] = xy(0, yT);
+                q[3] = cT;
+                q[4] = xy(kScreenW, yT);
+                q[5] = cB;
+                q[6] = xy(0, yB);
+                q[7] = cB;
+                q[8] = xy(kScreenW, yB);
+                link(x, q, 8, 0);
+                x.used += 9;
+                prims++;
+            }
+            uint32_t *q = x.prims + x.used;
+            q[1] = 0xe1000420u; /* ABR 1 (B + F), drawing to the display area allowed (the HUD's and flash's bits) */
+            link(x, q, 1, 0);
+            x.used += 2;
+        }
+#if SR_TEST || SR_PERF
+        const int nRows = g_srWaterRows >= 2 && g_srWaterRows <= 8 ? (int)g_srWaterRows : 8;
+#else
+        constexpr int nRows = 8;
+#endif
+        for (int j = 0; j < nRows; j++) {
+            /* row j of nRows covers the game's rows 8 j / nRows .. 8 (j + 1) / nRows (the same water, sampled at
+             * fewer steps when nRows < 8: a P16 look option, docs/ps1/look.md §3) */
+            const int row = 8 * j / nRows, rowE = 8 * (j + 1) / nRows;
+            const int yT = horizon + row * kRowH, yB = horizon + rowE * kRowH;
             if (yB + 4 < 0 || yT - 4 >= kScreenH) continue;
-            const uint32_t cT = kWater[row], cB = kWater[row + 1];
-            const int rB = row + 1 < 8 ? row + 1 : 7;
+            const uint32_t cT = kWater[row], cB = kWater[rowE];
+            const int rB = rowE < 8 ? rowE : 7;
             int bx = startX, bandIdx = band0;
             while (bx - kSub / 2 <= kScreenW) {
                 const int p = bandIdx >> 1;                       /* panel */
                 const int u0 = (bandIdx & 1) && bandIdx != 6 ? 128 : 0;
                 /* mirrored rows: the horizon row samples the panel's bottom (v 63), row 7 its top (v 1) */
-                const int vT = p * 64 + 64 - 8 * row - (row == 0), vB = p * 64 + 56 - 8 * row + (row == 7);
+                const int vT = p * 64 + 64 - 8 * row - (row == 0), vB = p * 64 + 64 - 8 * rowE + (rowE == 8);
                 const int subs = bandIdx == 6 ? 4 : 8;
                 for (int sub = 0; sub < subs; sub++) {
                     const int iL = 1 + row * 4 + (sub & 3), iR = 1 + row * 4 + ((sub + 1) & 3);

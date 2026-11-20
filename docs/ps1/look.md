@@ -140,3 +140,53 @@ and the game retried the track every tick.
 - **Fix.** Console builds (`SONICR_PS1_CONSOLE`) give the ADX buffer 512 bytes (adx.h). The decoder reads in
   36-byte frames, so a smaller buffer only means more reads, and no ADX file is ever decoded here.
 - **Memory.** Every music open now needs 16 KiB less. Net of the 4 KiB, courses 4–5 gain about 12 KiB of reserve.
+
+## 3. Water (WP3)
+
+**The PC** (`FUN_0045ca28`, render_track_d3d.c): eight rows of 16 lines (at 320 × 240) from the horizon down. Each
+row is 32-pixel substrips of the folded panorama, mirrored: the horizon row samples the panorama's bottom, row 7 its
+top. A multi-octave ripple moves the corners, and the vertex colours run the blue gradient `s_waterColors` (0x3F5F7F
+to 0xBFDFFF). Below the rows, a fill of texel (0, 0) in the last gradient colour. The five ripple counters do not
+advance while paused or in snow (the lake is frozen).
+
+**What changed on the console.**
+
+| Item | P08 | P09 WP3 | Why |
+|---|---|---|---|
+| Ripple counters | advanced every drawn frame | held while `g_isPaused` or snow, as the game | the game's rule (the frozen lake in snow) |
+| Texture mode | modulate (texel × gradient) | the PC's ADD_SIGNED (texel + gradient − ½) | `FUN_0045ca28` sets no mode: it inherits the frame's, ADD_SIGNED after the track on the desktop reference |
+| Gradient | each channel halved for the GPU | the part below ½ as modulation (`min(c, 128)`), the part above as three additive Gouraud bands | a textured GPU primitive cannot add; the gradient is linear between rows 0, 2, 4 and 8 per channel, so three bands carry the add exactly |
+| Fill | texel (0, 0) × 0xBFDFFF | texel (0, 0) + 0xBFDFFF − ½ | the same mode as the rows |
+
+- **Draw order** in the backdrop's bucket: sky, rows, the bands' draw mode (GP0 E1h, B + F), the bands down to
+  the fill's top, the fill (it already holds the add, so the bands stop where it starts).
+- **Same as the PC already:** the rows' height (`g_projScaleY` / 16 = 16 lines at 240) and the texture rows they
+  sample. In the lake pose, the cloud bands sit at the same screen rows in both pictures.
+
+**Pictures.**
+- **The lake** (`race_course1` row 400, the water's mean over x 232..300 by screen row, reference → console):
+
+  | Version | Rows 152–160 | Rows 200–224 |
+  |---|---|---|
+  | before (P08's modulation) | (34, 81, 199) → (15, 42, 162) | (36, 97, 255) → (0, 0, 239) |
+  | after | (34, 81, 199) → (25, 95, 207) | (36, 97, 255) → (58, 99, 255) |
+
+  The rows are now within about 10–20 per channel. The fill's red stays about 20 above the reference's, which this
+  rule cannot explain (texel 0 + 0xBF − 128 = 63).
+- **The rain race's bridge** (row 1,500) and **the snow lake** (row 400, the mirrored mountains): close to the
+  reference by eye. The reference draws the reflection smoother; the console keeps the panorama's texels.
+
+**Spray.** Running through water spawns collect effects on the particle page (race_update.c
+`WriteParticleConstants`), which P08's collect-effect pass already draws; there is no separate path.
+
+**Cost** (`race_course1`, DuckStation, paced, median / 95th lines; `SR_LOOK="0 0 0 6"` sets 6 rows in a test run):
+
+| Water | World (CPU) | GPU | Primitive words |
+|---|---|---|---|
+| WP2 (8 rows, modulation) | 317 / 422 | 195 / 246 | 11,056 / 16,544 |
+| 8 rows, ADD_SIGNED (the choice of record) | 318 / 423 | 209 / 260 | 11,088 / 16,576 |
+| 6 rows, ADD_SIGNED | 315 / 419 | 206 / 257 | 10,800 / 16,288 |
+
+- **The additive bands** cost the GPU 14 lines at the median (large semi-transparent areas) and the CPU almost nothing.
+- **Six rows** spans the same water with the gradient and texture sampled at fewer steps. It saves 3–4 lines and
+  looks almost the same at the lake. It stays a P16 option (plan §6), not the default.

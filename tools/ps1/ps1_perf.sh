@@ -9,7 +9,7 @@
 # (64 us, 263 a vertical blank) of logic, world, racers, objects, HUD, CPU total, the frame's GPU tail (its chain,
 # waited out at the next frame's start: the measurement run does not overlap them), vertical blanks, primitive
 # words, racer faces and world objects dropped for want of room. Then a summary (median / 95th / worst).
-# SR_LOOK="far flat imp" sets the world's look switches for the run (ps1_trace.sh).
+# SR_LOOK="far flat imp [water]" sets the world's look switches for the run (ps1_trace.sh).
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 NAME=${1:?usage: ps1_perf.sh NAME [CSV]}
