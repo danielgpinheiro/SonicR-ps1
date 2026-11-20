@@ -1,6 +1,6 @@
 # Asset format — the packs `srconv` writes (format version 9)
 
-Date: 2026-11-15 (P04-A); format 6 (ground LOD page) 2026-11-16, P05b; 7 (impostors) P05d; 8 (`CourseInfo.nsrcdv`) 2026-11-16, P06; 9 (ground LOD page 4-bit, HUD atlas in the texture pack) 2026-11-19, P08. Single definition: `tools/ps1/srconv/formats.py`; the console's header
+Date: 2026-11-15 (P04-A); kind 5 (the UI packs) 2026-11-20, P11; format 6 (ground LOD page) 2026-11-16, P05b; 7 (impostors) P05d; 8 (`CourseInfo.nsrcdv`) 2026-11-16, P06; 9 (ground LOD page 4-bit, HUD atlas in the texture pack) 2026-11-19, P08. Single definition: `tools/ps1/srconv/formats.py`; the console's header
 `source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
 to a record changes `VERSION` there, the header and this document in the same commit. The console's reader is
 `source/ps1/pack.{hh,cpp}`.
@@ -12,6 +12,9 @@ to a record changes `VERSION` there, the header and this document in the same co
 | `CRSn.PAK` | 1 course | geometry and logic data of course n (1 Resort Island, 2 Radical City, 3 Regal Ruin, 4 Reactive Factory, 5 Radiant Emerald), every variant | 389,120–536,576 B |
 | `TEXnN.PAK`, `TEXnS.PAK` | 2 texture | the VRAM uploads of course n, normal and snow (no snow set for Emerald), and the ground-tile key mask | 151,552–331,776 B |
 | `SKYnTW.PAK` | 3 sky | one sky: T = `D` day, `N` night, `X` sunrise and sunset (one image, as `PickParallaxPath`); W = `C` clear, `R` rain, `S` snow; Emerald has `SKY5DC` only | 67,584 B |
+| `UI.PAK`, `UI_<LANG>.PAK` | 5 UI | the front end's pages (P11, `srconv.py ui`): a directory, then each page as a texture pack on its own sector; `UI_ENG/FRE/GER/ITA/SPA` the 15 localised pages, `UI` the 8 language-free pages and the 15 pictures (`docs/ps1/ui-layout.md`) | 1,015,808 B a language, 2,811,904 B |
+| `FRONT.PAK`, `FRTEX.PAK` | 1 course, 2 texture | the menu scene `OPTION3.BIN` (course 0: 24 decorations only) and its atlas (P11) | 110,592 B, 143,360 B |
+| `TITLE.PAK` | 1 course | the title scene `TITLES3.BIN` (course 0: the 6 decorations; its faces on the UI page TITLES00) (P11) | 14,336 B |
 
 All in `build/ps1data/` (ignored by git: game data). `hashes.txt` lists their SHA-256; two runs give the same list.
 
@@ -86,6 +89,9 @@ reference, every upload rectangle inside VRAM and outside the framebuffers and t
 | Impostors | the next slot after the ground LOD page (P05d, plan D22) | one 4-bit page (only rows in use are uploaded), 8 yaw views per far whole decoration drawn by `tools/ps1/srconv/impostor.py` from the packs, a 16-colour CLUT each from the free CLUT16 spots; only courses with a camera path (`build/ps1data/CAMn.BIN`, `tools/ps1/campath.py`) get them |
 | HUD page | row 0, slots 8–9 (832,0) | ICON00 8-bit, CLUT (0,506), a shared set (SHR.PAK, P08 WP5; `docs/ps1/hud-layout.md`); course pages use row 0 slots 0–7 |
 | System | row 0, slot 10 (960,0) 64×256 | the program's font (960,0) 64×48; the game kinds: the HUD atlas, uploaded by the texture pack (CLUTs (960,48) 64×16, texels (960,64) 64×192: the ICON01 composite's 62 regions, `tools/ps1/srconv/hud.py`); the other kinds: the boot scene's texture (960,64) |
+
+The front end (P11) runs with no course loaded and puts its own pages in the course slots of row 0 and in row 1
+from MISC00 on (`docs/ps1/ui-layout.md`); the race load uploads the shared pages it took again.
 
 `srconv.py vram --map` prints the map of every course and variant and checks overlaps (P05b: 6–13 slots used, the
 LOD page included; P04-A: 6–11;
@@ -351,6 +357,24 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `z` | `int32_t` |
 | `ny` | `int32_t` |
 
+**UiInfo** (4 bytes) — lang 0 = the language-free set (UI.PAK), 1..5 = ENG, FRE, GER, ITA, SPA (UI_<LANG>.PAK)
+
+| Field | Type |
+|---|---|
+| `lang` | `uint8_t` |
+| `npages` | `uint8_t` |
+| `reserved` | `uint16_t` |
+
+**UiEntry** (12 bytes) — page = index in gen/srui.h's page table; depth 4, 8 or 16 (a picture); flags bit0 = tint page (no CLUT in the pack: the console writes the game's tint ramp); offset / size = its KIND_TEX pack in this file (sector-aligned)
+
+| Field | Type |
+|---|---|
+| `page` | `uint16_t` |
+| `depth` | `uint8_t` |
+| `flags` | `uint8_t` |
+| `offset` | `uint32_t` |
+| `size` | `uint32_t` |
+
 **TexInfo** (8 bytes) — variant 0 normal, 1 snow
 
 | Field | Type |
@@ -431,6 +455,13 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `LGHT` | bytes | lighting: 32 heading directions x nverts 15-bit colours (r | g << 5 | b << 10 of the GRD bytes >> 3), direction-major as the GRD file |
 | `ANIM` | CharAnim | animation files |
 | `FRAM` | bytes | nentries x (x, y, z, three angles): 9 bytes of 12-bit fields, or 6 x int32 when INFO flags bit0 |
+
+**Sections of a UI pack (kind 5)**
+
+| Id | Record | Content |
+|---|---|---|
+| `INFO` | UiInfo | language and page count |
+| `UDIR` | UiEntry | the pages; each is a KIND_TEX pack later in the file (its rectangles at most 16 KiB) |
 
 **Sections of a sky pack (kind 3)**
 

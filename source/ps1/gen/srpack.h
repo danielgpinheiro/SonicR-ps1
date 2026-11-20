@@ -9,6 +9,7 @@
 #define SRPK_KIND_TEX 2
 #define SRPK_KIND_SKY 3
 #define SRPK_KIND_CHAR 4
+#define SRPK_KIND_UI 5
 
 #define SRPK_ID(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
 
@@ -269,6 +270,24 @@ struct SrSub {
 };
 static_assert(sizeof(struct SrSub) == 12, "SrSub");
 
+/* lang 0 = the language-free set (UI.PAK), 1..5 = ENG, FRE, GER, ITA, SPA (UI_<LANG>.PAK) */
+struct SrUiInfo {
+    uint8_t lang;
+    uint8_t npages;
+    uint16_t reserved;
+};
+static_assert(sizeof(struct SrUiInfo) == 4, "SrUiInfo");
+
+/* page = index in gen/srui.h's page table; depth 4, 8 or 16 (a picture); flags bit0 = tint page (no CLUT in the pack: the console writes the game's tint ramp); offset / size = its KIND_TEX pack in this file (sector-aligned) */
+struct SrUiEntry {
+    uint16_t page;
+    uint8_t depth;
+    uint8_t flags;
+    uint32_t offset;
+    uint32_t size;
+};
+static_assert(sizeof(struct SrUiEntry) == 12, "SrUiEntry");
+
 /* variant 0 normal, 1 snow */
 struct SrTexInfo {
     uint8_t course;
@@ -309,6 +328,8 @@ static const uint32_t srpkSectionsCourse[22] = {SRPK_ID('I', 'N', 'F', 'O'), SRP
 static const uint32_t srpkSectionsTex[4] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M')};
 #define SRPK_NSEC_CHAR 7
 static const uint32_t srpkSectionsChar[7] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('L', 'I', 'M', 'B'), SRPK_ID('C', 'V', 'T', 'X'), SRPK_ID('C', 'F', 'A', 'C'), SRPK_ID('L', 'G', 'H', 'T'), SRPK_ID('A', 'N', 'I', 'M'), SRPK_ID('F', 'R', 'A', 'M')};
+#define SRPK_NSEC_UI 2
+static const uint32_t srpkSectionsUi[2] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('U', 'D', 'I', 'R')};
 #define SRPK_NSEC_SKY 2
 static const uint32_t srpkSectionsSky[2] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'I', 'X', 'L')};
 

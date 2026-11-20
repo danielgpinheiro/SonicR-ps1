@@ -23,6 +23,8 @@ KIND_COURSE = 1     # geometry + logic data of one course (all variants)
 KIND_TEX = 2        # VRAM uploads of one course variant (normal / snow) + ground-tile key mask
 KIND_SKY = 3        # one sky image (course x time of day x weather)
 KIND_CHAR = 4       # one racer: limbs, vertices, faces, 15-bit lighting table, animation frames (P08)
+KIND_UI = 5         # the front end's page directory of one language (or the language-free set), P11: the pages
+                    # follow it in the same file, each a KIND_TEX pack starting on a sector
 
 # (name, struct format, field names, comment) -- every record type of every pack.
 RECORDS = {
@@ -93,6 +95,13 @@ RECORDS = {
                 "one view: texels u .. u + w - 1, v .. v + h - 1 of the impostor page; (ox, oy) = its top-left corner "
                 "in texels from the decoration's cull centre on screen (x right, y down)"),
     "Sub": ("<iii", ["x", "z", "ny"], "hidden-object sub-entry exactly as the game stores it: X, Z, -Y"),
+    # --- UI pack (P11) ---
+    "UiInfo": ("<BBH", ["lang", "npages", "reserved"],
+               "lang 0 = the language-free set (UI.PAK), 1..5 = ENG, FRE, GER, ITA, SPA (UI_<LANG>.PAK)"),
+    "UiEntry": ("<HBBII", ["page", "depth", "flags", "offset", "size"],
+                "page = index in gen/srui.h's page table; depth 4, 8 or 16 (a picture); flags bit0 = tint page (no "
+                "CLUT in the pack: the console writes the game's tint ramp); offset / size = its KIND_TEX pack in "
+                "this file (sector-aligned)"),
     # --- texture pack ---
     "TexInfo": ("<BBHHH", ["course", "variant", "nrects", "ntiles", "reserved"],
                 "variant 0 normal, 1 snow"),
@@ -145,6 +154,10 @@ SECTIONS = {
         ("LGHT", None, "lighting: 32 heading directions x nverts 15-bit colours (r | g << 5 | b << 10 of the GRD bytes >> 3), direction-major as the GRD file"),
         ("ANIM", "CharAnim", "animation files"),
         ("FRAM", None, "nentries x (x, y, z, three angles): 9 bytes of 12-bit fields, or 6 x int32 when INFO flags bit0"),
+    ],
+    KIND_UI: [
+        ("INFO", "UiInfo", "language and page count"),
+        ("UDIR", "UiEntry", "the pages; each is a KIND_TEX pack later in the file (its rectangles at most 16 KiB)"),
     ],
     KIND_SKY: [
         ("INFO", "SkyInfo", "position"),
@@ -260,7 +273,8 @@ def header_c():
          f"#define SRPK_VERSION {VERSION}", "#define SRPK_MAGIC 0x4b505253u /* 'SRPK' */",
          f"#define SRPK_SECTOR {SECTOR}",
          f"#define SRPK_KIND_COURSE {KIND_COURSE}", f"#define SRPK_KIND_TEX {KIND_TEX}",
-         f"#define SRPK_KIND_SKY {KIND_SKY}", f"#define SRPK_KIND_CHAR {KIND_CHAR}", "",
+         f"#define SRPK_KIND_SKY {KIND_SKY}", f"#define SRPK_KIND_CHAR {KIND_CHAR}",
+         f"#define SRPK_KIND_UI {KIND_UI}", "",
          "#define SRPK_ID(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)",
          ""]
     for rec, (fmt, names, com) in RECORDS.items():
@@ -273,7 +287,7 @@ def header_c():
         L.append("")
     L.append("/* Section ids of each kind in file order (a pack may leave one out, never reorder them). */")
     for kind, secs in SECTIONS.items():
-        name = {KIND_COURSE: "Course", KIND_TEX: "Tex", KIND_SKY: "Sky", KIND_CHAR: "Char"}[kind]
+        name = {KIND_COURSE: "Course", KIND_TEX: "Tex", KIND_SKY: "Sky", KIND_CHAR: "Char", KIND_UI: "Ui"}[kind]
         ids = ", ".join("SRPK_ID('%s', '%s', '%s', '%s')" % tuple(s[0]) for s in secs)
         L.append(f"#define SRPK_NSEC_{name.upper()} {len(secs)}")
         L.append(f"static const uint32_t srpkSections{name}[{len(secs)}] = {{{ids}}};")
@@ -292,7 +306,7 @@ def doc_tables():
             L.append(f"| `{n}` | `{t}` |")
         L.append("")
     for kind, secs in SECTIONS.items():
-        name = {KIND_COURSE: "course", KIND_TEX: "texture", KIND_SKY: "sky", KIND_CHAR: "racer"}[kind]
+        name = {KIND_COURSE: "course", KIND_TEX: "texture", KIND_SKY: "sky", KIND_CHAR: "racer", KIND_UI: "UI"}[kind]
         L.append(f"**Sections of a {name} pack (kind {kind})**")
         L.append("")
         L.append("| Id | Record | Content |")

@@ -149,12 +149,17 @@ def layout(data, c):
     """Placement of every block, the same for all variants of the course.
     -> dict with blocks, per-block depth / page / cell position, page list."""
     cid = c["id"]
+    # P11: the menu scene (srconv front) passes its own pages, slots and CLUT rows; a course uses the defaults
+    vis = c.get("variants") or variants(cid)
+    bpx = c.get("block_pixels") or (lambda b, vi: block_pixels(data, cid, b, vi))
+    slots = c.get("slots", ATLAS_SLOTS)
+    clut_ys = c.get("clut_ys", CLUT_YS)
     blks = C.blocks(c)
     depth, stats = [], []
     for b in blks:
         d, worst = 4, (0.0, 0.0)
-        for vi in variants(cid):
-            _p, _i, mean, p99, _k = quantise(block_pixels(data, cid, b, vi), 16)
+        for vi in vis:
+            _p, _i, mean, p99, _k = quantise(bpx(b, vi), 16)
             worst = (max(worst[0], mean), max(worst[1], p99))
             if mean > OK_MEAN or p99 > OK_P99:
                 d = 8
@@ -184,34 +189,34 @@ def layout(data, c):
     # 4-bit pages first in slot order, then 8-bit pages on two slots of one row
     si = 0
     for pg in [p for p in pages if p["depth"] == 4] + [p for p in pages if p["depth"] == 8]:
-        if pg["depth"] == 8 and (si + 1 >= len(ATLAS_SLOTS) or ATLAS_SLOTS[si][1] != ATLAS_SLOTS[si + 1][1]):
+        if pg["depth"] == 8 and (si + 1 >= len(slots) or slots[si][1] != slots[si + 1][1]):
             si += 1
-        if si + (pg["depth"] == 8) >= len(ATLAS_SLOTS):
+        if si + (pg["depth"] == 8) >= len(slots):
             raise ValueError(f"{c['name']}: VRAM atlas slots exhausted")
-        pg["xy"] = ATLAS_SLOTS[si]
+        pg["xy"] = slots[si]
         si += 2 if pg["depth"] == 8 else 1
     # the ground LOD page (P05b; 4-bit since P08): the next slot after the atlas
     lod = None
     if c["map"] is not None:
-        if si >= len(ATLAS_SLOTS):
+        if si >= len(slots):
             raise ValueError(f"{c['name']}: VRAM slots exhausted at the ground LOD page")
-        lod = {"xy": ATLAS_SLOTS[si]}
+        lod = {"xy": slots[si]}
         si += 1
     # the impostor page (P05d, plan D22): the next free 4-bit slot; filled only when the course has impostors
-    imp = {"xy": ATLAS_SLOTS[si]} if si < len(ATLAS_SLOTS) else None
+    imp = {"xy": slots[si]} if si < len(slots) else None
     # CLUTs: one 256-entry row per 8-bit page (and the LOD page), then 16-entry CLUTs (one per 4-bit block, one
     # per ground tile)
     row = 0
     for pg in pages:
         if pg["depth"] == 8:
-            pg["clut"] = (0, CLUT_YS[row])
+            pg["clut"] = (0, clut_ys[row])
             row += 1
     if lod:
-        lod["clut"] = (0, CLUT_YS[row])
+        lod["clut"] = (0, clut_ys[row])
         row += 1
     small = []          # free 16-entry positions
-    for r in range(CLUT_ROWS):
-        y = CLUT_YS[r]
+    for r in range(len(clut_ys)):
+        y = clut_ys[r]
         x0 = 256 if r < row else 0
         small += [(x, y) for x in range(x0, 320, 16)]
     clut = [None] * len(blks)
@@ -287,6 +292,7 @@ def texref(lay, f, bi):
 def tex_uploads(data, c, lay, vi):
     """-> list of (x, y, w, h, halfwords), plus error statistics."""
     cid = c["id"]
+    bpx = c.get("block_pixels") or (lambda b, vi: block_pixels(data, cid, b, vi))
     ups, errs = [], []
     clut_strip = [0] * (320 * CLUT_ROWS)
 
@@ -299,11 +305,11 @@ def tex_uploads(data, c, lay, vi):
         if pg["depth"] == 8:
             allpx = []
             for i in members:
-                allpx += block_pixels(data, cid, lay["blocks"][i], vi)
+                allpx += bpx(lay["blocks"][i], vi)
             pal, _idx, mean, p99, hk = quantise(allpx, 256)
             look = {}
             for i in members:
-                px = block_pixels(data, cid, lay["blocks"][i], vi)
+                px = bpx(lay["blocks"][i], vi)
                 for col in set(px):
                     if col not in look:
                         look[col] = 0 if (hk and col == KEY) else min(range(1 if hk else 0, len(pal)),
@@ -313,11 +319,15 @@ def tex_uploads(data, c, lay, vi):
             put_clut(pg["clut"], [word(pal[j], hk, j) for j in range(len(pal))] + [0] * (256 - len(pal)))
         else:
             for i in members:
-                pal, idx, mean, p99, hk = quantise(block_pixels(data, cid, lay["blocks"][i], vi), 16)
+                pal, idx, mean, p99, hk = quantise(bpx(lay["blocks"][i], vi), 16)
                 place(texels, lay, i, idx)
                 put_clut(lay["clut"][i], [word(pal[j], hk, j) for j in range(len(pal))] + [0] * (16 - len(pal)))
                 errs.append(("4-bit block", 1, mean, p99))
         ups.append(pg["xy"] + ((64 if pg["depth"] == 4 else 128), 256, pack_texels(texels, pg["depth"])))
+    if c.get("scene"):  # P11: the menu scene's CLUTs are its own rows only
+        n = len(c["clut_ys"])
+        assert c["clut_ys"] == CLUT_YS[:n]
+        return ups + [(0, CLUT_YS[0], 320, n, clut_strip[:320 * n])], b"", errs
     keymask = b""
     if c["map"] is not None:
         _rel, _pages, ply, _par = texcensus.PAGES[NAMES[cid]]

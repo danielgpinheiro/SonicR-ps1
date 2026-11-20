@@ -102,6 +102,37 @@ def find(data, rel):
     return p
 
 
+def read_decs(r):
+    """The decoration section at r (a course file, or a front-end scene: OPTION3.BIN, TITLES3.BIN) -> list."""
+    decs = []
+    for _ in range(r.i32()):
+        px, py, pz, fl = r.i32(), r.i32(), r.i32(), r.i32()
+        piv = (r.i32(), r.i32(), r.i32())
+        rot = (r.i16(), r.i16(), r.i16())
+        faces = []
+        for _ in range(r.i32()):
+            t = [r.i16(), r.i16(), r.i16()]
+            p = [(r.u8(), r.u8()) for _ in range(3)]
+            tf = r.i32()
+            faces.append({"page": tf & 0xFF, "vi": [t[2], t[1], t[0], t[0]], "uv": [p[0], p[1], p[2]],
+                          "flags": (tf >> 16) & 0xFFFF, "quad": False})
+        for _ in range(r.i32()):
+            q = [r.i16(), r.i16(), r.i16(), r.i16()]          # q3 q0 q1 q2
+            p = [(r.u8(), r.u8()) for _ in range(4)]
+            tf = r.i32()
+            faces.append({"page": tf & 0xFF, "vi": [q[3], q[2], q[1], q[0]], "uv": [p[3], p[2], p[1], p[0]],
+                          "flags": (tf >> 16) & 0xFFFF, "quad": True})
+        verts = []
+        for _ in range(r.i32()):
+            x, y, z = r.i16(), r.i16(), r.i16()
+            c = (r.u8(), r.u8(), r.u8())
+            r.u8()
+            verts.append((x, y, z) + c)
+        decs.append({"origin": (px, py, pz), "flags": fl, "pivot": piv, "rot": rot, "verts": verts,
+                     "faces": faces})
+    return decs
+
+
 def parse(data, cid):
     name, rbin, rter, rmap, rai = COURSES[cid]
     r = Rd(open(find(data, rbin), "rb").read())
@@ -129,32 +160,7 @@ def parse(data, cid):
             subs.append((sx, sz, -sy))
         parts.append({"origin": (ox, oy, oz), "flags": fl, "verts": verts, "faces": faces,
                       "sfirst": sfirst, "scount": len(subs) - sfirst})
-    decs = []
-    for _ in range(r.i32()):
-        px, py, pz, fl = r.i32(), r.i32(), r.i32(), r.i32()
-        piv = (r.i32(), r.i32(), r.i32())
-        rot = (r.i16(), r.i16(), r.i16())
-        faces = []
-        for _ in range(r.i32()):
-            t = [r.i16(), r.i16(), r.i16()]
-            p = [(r.u8(), r.u8()) for _ in range(3)]
-            tf = r.i32()
-            faces.append({"page": tf & 0xFF, "vi": [t[2], t[1], t[0], t[0]], "uv": [p[0], p[1], p[2]],
-                          "flags": (tf >> 16) & 0xFFFF, "quad": False})
-        for _ in range(r.i32()):
-            q = [r.i16(), r.i16(), r.i16(), r.i16()]          # q3 q0 q1 q2
-            p = [(r.u8(), r.u8()) for _ in range(4)]
-            tf = r.i32()
-            faces.append({"page": tf & 0xFF, "vi": [q[3], q[2], q[1], q[0]], "uv": [p[3], p[2], p[1], p[0]],
-                          "flags": (tf >> 16) & 0xFFFF, "quad": True})
-        verts = []
-        for _ in range(r.i32()):
-            x, y, z = r.i16(), r.i16(), r.i16()
-            c = (r.u8(), r.u8(), r.u8())
-            r.u8()
-            verts.append((x, y, z) + c)
-        decs.append({"origin": (px, py, pz), "flags": fl, "pivot": piv, "rot": rot, "verts": verts,
-                     "faces": faces})
+    decs = read_decs(r)
     # seven position sections, as the game's s_posDataBuf holds them (int32)
     counts, pos, short_entries = [], [], []
     for s in range(7):

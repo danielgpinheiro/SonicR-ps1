@@ -11,6 +11,8 @@ usage: srconv.py all    [--data DIR] [--out DIR]     every course: geometry, tex
        srconv.py chars                               racer packs CHR0-9.PAK and the shared pages SHR.PAK (P08)
        srconv.py doc                                 print the format tables for docs/ps1/asset-format.md
        srconv.py sound [--twice] [--preview DIR]     effects bank SFX.BNK, replay clips RPL1-6.BNK, gen/srsound.h (P10)
+       srconv.py ui [--twice]                        the front end: pages UI.PAK, UI_<LANG>.PAK, gen/srui.h, the scenes
+                                                     FRONT.PAK + FRTEX.PAK (OPTION3) and TITLE.PAK (TITLES3) (P11)
 
 Inputs: the user's data (default ../SonicR_Data from the repository root, verified by tools/ps1/check_data.sh).
 Outputs: build/ps1data/ (ignored by git): CRSn.PAK, TEXnN.PAK / TEXnS.PAK, SKYnTW.PAK (T = D day, N night,
@@ -105,7 +107,7 @@ def course_pack(c, lay, extra=()):
     trefs, tindex = [], {}
 
     def tref(f):
-        r = T.texref(lay, f, C.block_of(lay["blocks"], f))
+        r = (c.get("texref") or (lambda f: None))(f) or T.texref(lay, f, C.block_of(lay["blocks"], f))
         k = tuple(r[n] for n in F.RECORDS["TexRef"][1])
         if k not in tindex:
             tindex[k] = len(trefs)
@@ -142,7 +144,7 @@ def course_pack(c, lay, extra=()):
         if c["id"] == 3 and gi in C.RUIN_PITCH:
             ry = (((ry & 0xFFFF) - 0x200) & 0x0FFF)
         verts, faces, clus = d["verts"], d["faces"], []
-        if gi not in mode2 and len(faces) > CLUSTER_MIN:
+        if gi not in mode2 and len(faces) > CLUSTER_MIN and not c.get("no_clusters"):
             verts, faces, clus = clusters(d["verts"], d["faces"])
         decs.append({"px": px, "py": py, "pz": -pz, "radius": d["flags"] & 0xFFFF, "kx": kx, "ky": ky, "kz": -kz,
                      "rx": rx, "ry": ry, "rz": rz, "vfirst": len(dv),
@@ -418,6 +420,43 @@ def main():
         with open(os.path.join(a.out, "srconv_sound.log"), "w") as fh:
             fh.write("\n".join(log) + "\n")
         sys.exit(0 if ok else 1)
+    if a.cmd == "ui":
+        import ui
+        check_data(a.data)
+        os.makedirs(a.out, exist_ok=True)
+        files, dep, log = ui.build(a.data)
+        if a.twice:
+            ui._qcache.clear()
+            files2, _, _ = ui.build(a.data)
+            same = files2 == files
+            log.append(f"determinism: {'two builds identical' if same else 'DIFFERENT'}")
+            if not same:
+                print("\n".join(log))
+                sys.exit(1)
+        bad = ui.check(a.data, files, dep)
+        import front
+        ffiles, scenes, flog = front.build(a.data, course_pack, lambda c, lay, vi, d: tex_pack(c, lay, vi, d), dep)
+        if a.twice:
+            ff2, _, _ = front.build(a.data, course_pack, lambda c, lay, vi, d: tex_pack(c, lay, vi, d), dep)
+            log.append(f"determinism (scenes): {'two builds identical' if ff2 == ffiles else 'DIFFERENT'}")
+            bad += [] if ff2 == ffiles else ["scenes differ between two builds"]
+        log += flog
+        bad += front.check(ffiles, scenes)
+        tnotes, tbad = front.texel_check(a.data, ffiles, scenes, files)
+        log += tnotes
+        bad += tbad
+        files.update(ffiles)
+        for n, b in files.items():
+            write(a.out, n, b)
+        p = os.path.join(REPO, "source/ps1/gen/srui.h")
+        with open(p, "w") as fh:
+            fh.write(ui.header_c(dep))
+        log.append(p)
+        log += [f"FAIL {b}" for b in bad] or ["check: PASS (texels, keys, CLUTs, homes of every screen)"]
+        print("\n".join(log))
+        with open(os.path.join(a.out, "srconv_ui.log"), "w") as fh:
+            fh.write("\n".join(log) + "\n")
+        sys.exit(1 if bad else 0)
     if a.cmd == "check":
         import check
         sys.exit(check.run(a.data, a.out))
