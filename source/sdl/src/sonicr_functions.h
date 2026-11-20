@@ -271,7 +271,7 @@ void UpdateFade(void);                                  /* 0x004305D4 */
 int  GetLogicalCDTrack(void);                           /* 0x004D0100 — current medley track: curr while playing, curr+1 once a non-looping track ends */
 void StopCD(void);                                      /* 0x004D0264 — MCI_STOP */
 void UpdateCDPlayback(int trackNum);                    /* 0x004D01AC — same as PlayCD */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio (source/ps1/audio/cdda.cpp) */
 void PauseCD(void);
 void ResumeCD(void);
 int  RunningFromSlowMedia(void);                        /* platform_dc.c — boot-time read-speed probe (CD-R vs ODE/dcload) */

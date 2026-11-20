@@ -182,12 +182,22 @@ int Mix_PlayMusic(Mix_Music *music, int loops)
     s_musicLoops = loops;
     s_musicStartMs = oracle_now_ms();
     oracle_sound_log("music %s loops=%d ms=%u\n", music->name, loops, music->lengthMs);
+#ifdef SONICR_PS1_CONSOLE
+    {
+        int track = 0;
+        for (const char *p = music->name; *p; p++) if (*p >= '0' && *p <= '9') track = track * 10 + (*p - '0');
+        sr_cdaPlay(track, loops < 0);
+    }
+#endif
     return 0;
 }
 
 int Mix_HaltMusic(void)
 {
     if (s_playing) oracle_sound_log("music stop\n");
+#ifdef SONICR_PS1_CONSOLE
+    sr_cdaHalt();
+#endif
     s_playing = NULL;
     return 0;
 }
@@ -201,5 +211,8 @@ int Mix_PlayingMusic(void)
 
 int Mix_VolumeMusic(int volume)
 {
+#ifdef SONICR_PS1_CONSOLE
+    sr_cdaVolume(volume);
+#endif
     return volume;
 }

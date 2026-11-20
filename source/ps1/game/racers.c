@@ -16,6 +16,7 @@
 #include "pack_core.h"
 #include "game/racers.h"
 #include "game/sr_console.h"
+#include "audio/sr_sound.h"
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
 #include "player_struct.h"
@@ -81,6 +82,8 @@ static uint32_t packSizes(int c, uint32_t *used)
     return (uint32_t)n;
 }
 
+static void racersRead(int key);
+
 void sr_racersLoad(void)
 {
     uint32_t gen = 0;
@@ -94,6 +97,15 @@ void sr_racersLoad(void)
     if (key == s_setKey && gen == s_setGen) return;
     s_setKey = key;
     s_setGen = gen;
+    /* P10: a new set loads at race setup, after the DC port's brackets: the music is held while it reads
+     * (audio/cdda.cpp), keeping a hold an outer load already has */
+    const int held = sr_cdaHoldPush();
+    racersRead(key);
+    sr_cdaHoldPop(held);
+}
+
+static void racersRead(int key)
+{
     free(s_block);
     s_block = NULL;
     s_blockBytes = 0;

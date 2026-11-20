@@ -207,6 +207,7 @@ void DemoScene::frame() {
     packService(gpu()); /* a texture / sky pack the boot loaded: into VRAM before anything is chained */
 #if SR_GAME
     sr_sndFrame(); /* P10: the key offs the game asked for (audio/sound.cpp) */
+    sr_cdaFrame(); /* P10: the music starts or comes back after reads (audio/cdda.cpp) */
     gameVramService(gpu()); /* a course load's copy the fiber asked for (game_glue.cpp) */
 #endif
     /* P07: one game frame on its fiber (fiber.hh); it comes back at its frame wait */

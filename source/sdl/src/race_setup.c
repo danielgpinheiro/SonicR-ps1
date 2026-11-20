@@ -952,7 +952,7 @@ void ShowEmeraldUnlockScreen(void)
     s_emeraldTpageSmall = g_uiTexPage + 1;                               /* 0x6d9814 = 0x8f6c48 + 1 */
     s_emeraldTpageLarge = g_uiTexPage + 2;                               /* 0x6d9818 = 0x8f6c48 + 2 */
 
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     /* Load 3 tpages. Real paths extracted from the binary
@@ -962,7 +962,7 @@ void ShowEmeraldUnlockScreen(void)
     ColorizeTpageHiColor(g_bgTintR, g_bgTintG, g_bgTintB);      /* 0x488310 */
     LoadTPageRGB(s_emeraldTpageSmall, DATA_DIR SEP "BIN" SEP "RESULT" SEP "EM00.RAW"); /* 0x4c87e6: mov edx, 0x531554 */
     LoadTPageRGB(s_emeraldTpageLarge, DATA_DIR SEP "BIN" SEP "RESULT" SEP "EM01.RAW"); /* 0x4c87f5: mov edx, 0x531568 */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) ResumeCD();
 #endif
 

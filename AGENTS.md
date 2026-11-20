@@ -179,5 +179,7 @@ python3 -I tools/ps1/memmap.py [build/ps1/game/sonicr.map]  # the console image 
 python3 -I tools/ps1/sndcensus.py build/twin/ref/<hash>   # P10: slots, clip sizes, effects at once, music events (docs/ps1/sfx-banks.md)
 python3 -I tools/ps1/srconv/srconv.py sound [--twice] [--preview-dir $SCRATCH/l]   # P10: SFX.BNK + RPL1-6.BNK -> build/ps1data, gen/srsound.h
 DS_CAPTURE=$SCRATCH/c.wav tools/ps1/ps1_trace.sh race_course1 --ds --keep   # P10: the console's audio (then sndcheck.py; scratch only)
-python3 -I tools/ps1/sndcheck.py CAP.wav build/ps1/gametest/ds/game/ram.bin build/ps1/gametest/sonicr.elf REF.sound   # P10: effects where the game started them
+python3 -I tools/ps1/sndcheck.py CAP.wav build/ps1/gametest/ds/game/ram.bin build/ps1/gametest/sonicr.elf REF.sound   # P10: effects (+ clip, music) where the game started them
+python3 -I tools/ps1/cdacheck.py build/ps1/gametest/ds/game/ram.bin build/ps1/gametest/sonicr.elf REF.sound   # P10: CD audio tracks = the game's, no read cut the music
+MUSIC=full|short|none tools/ps1/mkdisc.sh game|gametest   # P10: CD audio tracks 2-21 + CDDA.TOC (game: full, gametest: short 10 s)
 ```

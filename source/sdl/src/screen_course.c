@@ -53,7 +53,7 @@ int CourseSelectScreen(void)
     g_menuState = 5;
 
     /* Load textures (from disasm 0x48DEC3-0x48DF1E) */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();
@@ -68,7 +68,7 @@ int CourseSelectScreen(void)
     }
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 
@@ -565,7 +565,7 @@ int MultiPlayerScreen(void)
     /* Load textures (D3D path: 0x4890E2-0x48912B)
      * g_uiTexPage ← GENERAL/SONICR.RAW (tinted orange)
      * g_uiTexPage+1 ← BIN/OPTION/MP00.RAW (multiplayer menu sprites) */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();
@@ -574,7 +574,7 @@ int MultiPlayerScreen(void)
     LoadTPageRGB(g_uiTexPage + 1, PATH_MENU_MULTIPLAYER);
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 

@@ -531,7 +531,7 @@ void InitTitleScreen(void)
      * upload free path. */
     GL_KeepPixels(g_tpageParallax2);
 
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupD3DTexturesBegin();
@@ -552,7 +552,7 @@ void InitTitleScreen(void)
     LoadTitleTextureD3D();
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
     InitSceneryTpageA();
@@ -613,7 +613,7 @@ void InitOptionStuff(void)
     }
 
     /* Load 17 texture pages — from x86 disasm of 0x470B22 */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupD3DTexturesBegin();
@@ -634,7 +634,7 @@ void InitOptionStuff(void)
     LoadTPageRGB(14, PATH_PLAYER00_RAW);
     LoadTPageRGB(15, PATH_PLAYER01_RAW);
     LoadTPageRGB(16, PATH_ICON01_RAW);
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 

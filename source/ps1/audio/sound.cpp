@@ -19,6 +19,9 @@
 #include <psyqo/gpu.hh>
 
 #include <psyqo/alloc.h>
+#include <EASTL/atomic.h>
+#include <psyqo/cdrom-device.hh>
+#include <psyqo/hardware/cdrom.hh>
 
 #include "audio/spu.hh"
 #include "pack_core.h"
@@ -26,7 +29,9 @@
 #define SR_SND_DEFINE
 #include "gen/srsound.h"
 
-extern psyqo::GPU *g_ps1GPU; /* main.cpp */
+extern psyqo::GPU *g_ps1GPU;            /* main.cpp */
+extern psyqo::CDRomDevice *g_ps1CDRom;  /* main.cpp */
+extern "C" void sr_consoleFileWait(void);
 
 #if SR_TEST
 /* keys on, most voices busy at a key on, voices taken from a one-shot, plays dropped (every voice a loop), bank bytes
@@ -40,6 +45,26 @@ volatile uint32_t g_srSndClipAt[2]; /* the last clip play: clip + 1, live vertic
 #endif
 
 namespace {
+
+/* Demute (psx-spx: command 0Ch -> INT3 only). psyqo's unmute at this nugget pin waits for an INT2 the drive never
+ * sends and aborts on the INT3 ("acknowledge() not implemented"); this action ends on the INT3. */
+enum class DemuteState : uint8_t { IDLE, DEMUTE };
+class DemuteAction : public psyqo::CDRomDevice::Action<DemuteState> {
+  public:
+    DemuteAction() : Action("SrDemute") {}
+    void start(psyqo::CDRomDevice *device, eastl::function<void(bool)> &&callback) {
+        registerMe(device);
+        setCallback(eastl::move(callback));
+        setState(DemuteState::DEMUTE);
+        eastl::atomic_signal_fence(eastl::memory_order_release);
+        psyqo::Hardware::CDRom::Command.send(psyqo::Hardware::CDRom::CDL::UNMUTE);
+    }
+    bool acknowledge(const psyqo::CDRomDevice::Response &) override {
+        setSuccess(true);
+        return true;
+    }
+};
+DemuteAction s_demute;
 
 constexpr int kVoices = 23, kClipVoice = 23;
 constexpr uint32_t kNone = 0xff;
@@ -119,6 +144,12 @@ extern "C" void sr_sndInit(void) {
     for (Slot &s : s_slot) s.vol = s.gain = 0x3fff, s.freq = 22050, s.pan = 0xff, s.voice = kNone;
     for (Voice &x : s_voice) x.slot = kNone;
     PS1SpuInit();
+    /* CD audio (audio/cdda.cpp): the drive's mixer straight through, its audio on, the SPU's CD input at full */
+    g_ps1CDRom->setVolume(0x80, 0, 0x80, 0);
+    volatile bool done = false;
+    s_demute.start(g_ps1CDRom, [&done](bool) { done = true; });
+    while (!done) sr_consoleFileWait();
+    PS1SpuSetCdVolume(0x7fff, 0x7fff);
     uint32_t addr = SR_SND_BANK_ADDR;
     const long n = sr_sndStreamFile("SND/SFX.BNK", bankSink, &addr, 16384);
 #if SR_TEST

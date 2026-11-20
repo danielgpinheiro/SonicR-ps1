@@ -9,12 +9,19 @@ g_srSnd / g_srSndSlotKeys of source/ps1/audio/sound.cpp), and optionally the ora
 2. The clock: vertical blank -> capture time at 59.826 Hz (NTSC), offset by the run's first key on, which follows the
    boot's silence, against the capture's first sound.
 3. No key on falls where the capture is silent (the 60 ms after it); the keys shifted by 2 s are the control.
-4. The expected effects track is rendered on the host: every key on's sample decoded from SFX.BNK (srconv's ADPCM
+4. The expected effects track (with the music added when the run played some, item 6) is rendered on the host: every key on's sample decoded from SFX.BNK (srconv's ADPCM
    decoder) at its time, a slot keyed again cutting its previous sound, summed as energy, at unit volume. Its 5 ms
    envelope is correlated with the capture's over the race at lags -200..+200 ms: the peak must be at |lag| <= 20 ms,
    >= 0.85, and stand 0.05 over every lag beyond 100 ms (a wrong time, length or a missing sound flattens it).
 
-usage: sndcheck.py CAPTURE.wav RAM.bin ELF [SOUND_LOG]     exit 0 when every check passes
+5. The replay commentary (D35), when the run played it: the decoded clip against the capture with the effects taken
+   out, at its play's vertical blank: peak within 20 ms, >= 0.7.
+6. The music (P10 WP3), when the run played any (g_srCdaLog / g_srCdaAt / g_srCdaStart / g_srCdaStop of
+   source/ps1/audio/cdda.cpp): every play's track from its sector offset, from the drive's start to its stop, decoded
+   from the disc's tracks (MUSIC_DIR: build/ps1/music-short, or the install's MUSIC for a full disc) and added to the
+   expected track: the correlation must rise by 0.02 or more, and its peak stay within 20 ms.
+
+usage: sndcheck.py CAPTURE.wav RAM.bin ELF [SOUND_LOG [MUSIC_DIR]]     exit 0 when every check passes
 """
 import array
 import os
@@ -132,7 +139,32 @@ def main():
         e = senv.get(sl, [])
         for k in range(max(0, k0), min(k1, n_env)):
             ren[k] += e[k - k0]
+    eff2 = ren[:]
     ren = [x ** 0.5 for x in ren]
+    # the music: each logged play's audio, from the drive's start to its stop (rms per window, every 4th frame)
+    mus2 = [0.0] * n_env
+    nplays = min(rd("g_srCdaLogN")[0], 64) if "g_srCdaLogN" in s else 0
+    mdir = sys.argv[5] if len(sys.argv) > 5 else os.path.join(here, "../../build/ps1/music-short")
+    for i in range(nplays):
+        e, at, st, sp = rd("g_srCdaLog", 64)[i], rd("g_srCdaAt", 64)[i], struct.unpack_from("<64B", m, s["g_srCdaStart"] & 0x1FFFFF)[i], rd("g_srCdaStop", 64)[i]
+        trk, sec = e >> 24, (e >> 8) & 0xFFFF
+        p = os.path.join(mdir, f"track{trk}.pcm")
+        if not os.path.exists(p):
+            p = os.path.join(mdir, f"track{trk}.son")
+        if not os.path.exists(p):
+            continue
+        k0 = off + int((at + st) / hz * fps)
+        k1 = off + int(sp / hz * fps) if sp else n_env
+        with open(p, "rb") as f:
+            f.seek(sec * 2352)
+            raw = f.read(max(0, (k1 - k0)) * WIN * 4)
+        d = array.array("h")
+        d.frombytes(raw[:len(raw) & ~3])
+        for j in range(0, max(0, min(k1, n_env) - k0)):
+            seg = d[j * WIN * 2:(j + 1) * WIN * 2:4]
+            if not seg or k0 + j < 0:
+                break
+            mus2[k0 + j] += sum(x * x for x in seg) / len(seg)
     lo, hi = max(0, t[0] - 50), min(n_env, max(t) + 200)
     # the replay commentary is not in the expected track: its span (+ 1 s) is left out of the window
     clip, cvb = rd("g_srSndClipAt", 2)
@@ -155,6 +187,22 @@ def main():
           f"best beyond 100 ms {far:.3f}")
     print("  by lag (ms): " + " ".join(f"{lag:+d}:{c:.2f}" for lag, c in cs[::4]))
     good = ok and not sil and abs(blag) <= 20 and bc >= 0.85 and bc >= far + 0.05
+    if nplays:
+        eff_only = bc
+        best = None
+        for g in (0.25, 0.5, 1.0, 2.0, 4.0):
+            ren = [(a + g * g * b) ** 0.5 for a, b in zip(eff2, mus2)]
+            cs2 = [(lag * WIN * 1000 // rate, corr(lag)) for lag in range(-40, 41, 2)]
+            l2, c2 = max(cs2, key=lambda x: x[1])
+            f2 = max(c for lag, c in cs2 if abs(lag) > 100)
+            if best is None or c2 > best[2]:
+                best = (g, l2, c2, f2)
+        g, l2, c2, f2 = best
+        print(f"with the music ({nplays} plays, gain {g}): correlation {c2:.3f} at {l2:+d} ms, best beyond 100 ms "
+              f"{f2:.3f} (effects only {eff_only:.3f})")
+        # the capture holds the music too: the effects are judged with it
+        good = (ok and not sil and abs(l2) <= 20 and c2 >= 0.85 and c2 >= f2 + 0.05 and c2 >= eff_only + 0.02)
+        ren = [x ** 0.5 for x in eff2]
     # 5. the replay commentary (D35): the clip's envelope against the capture with the expected effects taken out,
     # at its play's vertical blank; the peak must be within 20 ms and stand over the lags beyond 300 ms
     if clip:

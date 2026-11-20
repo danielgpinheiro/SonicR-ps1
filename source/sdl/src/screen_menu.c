@@ -64,7 +64,7 @@ int MainMenuScreen(void)
     g_bgTintB = 0;
 
     /* Load textures */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();
@@ -81,7 +81,7 @@ int MainMenuScreen(void)
     }
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 

@@ -5,6 +5,15 @@
 #include <stdlib.h>
 #include "audio/sr_sound.h"
 
+long sr_sndReadFile(const char *path, void *dst, long n)
+{
+    FILE *f = fopen(path, "rb");
+    if (!f) return -1;
+    const long got = (long)fread(dst, 1, (size_t)n, f);
+    fclose(f);
+    return got;
+}
+
 long sr_sndStreamFile(const char *path, void (*sink)(const void *data, uint32_t n, void *ctx), void *ctx,
                       uint32_t piece)
 {

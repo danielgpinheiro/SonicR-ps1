@@ -1138,7 +1138,7 @@ int OptionsMenuScreen(void)
     g_bgTintB = 0x80;
 
     /* Load option menu textures — binary 0x493c20-0x493ce2 */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();                                          /* 0x493c84 */
@@ -1155,7 +1155,7 @@ int OptionsMenuScreen(void)
     }
     ProcessTpageStates();                                                  /* 0x493cdd */
     FinalizeMenuTexturesD3D();                                        /* 0x493ce2 */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) ResumeCD();
 #endif
 
@@ -2204,7 +2204,7 @@ static void LoadSaveScreenInit(void)
     g_bgTintB = 0xFF;                                       /* [0x625CA4] */
 
     /* Load textures — unified path for SDL/GL */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();                                  /* 0x438CD8 */
@@ -2218,7 +2218,7 @@ static void LoadSaveScreenInit(void)
     }
     ProcessTpageStates();                                         /* 0x4323CC */
     FinalizeMenuTexturesD3D();                               /* 0x438D10 */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) ResumeCD();
 #endif
 
@@ -3087,7 +3087,7 @@ int TimeRankingScreen(void)
 
     /* Load tpages — use same working pattern as OptionsMenuScreen.
      * LoadTPageRGB + TintBackgroundTPage works correctly on GL. */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();
@@ -3100,7 +3100,7 @@ int TimeRankingScreen(void)
     }
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) ResumeCD();
 #endif
 
@@ -3820,7 +3820,7 @@ static int ShowCreditsSlide(int pageIndex)                       /* 0x4DB014 */
     int result = 1;                                             /* esi = 1 — default return */
 
     /* 0x4DB05A: D3D texture load path (software path excluded) */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();                                     /* 0x438CD8 */
@@ -3838,7 +3838,7 @@ static int ShowCreditsSlide(int pageIndex)                       /* 0x4DB014 */
     LoadTitleTextureD3D();                                      /* 0x42C3EC */
     ProcessTpageStates();                                            /* 0x4323CC */
     FinalizeMenuTexturesD3D();                                  /* 0x438D10 */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) ResumeCD();
 #endif
 
@@ -4242,7 +4242,7 @@ int CreditsScreen(void)
     g_creditsStepCounter = 0;                                    /* 0x6DA62C */
 
     /* 0x4DBABF: D3D texture loading — 6 tpages from binary strings */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupD3DTexturesBegin();                                /* 0x438CA4 */
@@ -4254,7 +4254,7 @@ int CreditsScreen(void)
     LoadTPageRGB(5, DATA_DIR SEP "BIN" SEP "CREDITS" SEP "VIEWS02.RAW");  /* 0x532F4E */
     ProcessTpageStates();                                        /* 0x4323CC / 0x4DBB15 */
     FinalizeMenuTexturesD3D();                              /* 0x438D10 / 0x4DBB1A */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) ResumeCD();
 #endif
 
@@ -4976,14 +4976,14 @@ int NetworkScreen(void)
 
         if (needSignIn) {
             /* Load background + glyph textures for sign-in screen */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
             if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
             LoadTPageRGB(g_uiTexPage, PATH_GENERAL_RAW);
             TintBackgroundTPage(0x20, 0x48, 0xB0);
             LoadTPageRGB(g_uiTexPage + 1, "BIN/OPTION/NET00.RAW");
             ProcessTpageStates();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
             ResumeCD();
 #endif
 
@@ -5146,7 +5146,7 @@ int NetworkScreen(void)
     g_bgTintB = 0xB0;                                        /* brighter blue-saturated */
 
     /* D3D vs Software setup */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
 //    if (g_renderMode == RENDER_SOFT) {                       /* 0x48A96D: cmp [0x6DD860], 2 */
@@ -5161,7 +5161,7 @@ int NetworkScreen(void)
             }
         }
  //   } else { .. }
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 
@@ -6277,7 +6277,7 @@ int NetworkScreenReentry(void)
     g_bgTintB = 0xB0;                                        /* brighter blue-saturated */
 
     /* D3D vs Software setup */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     if (g_renderMode == RENDER_SOFT) {                       /* 0x48A96D: cmp [0x6DD860], 2 */
@@ -6299,7 +6299,7 @@ int NetworkScreenReentry(void)
         ProcessTpageStates();                                     /* 0x4323CC */
         FinalizeMenuTexturesD3D();                           /* 0x438D10 */
     }
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 
@@ -7694,7 +7694,7 @@ int ResultsScreen(int screenType)
     }
 
     /* Load textures (D3D path) — 0x4C74BE */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     LoadTPageRGB(g_uiTexPage, PATH_GENERAL_RAW);                 /* 0x4C74D5 */
@@ -7741,7 +7741,7 @@ int ResultsScreen(int screenType)
         }
     }
 
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 

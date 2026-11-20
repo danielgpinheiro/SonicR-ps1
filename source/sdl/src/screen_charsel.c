@@ -206,7 +206,7 @@ int CharacterSelectScreen(void)
     g_bgTintR = 0;
 
     /* Load textures (D3D path: 0x48cabb-0x48caff) */
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();
@@ -227,7 +227,7 @@ int CharacterSelectScreen(void)
     }
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 

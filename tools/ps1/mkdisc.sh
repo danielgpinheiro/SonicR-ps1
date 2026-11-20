@@ -129,7 +129,16 @@ case "$KIND" in game | gametest)
     python3 -I tools/ps1/game_disc.py --sizes ../SonicR_Data >"$ISO/MUSIC.SZ"
     GAMEXML="$GAMEXML
 			<file name=\"MUSIC.SZ\" type=\"data\" source=\"$ROOT/$ISO/MUSIC.SZ\" date=\"$DATE\"/>
+			<file name=\"CDDA.TOC\" type=\"data\" source=\"$ROOT/$ISO/CDDA.TOC\" date=\"$DATE\"/>
 "
+    # P10: the soundtrack as CD audio tracks 2-21 (tools/ps1/cdda_toc.py): MUSIC=full links the install's tracks (the
+    # game kind's default), MUSIC=short the first 10 s of each (gametest's), MUSIC=none no tracks (CDDA.TOC all zero:
+    # the console plays nothing); CDDA.TOC is filled by a second pass below
+    MUSIC=${MUSIC:-$([ "$KIND" = game ] && echo full || echo short)}
+    AUDIOXML=
+    [ "$MUSIC" = none ] || AUDIOXML=$(python3 -I tools/ps1/cdda_toc.py tracks ../SonicR_Data "$OUT" "$MUSIC") || exit 1
+    TRACKDIR=$([ "$MUSIC" = short ] && echo build/ps1/music-short || echo "$OUT/music")
+    python3 -I tools/ps1/cdda_toc.py toc "" "$TRACKDIR" "$ISO/CDDA.TOC"
     # gametest: the run of tools/ps1/ps1_trace.sh (SRTEST_DIR: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT)
     if [ "$KIND" = gametest ] && [ -n "${SRTEST_DIR:-}" ]; then
         GAMEXML="$GAMEXML			<dir name=\"SRTEST\">
@@ -159,10 +168,20 @@ cat >"$OUT/disc.xml" <<XML
 ${PACKXML}${GAMEXML}			<file name="PAD.BIN" type="data" source="$ROOT/$ISO/PAD.BIN" date="$DATE"/>
 		</directory_tree>
 	</track>
+${AUDIOXML:-}
 </iso_project>
 XML
 
 MK=../mkpsxiso-2.30-Darwin/bin/mkpsxiso
 "$MK" -y "$OUT/disc.xml" >"$OUT/mkpsxiso.log" 2>&1 || {
     echo "mkdisc.sh: mkpsxiso failed:" >&2; cat "$OUT/mkpsxiso.log" >&2; exit 1; }
+if [ -n "${AUDIOXML:-}" ]; then
+    # the second pass: the tracks' places from the cue into CDDA.TOC (same size, so the data track keeps its layout)
+    python3 -I tools/ps1/cdda_toc.py toc "$OUT/game.cue" "$TRACKDIR" "$ISO/CDDA.TOC" || exit 1
+    "$MK" -y "$OUT/disc.xml" >"$OUT/mkpsxiso.log" 2>&1 || {
+        echo "mkdisc.sh: mkpsxiso failed:" >&2; cat "$OUT/mkpsxiso.log" >&2; exit 1; }
+    python3 -I tools/ps1/cdda_toc.py toc "$OUT/game.cue" "$TRACKDIR" "$OUT/cdda_check.toc" &&
+        cmp -s "$ISO/CDDA.TOC" "$OUT/cdda_check.toc" || { echo "mkdisc.sh: CDDA.TOC moved between passes" >&2; exit 1; }
+    rm -f "$OUT/cdda_check.toc"
+fi
 echo "mkdisc.sh: $KIND '$WANT', TEST.BIN crc 0x$CRC, packs $(wc -l <"$OUT/packs.txt" | tr -d ' '), $(stat -f %z "$OUT/game.bin") bytes, sha256 $(shasum -a 256 "$OUT/game.bin" | cut -c1-16)"

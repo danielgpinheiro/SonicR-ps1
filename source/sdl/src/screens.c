@@ -89,7 +89,7 @@ int SegaLogoScreen(void)
     DebugLog("SegaLogoScreen\n");
 
     g_uiTexPage = 1;
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupD3DTexturesBegin();
@@ -98,7 +98,7 @@ int SegaLogoScreen(void)
     LoadTitleTextureD3D();
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) ResumeCD();
 #endif
 
@@ -168,7 +168,7 @@ int TravellersTalesLogoScreen(void)
     DebugLog("TravellersTalesLogoScreen\n");
 
     g_uiTexPage = 1;
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupD3DTexturesBegin();
@@ -177,7 +177,7 @@ int TravellersTalesLogoScreen(void)
     LoadTitleTextureD3D();
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) ResumeCD();
 #endif
 

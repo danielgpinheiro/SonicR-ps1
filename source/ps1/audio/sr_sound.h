@@ -24,10 +24,20 @@ void sr_sndClipLoad(int clip);                          /* 0..5 (the fiber: read
 void sr_sndClipPlay(void);
 void sr_sndClipStop(void);
 void sr_sndFrame(void);                                 /* once a frame (the scene): deferred key offs */
+/* the soundtrack as CD audio (audio/cdda.cpp): the mixer stand-in's music calls drive the drive */
+void sr_cdaPlay(int track, int loop);                   /* Mix_PlayMusic: track 2..21, loop: forever (loops -1) */
+void sr_cdaHalt(void);                                  /* Mix_HaltMusic */
+void sr_cdaVolume(int volume);                          /* Mix_VolumeMusic, 0..128: the SPU's CD input volume */
+void sr_cdaBeforeRead(uint32_t lba);                    /* game/cdfile.cpp: stops the music (the fiber waits) */
+void sr_cdaAfterRead(void);
+void sr_cdaFrame(void);                                 /* once a frame (the scene): starts / resumes the music */
+int sr_cdaHoldPush(void);                               /* a console load's hold (PauseCD); returns the hold before */
+void sr_cdaHoldPop(int held);                           /* ends it unless an outer load holds (ResumeCD) */
 /* audio/sound_io.c: a disc file streamed through a heap buffer into `sink` in pieces of at most `piece` bytes
  * (a multiple of 64); returns the bytes streamed, -1 when the file is missing */
 long sr_sndStreamFile(const char *path, void (*sink)(const void *data, uint32_t n, void *ctx), void *ctx,
                       uint32_t piece);
+long sr_sndReadFile(const char *path, void *dst, long n); /* a whole small file; bytes read, -1 when missing */
 #ifdef __cplusplus
 }
 #endif

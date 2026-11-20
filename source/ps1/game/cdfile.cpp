@@ -1,6 +1,7 @@
 /*
  * The CD as a stdio device for the shared game code (P07 WP3); see cdfile.hh.
  */
+#include "audio/sr_sound.h"
 #include "game/cdfile.hh"
 
 #include <stdint.h>
@@ -70,6 +71,7 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
 #if SR_TEST
     const uint32_t t0 = g_ps1GPU->getLiveFrameCount();
 #endif
+    sr_cdaBeforeRead(lba); /* P10: the drive cannot play music and read (audio/cdda.cpp) */
     for (int attempt = 0;; attempt++) {
         volatile bool done = false, ok = false;
         g_ps1CDRom->readSectors(lba, count, dst, [&done, &ok](bool success) {
@@ -86,7 +88,10 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
             g_srCdLogCount = g_srCdLogCount + 1;
         }
 #endif
-        if (ok) return;
+        if (ok) {
+            sr_cdaAfterRead();
+            return;
+        }
         g_srCd[5]++;
         if (attempt >= 3) sr_consoleStop("CD read failed");
     }

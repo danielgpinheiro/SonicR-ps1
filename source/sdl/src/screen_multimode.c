@@ -39,7 +39,7 @@ int MultiPlayerModeSelect(void)
     g_bgTintB = 0xFF;
     g_menuState = 5;
 
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     if (RunningFromSlowMedia()) PauseCD();   /* slow media: hold music so the load can't starve the stream */
 #endif
     SetupMenuTexturesD3D();
@@ -48,7 +48,7 @@ int MultiPlayerModeSelect(void)
     LoadTPageRGB(g_uiTexPage + 1, PATH_MENU_MULTIMODE);
     ProcessTpageStates();
     FinalizeMenuTexturesD3D();
-#ifdef SONICR_DC
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE) /* P10: the console's CD audio too */
     ResumeCD();
 #endif
 
