@@ -32,6 +32,8 @@
 #include "sr_imath.h"
 
 extern OtherParticle g_particleArray[]; /* weather.c, 64 */
+extern PrecipParticle g_precipParticles[]; /* weather.c, 128: rain / snow */
+extern int g_precipVpRange[];
 extern GroundParticle g_particleSlots[]; /* weather.c, 16: rain splashes / leaves on the ground */
 extern int g_particleAge[];
 extern int g_renderStateBlock[];         /* globals_extra.c: slot in use (SrFrameLogic clears it) */
@@ -241,7 +243,7 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
 {
     int n = 0;
     st->rings = st->chasers = st->effects = st->effectsOtherPage = st->footprints = st->pickupShadows = st->racerShadows = 0;
-    st->splashes = 0;
+    st->splashes = st->precip = 0;
     /* rings */
     if (g_objectStructArray && g_ringSpawnArray && g_raceType != RACE_TIMEATTACK && g_raceSubMode != SUBMODE_TAG) {
         const int *obj = (const int *)g_objectStructArray;
@@ -314,6 +316,29 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
         o->blend = (p->flags & 0x20) ? SR_BLEND_ADD : (p->flags & 0x10) ? SR_BLEND_HALF : SR_BLEND_NONE;
         n++;
         st->effects++;
+    }
+    /* precipitation (P09 WP2): DrawSnowParticlesGate's conditions; the game's DrawSnowParticles (run in the frame's
+     * logic) marked the particles in view (state 1) of viewport 0's range. Additive (the PC's ONE, ONE: its alpha only
+     * says whether a particle is drawn): none past 0.9 of the game's far distance, where its fog alpha reaches 0. */
+    if (g_trackId != TRACK_RADIANT_EMERALD && !(g_raceType == RACE_TIMEATTACK && g_raceSubMode < SUBMODE_TAG) &&
+        (g_weatherType == WEATHER_RAIN || g_weatherType == WEATHER_SNOW)) {
+        int far8 = g_farClipDepth << 3;
+        if (far8 <= 0) far8 = 0x15800;
+        const int last = g_precipVpRange[1] < 128 ? g_precipVpRange[1] : 128;
+        for (int i = g_precipVpRange[0] > 0 ? g_precipVpRange[0] : 0; i < last && n < max; i++) {
+            const PrecipParticle *q = &g_precipParticles[i];
+            if (q->state != 1 || q->posY < 0) continue;
+            struct SrQuad *o = &out[n];
+            if (!projectWH(q->posX >> 8, q->posY >> 8, q->posZ >> 8, q->sizeW, q->sizeH, farDepth8, o)) continue;
+            if (o->depth * 10 > far8 * 9) continue;
+            int u1 = q->uvBaseX + q->frameW - 1, v1 = q->uvBaseY + q->frameH - 1;
+            u1 = u1 < 0 ? 0 : u1 > 255 ? 255 : u1, v1 = v1 < 0 ? 0 : v1 > 255 ? 255 : v1;
+            o->u0 = q->uvBaseX, o->v0 = q->uvBaseY, o->u1 = (uint8_t)u1, o->v1 = (uint8_t)v1;
+            o->page = SR_PAGE_MISC00; /* g_tpageParticle1 = g_tpageCharBase's low byte */
+            o->blend = SR_BLEND_ADD;
+            n++;
+            st->precip++;
+        }
     }
     /* the racers' shadows */
     for (int i = 0; i < g_numPlayers && n < max; i++) {

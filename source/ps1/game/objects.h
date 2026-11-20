@@ -20,7 +20,7 @@ struct SrQuad {
 };
 
 struct SrObjStats {
-    uint32_t rings, chasers, effects, effectsOtherPage, footprints, pickupShadows, racerShadows, splashes;
+    uint32_t rings, chasers, effects, effectsOtherPage, footprints, pickupShadows, racerShadows, splashes, precip;
 };
 
 /* the quads to draw this frame -> count (at most max); farDepth8 = far in world units */

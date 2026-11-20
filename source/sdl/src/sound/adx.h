@@ -18,7 +18,14 @@
  * instead of one tiny 18-byte fRead per channel per frame. On DC each fRead
  * takes the global io_lock, so the per-frame reads were ~512 lock/unlocks per
  * audio refill, contending with the main thread. */
+#ifdef SONICR_PS1_CONSOLE
+/* P09 (console): the music is size-only .son entries until P10's CD audio, so ADX never decodes here, but every
+ * music open allocates a MusicSrc with this buffer inside (16.5 KiB of a 2 MiB heap: Radiant Emerald's track
+ * opens failed once .bss grew 4 KiB). One frame of either channel count fits; more only means more reads. */
+#define ADX_INBUF_SIZE (512)
+#else
 #define ADX_INBUF_SIZE (16384)
+#endif
 
 typedef struct {
     FILE    *fp;

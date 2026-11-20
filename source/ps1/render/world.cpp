@@ -2404,7 +2404,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     Ctx &x = w.c;
     x.far4 = cam.far8 * 4;
     x.ot = ot;
-    x.otLast = buckets - 1;
+    x.otLast = buckets - 2; /* P09: the last bucket is the backdrop's alone (render/weather.hh, the lightning's mask) */
     x.prims = prims;
     x.words = words;
     x.rot = view;
@@ -2458,7 +2458,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
 #endif
     const unsigned slowBefore = x.near + x.big + x.split, cellsBefore = x.cells;
     const unsigned gridBlocks = m_grid ? drawGrid(cam, w) : 0;
+    x.otLast = buckets - 1;
     const unsigned backPrims = m_sky ? drawBackdrop(cam, w) : 0;
+    x.otLast = buckets - 2;
     const unsigned gridSlow = x.near + x.big + x.split - slowBefore, gridCells = x.cells - cellsBefore;
 #if SR_PERF
     g_srWorldLines[5] = (uint16_t)(lines() - g0);

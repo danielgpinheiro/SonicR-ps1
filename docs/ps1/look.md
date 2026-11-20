@@ -53,7 +53,7 @@ the world area (x 70..300, y 40..175, without the HUD), console / reference:
 
 - **Sunrise and sunset.** They are the same picture on Resort Island in the reference too.
 - **Row 400.** It looks over the lake. Most of its gap is the water reflection (WP3: the reference's reflected sky is
-  lighter) and the precipitation the console does not draw yet (WP2).
+  lighter); the precipitation was not drawn yet when this table was made (WP2, §2).
 - **Night tone.** The night fade tone matches the dark horizon by eye; no rule was needed.
 - **Cost.** The pass runs once per course load: 1,139 scanlines on Resort Island, 1,404 on Regal Ruin (gametest,
   DuckStation), about 70–90 ms. Nothing changes per frame: the expansion costs the same instructions.
@@ -63,3 +63,80 @@ the world area (x 70..300, y 40..175, without the HUD), console / reference:
 - **Impostors** (P05d, off by default): their pictures were rendered at the old brightness and would need rendering
   again before they are turned on.
 - **srconv's preview**: it still draws the raw colours; it is a tool, not a reference.
+
+## 2. Weather (WP2)
+
+### Precipitation
+
+**The PC.** `DrawSnowParticles` (weather.c) draws the 128 `PrecipParticle`s of the viewport's range when
+`DrawSnowParticlesGate` lets it: rain or snow, not Radiant Emerald, not time attack outside tag. Each particle is a
+billboard of its size (rain 6 × 6 world units, snow 8 × 8), texels `uvBase` + `frame` (32 × 32) of
+`g_tpageParticle1` (= `g_tpageCharBase`, MISC00 on the console). It is drawn additive (ONE, ONE) in white. Its alpha
+fades with depth, and a particle past 0.9 of the far distance is not drawn. The function runs inside the frame's
+logic because it writes a visibility flag (`state` 1) the game reads.
+
+**The console.** `sr_objectsFrame` (ps1/game/objects.c) adds the particles the game marked visible to the billboard
+list: the same gate, the same size and texels, additive (GPU mode 1, B + F), MISC00. The depth fade becomes the
+0.9 cut alone (the console's far distance is already 60 %).
+- **Billboard list.** It grew from 256 to 384 quads (+4 KiB `.bss`), so 128 particles fit with everything else.
+- **Pictures.** Rain rows 700 and 1,500, snow rows 700 and 1,500: the drops and flakes stand where the
+  reference's do, at the same size and brightness.
+
+### Lightning
+
+**The PC.** `LightningStrike` (race_timing.c; rain, 1 in 64 ticks) picks a random add k per channel (64..191).
+`StepColorTintEffect` then lowers it by a fifth each tick for 5 ticks. While `g_colorTintEnable` is set:
+- the track and decoration vertices get k added (`BuildModelVertex`), drawn ADD_SIGNED, i.e. texel + k on the screen;
+- the grid's colour becomes 0xE0 + k with k as the specular add;
+- the racers are tinted the same way;
+- the sky and the backdrop stay as they are.
+
+The rain log's first strike (frame 844) gives k = 154 / 74 / 79, then 124 / 60 / 64, 94 / 46 / 49, 64 / 32 / 34,
+34 / 18 / 19 (the host twin, printed once).
+
+**The console** (`render/weather.cpp`, `drawWorldFlash`): one additive full-screen rectangle of (k, k, k) per channel
+before the HUD, limited to what the world and the racers drew, by the mask bit.
+- **Mask bit.** The backdrop is drawn alone in the last ordering bucket, with "set mask" on (GP0 E6h). The world's
+  buckets turn it off again, so every world pixel drawn over the sky clears the bit.
+- **The rectangle.** It is drawn with "check mask" on, so it adds only where the bit is clear, and the sky and the
+  backdrop stay as on the PC.
+- **Racers.** Their own lightning tint (P08 `racers.c`) is off: the rectangle covers them. Radiant Emerald is left
+  out, as P08's racers had it.
+- **Cost.** 2 GP0 words in two buckets plus one full-screen rectangle for 5 ticks (about one strike every 2 s).
+- **Pictures.** At the first strike (rows 91, 92, 93, 95), the console brightens the ground and the decorations by
+  the game's k and keeps the sky, falling back over the five ticks.
+
+**The reference differs here.** The REFPIC picture adds about +110 to +124 to every channel and stays bright through
+row 95, while the game's values fall from 154 / 74 / 79 to 64 / 32 / 34. The console follows the game's values
+instead (the hue of the strike, its fall), since the reference renderer is the one that departs from them here.
+
+### The particles on course pages
+
+The `OtherParticle`s on a course page (Reactive Factory's smoke on page 3, the title screen's set on page 0) are
+still counted and not drawn: Resort Island has none in any condition (0 counted in `race_course1_rain`). They come
+with the course they belong to (a texel table for the course page in its pack).
+
+### Cost (DuckStation, paced, lines of 64 µs, median / 95th)
+
+| Log | Logic | World | Objects | CPU | GPU |
+|---|---|---|---|---|---|
+| race_course1 (clear) | 140 / 150 | 317 / 422 | 53 / 68 | 626 / 782 | 195 / 246 |
+| race_course1_rain | 151 / 160 | 323 / 420 | 78 / 95 | 700 / 835 | 213 / 266 |
+| race_course1_snow | 153 / 163 | 319 / 412 | 76 / 90 | 656 / 828 | 197 / 254 |
+
+- **Objects.** The precipitation sprites cost +25 lines (rain) and +23 (snow) at the median. The logic's +11 / +13 is
+  the game's own particle update, which already ran in P08.
+- **The other rows.** The racers' column differs because the three logs drive different lines (the rain log's racers
+  are more often on screen: median 106 against 52), not because of the weather.
+- **Budget.** All of this is recorded for P16 (D33).
+
+### Found on the way: a music open needed 16.5 KiB of heap
+
+Adding the 4 KiB to the billboard list made `race_course5` lose two music starts on the console: its trace stayed
+equal and the sound log came up 7 lines short. Each music open (`MusicRW_OpenSon`, sound/music_rwops.c) allocates a
+`MusicSrc`, and that holds the ADX decoder's 16 KiB input buffer even for a `.son` (the console's size-only entries
+until P10). On Radiant Emerald the heap had about 19.7 KiB left at its peak and now had 15.7, so the `calloc` failed
+and the game retried the track every tick.
+- **Fix.** Console builds (`SONICR_PS1_CONSOLE`) give the ADX buffer 512 bytes (adx.h). The decoder reads in
+  36-byte frames, so a smaller buffer only means more reads, and no ADX file is ever decoded here.
+- **Memory.** Every music open now needs 16 KiB less. Net of the 4 KiB, courses 4–5 gain about 12 KiB of reserve.

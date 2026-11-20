@@ -163,3 +163,11 @@ interrupts off. Only one memory layout crashed that way; the others corrupted da
   table". With it, all 13 logs and attract pass on DuckStation, the rain race passes on PCSX-Redux, and the game kind
   races the attract demos through SCPH-101 for 24,000 frames.
 
+
+## P09 WP2: the backdrop's own bucket
+
+`draw()` keeps the last ordering bucket (`buckets − 1`) for the backdrop alone (sky, strips, water): every other link
+clamps to `otLast` = `buckets − 2`, and `drawBackdrop` runs with `otLast` raised by one. The lightning flash
+(`render/weather.cpp`, `docs/ps1/look.md` §2) sets the mask bit in that bucket and clears it from the next one on, so
+its additive rectangle lands on the world and the racers only. `easyZ`'s cap follows the new `otLast` (32,096: the
+deepest lean link is bucket 2014). The bucket the world loses is the farthest one, past every easy object.

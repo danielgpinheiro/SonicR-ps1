@@ -47,7 +47,7 @@ $(shell mkdir -p game_src; for f in $(GAME_FILES); do w=game_src/$$(echo $${f%.c
 SRCS += $(GAME_WRAPS) \
         fiber.cpp fiber_switch.S sr_imath.c \
         game/game_glue.cpp game/cdfile.cpp game/draw_frame.cpp game/platform_ps1.c game/sr_course.c \
-        game/racers.c render/racers.cpp game/objects.c render/objects.cpp game/hud.c render/hud.cpp \
+        game/racers.c render/racers.cpp game/objects.c render/objects.cpp game/hud.c render/hud.cpp render/weather.cpp \
         libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c
 
 GAME_DEFS := -DSONICR_PS1 -DSONICR_PS1_CONSOLE -DSR_NODRAW $(if $(filter gametest,$(KIND)),-DSONICR_ORACLE)

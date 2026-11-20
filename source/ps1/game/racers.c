@@ -216,7 +216,7 @@ int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
         const int phase = g_lightingPhaseGlobal, idx = ((phase << 12) - phase) / 0xD00;
         const int row = (0x1F - (((p->angleYaw - idx) & 0xFFF) >> 7) + 0x10) & 0x1F;
         d->light = m->light + row * m->info->nverts;
-        d->tint = (g_trackId != 5 && g_colorTintEnable) ? 1 : 0;
+        d->tint = 0; /* P09: the lightning's add comes from render/weather.cpp's rectangle, over the racers too */
         d->tr = g_colorTintR >> 13, d->tg = g_colorTintG >> 13, d->tb = g_colorTintB >> 13;
         d->mirror = g_mirrorMode != 0;
         /* body x view */

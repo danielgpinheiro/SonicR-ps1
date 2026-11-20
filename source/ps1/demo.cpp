@@ -26,6 +26,7 @@
 #include "render/racers.hh"
 #include "render/objects.hh"
 #include "render/hud.hh"
+#include "render/weather.hh"
 #endif
 #include "fiber.hh"
 #include "platform/arena.hh"
@@ -380,9 +381,9 @@ void DemoScene::frame() {
         const uint16_t t2 = lines();
         {
             /* P08 WP4: rings, ring chasers, collect effects, pickup shadows, footprints */
-            static SrQuad bills[256];
+            static SrQuad bills[384]; /* P09: + the 128 precipitation particles */
             SrObjStats st;
-            const int nb = sr_objectsFrame(bills, 256, cam.far8, &st);
+            const int nb = sr_objectsFrame(bills, 384, cam.far8, &st);
             const unsigned at = g_srWorld[kWdWords];
             if (nb > 0 && at < kPrim3d)
                 g_srWorld[kWdWords] = at + drawQuads(bills, nb, st, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
@@ -396,6 +397,13 @@ void DemoScene::frame() {
             const unsigned at = g_srWorld[kWdWords];
             if (at < kPrimWordsHere)
                 g_srWorld[kWdWords] = at + drawHud(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
+        }
+        {
+            /* P09 WP2: the lightning's flash on the world, before the HUD (render/weather.hh) */
+            const unsigned at = g_srWorld[kWdWords];
+            if (at < kPrimWordsHere)
+                g_srWorld[kWdWords] = at + drawWorldFlash(ot.m_table + 1, kOtBuckets, ot.m_table[1],
+                                                          s_prims[parity] + at, kPrimWordsHere - at);
         }
 #if SR_TEST
         if (g_srShotHold && g_srShotHold <= kShotSlots) {
