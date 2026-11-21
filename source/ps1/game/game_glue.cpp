@@ -81,5 +81,12 @@ extern "C" uint16_t sr_consolePadBits(void)
     return bits;
 }
 
+/* P11 WP5: Circle, which no game action uses: the PC's ESC key (platform_ps1.c fill_keys) */
+extern "C" int sr_consolePadCircle(void)
+{
+    const uint32_t pad = g_srPad;
+    return (pad & 0x80000000u) && (pad & (1u << (unsigned)psyqo::AdvancedPad::Button::Circle)) ? 1 : 0;
+}
+
 /* P11 WP4: vertical blanks so far, live (not frame()'s latched count), for the test kind's load timings */
 extern "C" uint32_t sr_consoleLiveFrames(void) { return g_ps1GPU->getLiveFrameCount(); }

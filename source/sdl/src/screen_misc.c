@@ -628,6 +628,14 @@ static void DrawOptionItem(int xPos, int itemIndex)
         return;
     }
 
+#ifdef SONICR_PS1_CONSOLE
+    /* PS1 (P11 WP5): the Controls page's Set Keys 1 / 2 and Set Joystick (33-35) are drawn empty: each action is one
+     * fixed button on the console (docs/ps1/controls.md), so remapping keys or a joystick changes nothing; View Keys
+     * (32) shows the pad (the CTRL00 page's glyphs). The layout and the cursor spacing are kept, as the DC's item 6. */
+    if (itemIndex >= 33 && itemIndex <= 35) {
+        return;
+    }
+#endif
 #ifdef SONICR_DC
     /* Item 6 (page 0) is "Exit to Windows". On DC there is no host desktop to
      * return to, so the row is drawn empty — the layout and cursor spacing are
@@ -1666,6 +1674,9 @@ int OptionsMenuScreen(void)
                             break;
                         }
                         case 33: { /* Redefine Player 1 keys → state 1, save current to temp */
+#ifdef SONICR_PS1_CONSOLE
+                            break; /* P11 WP5: inert on the console (DrawOptionItem) */
+#endif
                             PlaySoundEffect(2, 0, 0);
                             lastTime = timeGetTime() / 1000;
                             for (int k = 0; k < 10; k++) {
@@ -1678,6 +1689,9 @@ int OptionsMenuScreen(void)
                             break;
                         }
                         case 34: { /* Redefine Player 2 keys → state 2, save current to temp */
+#ifdef SONICR_PS1_CONSOLE
+                            break; /* P11 WP5: inert on the console */
+#endif
                             PlaySoundEffect(2, 0, 0);
                             lastTime = timeGetTime() / 1000;
                             for (int k = 0; k < 10; k++) {

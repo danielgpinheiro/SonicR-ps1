@@ -28,6 +28,7 @@ import os
 
 import course as C
 import formats as F
+import padglyphs
 import tex as T
 
 LANGS = ("ENG", "FRE", "GER", "ITA", "SPA")
@@ -81,6 +82,17 @@ def derived_page(data, name):
 
 
 DERIVED = {"EMSONICR", "NO1", "NO2", "NO3", "NO4", "NO5"}
+
+
+def pad_page(data, lang):
+    """CTRL00 of a language with the pad's button glyphs over the default keys' caps and the Esc hint (WP5,
+    padglyphs.py)"""
+    out = padglyphs.apply(open(C.find(data, f"LOCALISE/{lang}/{LOCAL['CTRL00'][1]}.RAW"), "rb").read())
+    os.makedirs(DERIVED_DIR, exist_ok=True)
+    path = os.path.join(DERIVED_DIR, f"CTRL00_{lang}.RAW")
+    if not os.path.exists(path) or open(path, "rb").read() != out:
+        open(path, "wb").write(out)
+    return path
 TINT = {"SONICR"}
 # pictures (640 x 480): the logos, the title, the ending (screen_misc.c's s_endingImages)
 PICTURES = {"SEGALOGO": "BIN/TITLES/SEGALOGO.RAW", "TTLOGO": "BIN/TITLES/TTLOGO.RAW",
@@ -154,6 +166,8 @@ def page_names():
 
 
 def src(data, name, lang):
+    if name == "CTRL00":
+        return pad_page(data, lang)
     if name in LOCAL:
         return C.find(data, f"LOCALISE/{lang}/{LOCAL[name][1]}.RAW")
     if name in DERIVED:

@@ -231,3 +231,21 @@ rectangles map to the HUD atlas (x 960, never a front home) by the HUD's region 
 
 `menu_results` (`race_course1`'s drive, 4,500 frames) reaches the results. The results beside REFPIC: the gold "1"
 trophy turning, the palm tree turning, Sonic on the podium, the lap times and records, the three buttons.
+
+## Pad glyphs (WP5)
+
+The Controls page's View Keys draws each binding as the cap of its key, a 32 × 12 cell of CTRL00 that
+`LookupKeycapSpriteUV` (screen_misc.c) finds, plus a pulsing "Esc..." hint (36 × 13 at (0xDC, 0x6B)).
+
+On the console the bindings are always the game's defaults (`init.c` `g_defaultKeyMap`; the install has no
+`KEYS.BIN`, and the remap pages are inert, `docs/ps1/controls.md`). So `srconv ui` derives CTRL00 per language
+(`tools/ps1/srconv/padglyphs.py`, `build/ps1data/derived/CTRL00_<LANG>.RAW`):
+- each default key's cell gets the button of its action: START, ✕, □, L1, R1, △;
+- player 1's cursor keys already show arrows; player 2's J / L / I / K get the same arrows;
+- the hint becomes "○...", Circle being the console's ESC.
+
+The glyphs are this port's own drawing (shapes and a 5 × 9 font), coloured as the pad's symbols on the page's key
+colour. The game's code draws the page unchanged. The page keeps its depth, and `srconv check` passes. The picture
+beside REFPIC (a scratch log: one round trip, then Options → Controls → View Keys) shows the pad layout where the PC
+shows the keyboard.
+

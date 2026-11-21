@@ -21,6 +21,7 @@ struct SrSkyStats {
     uint16_t hist[256];
 };
 const struct SrSkyStats *sr_courseSky(void);
+int sr_consolePadCircle(void);                          /* P11 WP5: Circle held (the PC's ESC on the console) */
 uint16_t sr_consolePadBits(void);                      /* pad 1 as the game's PAD_* bits (pad_bits.h, docs/ps1/controls.md) */
 void sr_consoleYield(void);                            /* end of a game frame: back to the psyqo frame loop */
 void sr_consoleFileWait(void);                         /* the CD device waits: back to the frame loop until it answers */

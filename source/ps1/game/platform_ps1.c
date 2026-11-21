@@ -40,6 +40,9 @@ static void fill_keys(void)
     for (int b = 0; b < 10; b++) {
         if (pad & bits[b]) s_keystate[g_keyMappingData[b] & 0xFF] = 0x80;
     }
+    /* P11 WP5: Circle is the PC's ESC (DIK_ESCAPE), the only way out of the Controls page's View Keys, Set Keys and
+     * Set Joystick pages (screen_misc.c); no action is bound to it, so a race never sees it (docs/ps1/controls.md) */
+    if (sr_consolePadCircle()) s_keystate[0x01] = 0x80;
 }
 
 int platform_init(int width, int height, int fullscreen, const char *title)
