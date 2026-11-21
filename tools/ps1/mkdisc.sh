@@ -108,7 +108,7 @@ case "$KIND" in game | gametest)
     [ -f "$PACKDIR/SHR.PAK" ] || { echo "mkdisc.sh: $KIND needs the racer packs (srconv.py chars)" >&2; exit 1; }
     PACKXML="$PACKXML			<dir name=\"CHR\">
 "
-    for p in $(cd "$PACKDIR" && ls CHR?.PAK SHR.PAK); do
+    for p in $(cd "$PACKDIR" && ls CHR?.PAK SHR.PAK ICN?.PAK); do
         PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
 "
     done

@@ -280,3 +280,31 @@ already converted and drawn by the 2D layer) is not pictured yet. It shows only 
 type 6), and every course's emerald lies off the racing line: 970 to 2,400 units, behind doors. One autopilot detour
 on Resort Island came 687 units short. A route to an emerald is WP7's.
 
+## Languages (WP6)
+
+The PC chooses its language at install time: the installer copies `LOCALISE/<LANG>/_X.RAW` over the game's pages.
+The console has every language on the disc and chooses at run time:
+- **Pages.** `srconv ui` writes `UI_<LANG>.PAK` (ENG, FRE, GER, ITA, SPA: the 15 localised pages each) beside the
+  language-free `UI.PAK`. `game/front.c` reads a localised page from the pack of `g_srUiLang` (0 = English, the
+  default; P14 keeps it on the memory card).
+- **The race's page ICON00** (banners, Ready / Set / Go, placings, the pause box) is localised too. `srconv chars`
+  writes `CHR/ICN1..4.PAK` (ICON00 in FRE..SPA, SHR.PAK's format; SHR.PAK's is English). The course load uploads
+  the language's ICN after SHR.PAK (`game/sr_course.c`).
+- **The item.** Options item 6 is "Exit to Windows" on the PC; the console has no desktop, so the item is the language
+  (`screen_misc.c` under `SONICR_PS1_CONSOLE`). Jump moves to the next language. The screen's localised pages are
+  read again at once, so the whole list changes language (`sr_frontNextLang`), and the race's ICON00 follows at the
+  next course load.
+- **Its label** reads the language's word for "language" (LANGUAGE, LANGUE, SPRACHE, LINGUA, IDIOMA).
+  `srconv/langlabel.py` builds it from letters of that language's own labels, in the page's font:
+  - a letter is a run of face columns, recoloured to the replaced label's faces row by row;
+  - it is set centred on a pill whose text was wiped;
+  - the source rows are those whose face runs match their letters (some bold labels' faces touch).
+- **Logs.** The PC's item 6 opens the exit confirmation, so no log selects it. Pictures of another language come from
+  the test key `SR_LANG=0..4` (`ps1_trace.sh` / `ps1_shots.sh`, `SRTEST/LANG.TXT`), which sets the language at boot.
+  The trace equals the oracle in every language, because the language changes no logic.
+
+Pictures (scratch only), all five languages with `SR_LANG`: `menu_tour`'s Options list (the item reads LANGUAGE /
+LANGUE / SPRACHE / LINGUA / IDIOMA), the Graphics and Game pages, and `menu_results`' results screen. In French, the race
+ends on FÉLICITATIONS / 1ER from ICN1.PAK. Every run equals the oracle. Some page text is English on the PC itself
+(GER / ITA "DRAW DISTANCE"); the console shows the pages as they are.
+

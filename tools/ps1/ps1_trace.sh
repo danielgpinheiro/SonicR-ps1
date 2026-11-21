@@ -70,6 +70,8 @@ LOG=tests/ps1/inputs/${NAME%%@*}.txt
 # SR_LOOK="far flat imp [water]" (percentages, 0 = default; water = the water's rows, 2..8): the world's look switches
 # (docs/ps1/renderer.md, docs/ps1/look.md §3)
 [ -n "${SR_LOOK:-}" ] && echo "$SR_LOOK" >"$DIR/LOOK.TXT"
+# P11 WP6: SR_LANG=0..4 (ENG FRE GER ITA SPA) = the front end's language from boot (pictures of each language)
+[ -n "${SR_LANG:-}" ] && echo "$SR_LANG" >"$DIR/LANG.TXT"
 
 SRTEST_DIR=$DIR tools/ps1/mkdisc.sh gametest >"$DIR/../mkdisc.log" 2>&1 || { cat "$DIR/../mkdisc.log" >&2; exit 2; }
 

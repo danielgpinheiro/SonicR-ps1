@@ -16,6 +16,7 @@ import os
 import re
 import struct
 
+import course as C
 import formats as F
 import tex as T
 
@@ -214,11 +215,15 @@ def check_pack(ch, blob):
 
 
 # ---------------------------------------------------------------- shared pages
-def shared_pack(data):
-    """The shared pages (tex.SHARED_PAGES; KIND_TEX, no key mask). -> (blob, [(name, depth, mean, p99)])."""
+def shared_pack(data, lang=None):
+    """The shared pages (tex.SHARED_PAGES; KIND_TEX, no key mask). -> (blob, [(name, depth, mean, p99)]).
+    lang (P11 WP6): ICON00 alone, from that language's LOCALISE/<lang>/_ICON00.RAW (the race's banners, placings and
+    pause box are in the language: the course load uploads ICN<n>.PAK after SHR.PAK, whose ICON00 is English)."""
     ups, stats = [], []
     for name, ((px, py), (cx, cy), depth) in T.SHARED_PAGES.items():
-        img = T.Img.get(os.path.join(data, "GENERAL", f"{name}.RAW"))
+        if lang and name != "ICON00":
+            continue
+        img = T.Img.get(C.find(data, f"LOCALISE/{lang}/_ICON00.RAW") if lang else os.path.join(data, "GENERAL", f"{name}.RAW"))
         if depth == 8:
             pal, idx, mean, p99, key = T.quantise(img.px, 256)
             pal = pal + [(0, 0, 0)] * (256 - len(pal))
@@ -281,4 +286,8 @@ def convert(data, out, log, write):
         what = "8-bit page" if depth == 8 else "4-bit page, a CLUT per 64x64 cell (p99: worst cell)"
         log(f"== SHR.PAK {name}: {what}, quantisation mean {mean:.2f} p99 {p99:.2f} steps")
     log(f"   SHR.PAK {len(blob):,} B")
+    for n, lang in enumerate(("FRE", "GER", "ITA", "SPA"), 1):  # P11 WP6: the race's ICON00 in the other languages
+        blob, stats = shared_pack(data, lang)
+        write(out, f"ICN{n}.PAK", blob)
+        log(f"== ICN{n}.PAK ICON00 {lang}: quantisation mean {stats[0][2]:.2f} p99 {stats[0][3]:.2f} steps, {len(blob):,} B")
     return fails

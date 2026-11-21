@@ -51,7 +51,7 @@ come from `BIN/OPTION`, the installer copies the chosen language's `LOCALISE/<LA
 
 **Out of scope** (plan: no network, no keyboard): `NetworkScreen`, `NetworkScreenReentry` (the lobby, matchmaker, QR
 code), the keyboard remap of the Controls page (`DrawControlsRemapLabels`, `DrawJoystickRemapProgress`), "Exit to
-Windows" (Options, item 6: inert on the console, as on the Dreamcast). The mode select's Multiplayer item leads to
+Windows" (Options, item 6: on the console it is the language item, WP6, `docs/ps1/ui-layout.md` "Languages"). The mode select's Multiplayer item leads to
 the network screen; on the console it does what the oracle does without a network (back to mode select).
 
 ## Inputs

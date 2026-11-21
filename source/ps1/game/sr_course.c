@@ -165,6 +165,7 @@ void sr_courseKeyLoad(int course, int snow)
  * front end's pages and menu scene overwrite ICON00 and MISC00 / MISC01 (docs/ps1/ui-layout.md): then again. */
 static int s_shared;
 void sr_courseSharedLost(void) { s_shared = 0; }
+extern int g_srUiLang; /* P11 WP6: game/front.c */
 
 static void loadTextures(int course, uint8_t *arena, uint32_t room)
 {
@@ -177,6 +178,14 @@ static void loadTextures(int course, uint8_t *arena, uint32_t room)
         const struct SrRect *sr = (const struct SrRect *)sr_packSection(arena, SRPK_ID('R', 'E', 'C', 'T'), &size);
         if (!si || !sr) stopWith("no rectangles:", "CHR/SHR.PAK", SR_PK_COUNTS);
         for (unsigned i = 0; i < si->nrects; i++) uploadRect(arena, sr[i].x, sr[i].y, sr[i].w, sr[i].h, sr[i].offset);
+        if (g_srUiLang) { /* P11 WP6: the race's ICON00 (banners, placings, pause box) in the language: ICN<n>.PAK */
+            snprintf(path, sizeof(path), "CHR/ICN%d.PAK", g_srUiLang);
+            readPack(path, SRPK_KIND_TEX, arena, room);
+            si = (const struct SrTexInfo *)sr_packSection(arena, SRPK_ID('I', 'N', 'F', 'O'), &size);
+            sr = (const struct SrRect *)sr_packSection(arena, SRPK_ID('R', 'E', 'C', 'T'), &size);
+            if (!si || !sr) stopWith("no rectangles:", path, SR_PK_COUNTS);
+            for (unsigned i = 0; i < si->nrects; i++) uploadRect(arena, sr[i].x, sr[i].y, sr[i].w, sr[i].h, sr[i].offset);
+        }
         s_shared = 1;
         sr_frontPlayersInVram();
     }

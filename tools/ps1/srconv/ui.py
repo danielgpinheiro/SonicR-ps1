@@ -28,6 +28,7 @@ import os
 
 import course as C
 import formats as F
+import langlabel
 import padglyphs
 import tex as T
 
@@ -90,6 +91,18 @@ def pad_page(data, lang):
     out = padglyphs.apply(open(C.find(data, f"LOCALISE/{lang}/{LOCAL['CTRL00'][1]}.RAW"), "rb").read())
     os.makedirs(DERIVED_DIR, exist_ok=True)
     path = os.path.join(DERIVED_DIR, f"CTRL00_{lang}.RAW")
+    if not os.path.exists(path) or open(path, "rb").read() != out:
+        open(path, "wb").write(out)
+    return path
+
+
+def lang_page(data, lang):
+    """OPT00 of a language with item 6's label ("Exit to Windows") reading its word for "language" (WP6,
+    langlabel.py: the console's language item)"""
+    pages = {n: open(C.find(data, f"LOCALISE/{lang}/{LOCAL[n][1]}.RAW"), "rb").read() for n in ("OPT00", "OPT01")}
+    out = langlabel.build(pages, lang)
+    os.makedirs(DERIVED_DIR, exist_ok=True)
+    path = os.path.join(DERIVED_DIR, f"OPT00_{lang}.RAW")
     if not os.path.exists(path) or open(path, "rb").read() != out:
         open(path, "wb").write(out)
     return path
@@ -168,6 +181,8 @@ def page_names():
 def src(data, name, lang):
     if name == "CTRL00":
         return pad_page(data, lang)
+    if name == "OPT00":
+        return lang_page(data, lang)
     if name in LOCAL:
         return C.find(data, f"LOCALISE/{lang}/{LOCAL[name][1]}.RAW")
     if name in DERIVED:

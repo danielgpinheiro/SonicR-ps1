@@ -363,6 +363,14 @@ int sr_testMain(int argc, char *argv[])
         }
     }
     {
+        /* P11 WP6 (ps1_trace.sh / ps1_shots.sh SR_LANG=0..4): the front end's language from boot, for the pictures of
+         * each language (the logs never use the console's language item: on the PC it is Exit to Windows) */
+        extern int g_srUiLang;
+        static char lang[8];
+        if (readSmall("SRTEST/LANG.TXT", lang, sizeof(lang)) > 0 && lang[0] >= '0' && lang[0] <= '4')
+            g_srUiLang = lang[0] - '0';
+    }
+    {
         static char shots[160];
         if (readSmall("SRTEST/SHOTS.TXT", shots, sizeof(shots)) > 0)
             for (char *t = shots; *t && s_shots < kMaxShots;) {

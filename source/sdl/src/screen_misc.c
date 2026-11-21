@@ -1599,6 +1599,18 @@ int OptionsMenuScreen(void)
                             lastTime = timeGetTime() / 1000;
                             break;
                         case 6: /* Exit to Windows → confirm page — 0x49466d */
+#ifdef SONICR_PS1_CONSOLE
+                        {
+                            /* P11 WP6: no desktop on the console; the item is the language (its label reads "Language"
+                             * in each language, srconv langlabel.py): Jump moves to the next one, and every page of
+                             * the screen is read again in it (game/front.c) */
+                            extern void sr_frontNextLang(void);
+                            PlaySoundEffect(2, 0, 0);
+                            sr_frontNextLang();
+                            lastTime = timeGetTime() / 1000;
+                            break;
+                        }
+#endif
 #ifdef SONICR_DC
                             /* No host desktop on DC; the row is blank and inert
                              * (see DrawOptionItem). Cursor still lands on it. */

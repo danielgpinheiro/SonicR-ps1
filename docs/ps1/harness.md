@@ -93,6 +93,7 @@ each effect's treatment and numbers: `docs/ps1/look.md`.
 make -C source/sdl ORACLE=1 REFPIC=1 -j8 CC=/usr/bin/clang     # build/oracle-pic/sonicr_oracle: dump= frames textured
 tools/ps1/ps1_shots.sh --ref NAME[@W-T] ROW[,ROW...] [OUTDIR]   # console frame (right) beside the reference (left)
 tools/ps1/ps1_shots.sh --ref NAME fFRAME[,fFRAME...] [OUTDIR]   # P11: menu frames, by the oracle's presented frame (menu.log's numbers)
+SR_LANG=0..4 tools/ps1/ps1_shots.sh ...   # P11 WP6: the console's language from boot (SRTEST/LANG.TXT; ps1_trace.sh too)
 tools/ps1/logkeys.sh NAME[@W-T]                                 # the keys a log runs with (header keys + condition)
 SR_LOOK="far flat imp water" tools/ps1/ps1_perf.sh NAME[@W-T]   # paced costs; water = reflection rows (8, 6 ...)
 python3 -I tools/ps1/srconv/srconv.py check                     # includes the mask-bit (STP) rule since P09 WP5

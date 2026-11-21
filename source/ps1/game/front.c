@@ -325,6 +325,19 @@ static void ensure(int page)
     s_inVram[page] = 1, s_vramLang[page] = (uint8_t)g_srUiLang;
 }
 
+/* P11 WP6: the Options list's language item (screen_misc.c, item 6 on the console): the next language, and the
+ * localised pages the screen shows now read again in it (the others when their screen loads them) */
+void sr_frontNextLang(void)
+{
+    g_srUiLang = (g_srUiLang + 1) % SRUI_LANGS;
+    sr_courseSharedLost(); /* the race's ICON00 in the new language (ICN<n>.PAK) at the next course load */
+    for (int t = 0; t < 64; t++) {
+        if (!s_front[t]) continue;
+        const int page = s_front[t] - 1;
+        if (kSrUiPages[page].lang && kSrUiPages[page].kind == SRUI_KIND_PAGE) ensure(page);
+    }
+}
+
 static void ensureScene(void)
 {
     if (s_sceneInVram) return;
