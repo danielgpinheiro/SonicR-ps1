@@ -79,6 +79,8 @@ not define, so it never saw the back button there (`menu_tour` failed at frame 3
 | `menu_roundtrip` (`menu_script.py roundtrip 10`) | ten times: Grand Prix on Resort Island with Sonic → 120 frames of accelerating → pause → Quit → mode select | 10,700 |
 | `menu_results` (WP3; `race_course1`'s recorded drive with a `frames=4500` header) | the Grand Prix on Resort Island to the finish → the results with the podium and the trophy | 4,500 |
 | `menu_credits` (WP5; `record_race.sh 5` with `RACER=2 lookahead=3 deadband=24`, the first drive that wins; `--unlock`) | the Grand Prix won on Radiant Emerald (Super Sonic) → results → Right, Right, Jump (Exit) → the ending slide, the 37 credit steps with the flying racers, THE END, the TT logo → the title | 13,600 |
+| `menu_vs` (WP5) | title → VS; pads 1 and 2 join with Jump (Start does not join) → after the 12 s count the VS mode menu (`MultiPlayerModeSelect`) → Right (balloons) → back; then a short Grand Prix race (the oracle traces runs that reach a race) | 3,500 |
+| `menu_ta` (WP5; `TA=1 record_race.sh 1`: `menu_script.py ta`, the autopilot on the Grand Prix racer 2's line) | Time Attack (normal) on Resort Island, three laps → its results (lap times, records, Retry / Exit) | 5,200 |
 
 Both equal the oracle on the twin and on DuckStation: trace, sound log and, since P11, the **menu log** (`menu.log`:
 one line whenever the screen, track, mode, weather, time of day, character or player count changes). gametest's

@@ -2,6 +2,7 @@
 """Input script that drives the front end from boot into a Grand Prix race.
 
   menu_script.py gp --course N [--char-presses K]   > script.txt
+  menu_script.py ta --course N [--char-presses K]   > script.txt   (P11 WP5: the same into a Time Attack race, normal)
   menu_script.py tour                               > script.txt   (P11: every in-scope menu screen, then a race)
   menu_script.py roundtrip N                        > script.txt   (P11: N x Grand Prix race -> pause -> quit)
 
@@ -60,9 +61,14 @@ def roundtrip(count):
     return out, c + 200
 
 
-def gp(course, char_presses):
-    out = ["# front end: title -> Grand Prix -> character -> course", f"400 4 {START:04x}", f"500 4 {JUMP:04x}"]
-    f = 560
+def gp(course, char_presses, ta=False):
+    if ta:  # mode select: Right to Time Attack, Jump; the Time Attack menu: Jump on Normal
+        out = ["# front end: title -> Time Attack -> Normal -> character -> course", f"400 4 {START:04x}",
+               f"500 4 {RIGHT:04x}", f"540 4 {JUMP:04x}", f"760 4 {JUMP:04x}"]
+        f = 820
+    else:
+        out = ["# front end: title -> Grand Prix -> character -> course", f"400 4 {START:04x}", f"500 4 {JUMP:04x}"]
+        f = 560
     for _ in range(char_presses):
         out.append(f"{f} 4 {RIGHT:04x}")
         f += 20
@@ -80,7 +86,7 @@ def main(argv):
         out, end = tour() if argv[1] == "tour" else roundtrip(int(argv[2]) if len(argv) > 2 else 10)
         print("\n".join(out + [f"# keys: frames={end}"]))
         return 0
-    if len(argv) < 2 or argv[1] != "gp":
+    if len(argv) < 2 or argv[1] not in ("gp", "ta"):
         print(__doc__)
         return 64
     args = argv[2:]
@@ -96,7 +102,7 @@ def main(argv):
         args = args[2:]
     if not 1 <= course <= 5:
         sys.exit("course must be 1..5")
-    print("\n".join(gp(course, presses)))
+    print("\n".join(gp(course, presses, argv[1] == "ta")))
     return 0
 
 

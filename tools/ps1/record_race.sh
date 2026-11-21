@@ -23,14 +23,20 @@ RACER=${RACER:-2}
 # KEYS="weather=1 tod=3" (P09): run keys of the whole recording (idle, autopilot and replay runs), written into the
 # log as a "# keys:" line, which tools/ps1/logkeys.sh gives every later run of it
 KEYS=${KEYS:-}
+# TA=1 (P11 WP5): the drive is a Time Attack race (normal), on the line of the Grand Prix's racer RACER (the idle
+# run is still a Grand Prix: a Time Attack has no computer racer to follow)
+TA=${TA:-}
 
 python3 tools/ps1/menu_script.py gp --course "$C" > "$W/menu.txt" || exit 4
+DRIVE="$W/menu.txt"
+if [ -n "$TA" ]; then DRIVE="$W/menu_ta.txt"; python3 tools/ps1/menu_script.py ta --course "$C" > "$DRIVE" || exit 4; fi
 tools/ps1/oracle.sh --tag rec-idle-c$C $UNLOCK --timeout 300 -- frames=9000 input="$W/menu.txt" trace=t.bin $KEYS >/dev/null || exit 1
 python3 tools/ps1/trace.py path "build/oracle/runs/rec-idle-c$C/t.bin" --racer "$RACER" > "$W/path.txt" || exit 1
-tools/ps1/oracle.sh --tag rec-bot-c$C $UNLOCK --timeout 300 -- frames=30000 input="$W/menu.txt" trace=t.bin \
+tools/ps1/oracle.sh --tag rec-bot-c$C $UNLOCK --timeout 300 -- frames=30000 input="$DRIVE" trace=t.bin \
     autopilot=1 path="$W/path.txt" record=record.txt stop_at_finish=1 $KEYS "$@" >/dev/null || exit 1
 {
-    echo "# Grand Prix, course $C, full race recorded by tools/ps1/record_race.sh (autopilot on racer $RACER's line)."
+    MODE="Grand Prix"; [ -n "$TA" ] && MODE="Time Attack (normal)"
+    echo "# $MODE, course $C, full race recorded by tools/ps1/record_race.sh (autopilot on racer $RACER's line)."
     echo "# Run with: tools/ps1/oracle.sh $UNLOCK -- input=<this file> trace=t.bin stop_at_finish=1${KEYS:+ $KEYS}"
     [ -n "$KEYS" ] && echo "# keys: $KEYS"
     cat "build/oracle/runs/rec-bot-c$C/record.txt"

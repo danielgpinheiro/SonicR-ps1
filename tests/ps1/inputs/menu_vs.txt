@@ -1,0 +1,18 @@
+# P11 WP5: the VS mode menu: title -> mode select -> VS; pad 1 and pad 2 join (Jump) during the 12 s count -> the VS mode
+# menu (MultiPlayerModeSelect) -> Right -> back to mode select (split screen races come in P15), then a Grand Prix
+# on Resort Island for 300 frames (the oracle traces runs that reach a race).
+# keys: frames=3500
+400 4 0800
+520 4 8000
+560 4 8000
+600 4 0400
+760 4 0400
+820 4 0000 0400
+1700 4 8000
+1900 4 0100
+2100 4 4000
+2140 4 4000
+2180 4 0400
+2400 4 0400
+2560 4 0400
+3000 300 0100

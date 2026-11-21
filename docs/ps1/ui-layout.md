@@ -265,3 +265,18 @@ logo, then the title.
 `Draw3DModelD3D` colours every vertex on that course from sines of its position. At the results, the PC holds that
 position as local + pivot (WP3), so the pivot now joins the sine phase (`game/front.c`).
 
+## Options, Time Attack, VS, attract (WP5)
+
+Console pictures beside REFPIC, all equal in layout and text:
+- `menu_tour`: mode select, the Options list, Times, Load Data, and the Graphics, Sound, Controls and Game pages.
+  Controls shows View Keys only (Set Keys 1 / 2 and Set Joystick are inert on the console, `docs/ps1/controls.md`).
+- The Time Attack menu and the VS join screen.
+- `menu_vs`: the VS mode menu (Race, then Get 5 Balloons) and the two-player character select.
+- `menu_ta`: Time Attack results.
+- `attract`: the TT logo, then the title before the demos.
+
+**The emerald / character unlock screen** (`ShowEmeraldUnlockScreen`: pages EM00 / EM01 and the waving background, both
+already converted and drawn by the 2D layer) is not pictured yet. It shows only after a chaos emerald pickup (trigger
+type 6), and every course's emerald lies off the racing line: 970 to 2,400 units, behind doors. One autopilot detour
+on Resort Island came 687 units short. A route to an emerald is WP7's.
+
