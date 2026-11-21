@@ -575,6 +575,15 @@ void RenderCharacterOnPodium(int xOff, int yOff, int zOffset, int angleC, int an
     g_srFrontPodiumBuilding = g_srFrontPodiumBuilding + 1;
 }
 
+/* render_character_credits.c RenderCharacterCredits (FUN_004555b8), the console's: the PC's global and limb matrices,
+ * base (angleA << 4, angleB << 4) and projection (the camera z x 16 over the screen scales) are the podium's entry for
+ * entry (its own source says so), so it is the podium's drawer. The decompilation turns its back-face cull off; the
+ * binary culls, as the console's racer drawer does. */
+void RenderCharacterCredits(int angleA, int angleB, int zOffset, int angleC, int angleD, int angleE, Player *player)
+{
+    RenderCharacterOnPodium(angleA, angleB, zOffset, angleC, angleD, angleE, player);
+}
+
 /* RenderTitleLogo's quad: corners (0 top, 1, 2 bottom, 3) in 640 x 480, colours BGR bytes; MODULATE on the PC
  * (texel x c / 255) is texel x c / 128 on the GPU, so each channel is halved (255 -> 128) */
 void sr_frontTitleLogo(const int *x, const int *y, const unsigned *bgr, int zTop, int zBot)
@@ -1043,8 +1052,12 @@ void Draw3DModelD3D(int xOffset, int yOffset, int zBase, int angleA, int rotatio
     o->tint[1] = g_colorTintEnable ? g_colorTintG : 0;
     o->tint[2] = g_colorTintEnable ? g_colorTintB : 0;
     o->emerald = g_trackId == TRACK_RADIANT_EMERALD;
-    if (o->emerald) o->em[0] = g_emeraldSineOffX, o->em[1] = g_emeraldSineOffY, o->em[2] = g_emeraldSineOffZ;
-    else {
+    if (o->emerald) {
+        o->em[0] = g_emeraldSineOffX, o->em[1] = g_emeraldSineOffY, o->em[2] = g_emeraldSineOffZ;
+        /* the results' decoration: the PC holds its vertices as local + pivot there (WP3), and the sines read that
+         * position, so the pivot joins the phase (WP5: Radiant Emerald's results emerald was blue, the PC's orange) */
+        if (s_sceneId == 3) o->em[0] += d->kx, o->em[1] += d->ky, o->em[2] += d->kz;
+    } else {
         const int *add = s_sceneId == 3 ? s_resAdd : s_sceneAdd;
         o->em[0] = add[0], o->em[1] = add[1], o->em[2] = add[2];
     }

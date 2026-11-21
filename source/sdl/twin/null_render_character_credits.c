@@ -11,4 +11,6 @@
 #include "r_state.h"
 #include "r_draw.h"
 
+#ifndef SONICR_PS1_CONSOLE /* P11 WP5: the console's is game/front.c */
 void RenderCharacterCredits(int angleA, int angleB, int zOffset, int angleC, int angleD, int angleE, Player *player) { (void)angleA; (void)angleB; (void)zOffset; (void)angleC; (void)angleD; (void)angleE; (void)player; }
+#endif

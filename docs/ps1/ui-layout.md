@@ -249,3 +249,19 @@ colour. The game's code draws the page unchanged. The page keeps its depth, and 
 beside REFPIC (a scratch log: one round trip, then Options → Controls → View Keys) shows the pad layout where the PC
 shows the keyboard.
 
+## Credits, ending and Radiant Emerald's results (WP5)
+
+The log `menu_credits` reaches them (`docs/ps1/screens.md`).
+- **Credits text and pictures** were drawn by WP2 / WP3's layer already.
+- **The flying racers** (`RenderCharacterCredits`) are the podium's drawer. The PC's matrices, base and projection are
+  the podium's, entry for entry, so the console's version calls `RenderCharacterOnPodium`.
+- **The slides** (`ShowCreditsSlide`: emeralds after a full Grand Prix, the winner's character, THE END) are WP1's
+  640 × 480 pictures.
+
+Pictures beside REFPIC: the results, the character slide, credits at f9,600, f10,500 and f11,000, THE END, the TT
+logo, then the title.
+
+**Radiant Emerald's results decoration** (object 848, an emerald) was blue where the PC's is orange.
+`Draw3DModelD3D` colours every vertex on that course from sines of its position. At the results, the PC holds that
+position as local + pivot (WP3), so the pivot now joins the sine phase (`game/front.c`).
+
