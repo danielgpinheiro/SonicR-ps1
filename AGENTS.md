@@ -186,6 +186,7 @@ DS_CAPTURE=$SCRATCH/c.wav tools/ps1/ps1_trace.sh race_course1 --ds --keep   # P1
 python3 -I tools/ps1/sndcheck.py CAP.wav build/ps1/gametest/ds/game/ram.bin build/ps1/gametest/sonicr.elf REF.sound   # P10: effects (+ clip, music) where the game started them
 python3 -I tools/ps1/cdacheck.py build/ps1/gametest/ds/game/ram.bin build/ps1/gametest/sonicr.elf REF.sound   # P10: CD audio tracks = the game's, no read cut the music
 MUSIC=full|short|none tools/ps1/mkdisc.sh game|gametest   # P10: CD audio tracks 2-21 + CDDA.TOC (game: full, gametest: short 10 s)
+python3 -I tools/ps1/filetable.py write IMAGE OUT   # P11 WP7: the disc's file table FILES.TBL (mkdisc.sh writes it for the game kinds; the boot reads it, no directory walk)
 python3 tools/ps1/menu_script.py tour|roundtrip N   # P11: the menu logs tests/ps1/inputs/menu_tour.txt, menu_roundtrip.txt (docs/ps1/screens.md)
 python3 -I tools/ps1/ovlgraph.py [build/ps1/game] [--edges] [--check] [--ld OUT]   # P11: the front end's size and every resident -> front reference; --ld writes the overlay's sections (the build runs it); --check on an overlay build: jumps into .front only from the stubs (the build runs it)
 ```
