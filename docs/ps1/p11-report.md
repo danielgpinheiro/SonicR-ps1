@@ -21,7 +21,7 @@ races (D37), so the race keeps the reserve D31 asked for.
 
 | Check | Result |
 |---|---|
-| Logic unchanged | met: 21 logs (P10's 15 + `menu_tour`, `menu_roundtrip`, `menu_results`, `menu_credits`, `menu_vs`, `menu_ta`) = oracle on DuckStation and the twin. PCSX-Redux: `menu_tour` = oracle with `MUSIC=none`; with CD music it stops on a psyqo abort, also at `99ea0dd` before WP7 (below, "PCSX-Redux and the menu music") |
+| Logic unchanged | met: 21 logs (P10's 15 + `menu_tour`, `menu_roundtrip`, `menu_results`, `menu_credits`, `menu_vs`, `menu_ta`) = oracle on DuckStation and the twin. PCSX-Redux: `menu_tour` = oracle with the menu music since the 2026-11-22 fix (below, "PCSX-Redux and the menu music") |
 | Full loop on a pad | met through the test kind: `menu_roundtrip` goes from a cold boot through the title, mode select, character select (a chosen racer) and course select to a Grand Prix race on Resort Island, back to the menus, ten times; `menu_results` finishes the race and passes the results and the podium. The release EXE takes input only from a pad, so no script can drive it; the test kind is the same game code plus the input and trace layer (`#if SR_TEST`, which `make dist` refuses in a release EXE), and the release disc itself boots to the title and idles into the attract demos on SCPH-101 |
 | Every screen | met: each in-scope screen pictured beside the game's own frame (REFPIC), text readable at 320×240 (scratchpad only, deleted). Not pictured: the emerald unlock screen (no log reaches an emerald, below) |
 | Five languages | met: Options and results in each language; the longest labels (German Options) fit their pills |
@@ -77,20 +77,28 @@ the read log (`g_srCdLog`, test kind) and `tools/ps1/isofiles.py`.
 
 ## PCSX-Redux and the menu music
 
-The menu logs had run on DuckStation only. On PCSX-Redux (stock app, OpenBIOS), `menu_tour` stops about 32 s into
-the run on `Abort at src/cdrom-device-readsectors.cpp:96: ReadSectorsAction got CDROM complete in wrong state`:
-a "complete" interrupt (INT2) reaches the read action before it has sent its Pause.
-- It is not WP7's: the build of `99ea0dd` (WP6) stops the same way. With WP7 it stops at a later read (after
-  `BIN/OPTION/OPTION3.BIN`, before `UI/FRTEX.PAK`), and with straight reads capped at 32 sectors later again (read
-  89): the place moves with the timing.
-- Without music (`MUSIC=none`) the same log passes on PCSX-Redux: trace, sound log and menu log equal the oracle.
-- So the stray interrupt comes from P10's CD audio, which stops and restarts the short test tracks (10 s, looping)
-  around every menu read. psyqo's play action ignores a track end that races its Pause, but some ordering of end,
-  Pause and the next read still leaves a Pause's completion to the read. DuckStation never shows it, on any of the
-  21 logs.
-- Not fixed in P11: the cause needs the drive's interrupt order logged around the failing read (psyqo
-  `DEBUG_CDROM_RESPONSES`, or a PCSX-Redux CD trace). It can matter on a console, where interrupt timing differs
-  again: an open item for the next phase that touches the CD (P12's load-time work or P14).
+The menu logs had run on DuckStation only. On PCSX-Redux (the stock app, OpenBIOS) `menu_tour` stopped about 32 s
+into the run on `Abort at src/cdrom-device-readsectors.cpp:96: ReadSectorsAction got CDROM complete in wrong state`.
+The build of `99ea0dd` (WP6) stopped the same way, so the abort was not WP7's. Without music (`MUSIC=none`) the log
+passed.
+
+**Cause (found 2026-11-22).** A test-only log of the drive's interrupts and of `audio/cdda.cpp`'s events (since
+removed) showed the order: the music starts (Setmode, Setloc, SeekP, Play), a read comes, the music's Pause gets its
+INT3 and INT2, and then the read (Setloc, Setmode, ReadN, all acknowledged) gets a second INT2 before its data.
+psyqo's read action only expects an INT2 after its own Pause.
+- The installed PCSX-Redux app dates from 2026-09-19, before the emulator's CD rewrite of October 2026. Its drive is
+  the old pcsxr model: Pause leaves a play interrupt scheduled, the read's ReadN with a long seek sets "seek pending",
+  and that play interrupt then ends the seek with a Complete (INT2).
+- DuckStation never does this on any of the 21 logs. A console is not expected to: the INT2 belongs to no command.
+
+**Fix.** The port's interrupt filter (`platform/irq_guard.cpp`, which already clears stale latches before psyqo
+sees them) drops a Complete that reaches one of the game's reads (`game/cdfile.cpp` sets `g_ps1CdGameRead` around
+it) before the read's Pause: psyqo's read states 1–4 (Setloc to data). The real Complete, in PAUSE_ACK, is never
+touched. `g_ps1CdIrqStray2` counts the drops. The filter's two drains of the response FIFO now use `throwAway()`:
+`(void)Response.access()` compiled to no read at all.
+
+**Check.** `menu_tour` with the menu music on PCSX-Redux: before the fix every run (four) stopped on the stray INT2;
+with it the trace, sound log and menu log equal the oracle. All 21 logs equal the oracle on DuckStation again.
 
 ## Choices
 
@@ -105,6 +113,5 @@ a "complete" interrupt (INT2) reaches the read action before it has sent its Pau
 
 ## Open
 
-- PCSX-Redux: the read action's stray completion with menu music (above).
 - The P10 listening answer (the user).
 - The emerald unlock screen's picture.

@@ -25,3 +25,5 @@ void PS1IrqGuardCheck();   // one check (the timer calls it; safe from the main 
 extern volatile uint32_t g_ps1CdIrqKicks;  // lost CD-ROM IRQ edges re-raised
 extern volatile uint32_t g_ps1DmaIrqKicks; // lost DMA IRQ edges re-raised
 extern volatile uint32_t g_ps1CdIrqStale;  // CD IRQ latches with no response behind them, cleared before psyqo
+extern volatile uint32_t g_ps1CdIrqStray2; // early "complete" interrupts dropped from a game read (cdIrqFilter)
+extern volatile uint8_t g_ps1CdGameRead;   // set by game/cdfile.cpp while its psyqo readSectors() action runs

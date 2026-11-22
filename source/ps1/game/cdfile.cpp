@@ -12,6 +12,7 @@
 #include "game/sr_console.h"
 #include "srbuild.h"
 #include "platform/arena.hh"
+#include "platform/irq_guard.hh"
 #include "pack_core.h"
 #include "libc/include/sr_fdev.h"
 
@@ -75,7 +76,9 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
     sr_cdaBeforeRead(lba); /* P10: the drive cannot play music and read (audio/cdda.cpp) */
     for (int attempt = 0;; attempt++) {
         volatile bool done = false, ok = false;
+        g_ps1CdGameRead = 1; /* platform/irq_guard.cpp: a stray INT2 before the read's Pause is dropped */
         g_ps1CDRom->readSectors(lba, count, dst, [&done, &ok](bool success) {
+            g_ps1CdGameRead = 0;
             ok = success;
             done = true;
         });
