@@ -16,6 +16,9 @@
  * reads it) */
 struct SrSndSlot { uint16_t addr8, pitch; };
 struct SrSndClip { uint32_t bytes, samples; };
+/* an effect file's mixer length (bytes at 44.1 kHz stereo 16-bit: Mix_Chunk.alen), by name (P11 WP7) */
+struct SrSndWav { char name[13]; uint32_t alen; };
+#define SR_SND_WAVS 45u
 
 #ifdef SR_SND_DEFINE
 const SrSndSlot srSndSlot[64] = {
@@ -92,7 +95,55 @@ const SrSndClip srSndClip[6] = {
     {24448u, 42679u}, /* RPL5.BNK */
     {24000u, 41864u}, /* RPL6.BNK */
 };
+const SrSndWav srSndWav[SR_SND_WAVS] = {
+    {"AMY.WAV", 37376u},
+    {"AMYSKID.WAV", 141968u},
+    {"AMYWATER.WAV", 59176u},
+    {"BONUS.WAV", 210600u},
+    {"BUBBLE.WAV", 81408u},
+    {"BUMPER1.WAV", 105472u},
+    {"BUMPER2.WAV", 124928u},
+    {"CHOOSE.WAV", 97824u},
+    {"DOOR.WAV", 263168u},
+    {"EXPLODE.WAV", 242688u},
+    {"FIRE.WAV", 167936u},
+    {"GETCHAOS.WAV", 426496u},
+    {"GETTOKEN.WAV", 307336u},
+    {"GO.WAV", 165888u},
+    {"GOTALL.WAV", 366720u},
+    {"HITCHAR.WAV", 61440u},
+    {"JET.WAV", 117712u},
+    {"JUMP.WAV", 90112u},
+    {"PAUSE.WAV", 224224u},
+    {"POP.WAV", 76288u},
+    {"READY.WAV", 129024u},
+    {"RECORD.WAV", 302784u},
+    {"REPLAY1.WAV", 1005944u},
+    {"REPLAY2.WAV", 596480u},
+    {"REPLAY3.WAV", 898048u},
+    {"REPLAY4.WAV", 1305600u},
+    {"REPLAY5.WAV", 682872u},
+    {"REPLAY6.WAV", 669832u},
+    {"RING1.WAV", 112112u},
+    {"RUNLEFT.WAV", 52736u},
+    {"RUNRIGHT.WAV", 54272u},
+    {"SELECT.WAV", 146680u},
+    {"SET.WAV", 122368u},
+    {"SKID1.WAV", 103936u},
+    {"SKID2.WAV", 35840u},
+    {"SPIN.WAV", 381696u},
+    {"SPINGO.WAV", 146944u},
+    {"SPINREV.WAV", 362496u},
+    {"SPLASH.WAV", 307712u},
+    {"SPRING.WAV", 229888u},
+    {"TAG.WAV", 268416u},
+    {"TAILS.WAV", 884736u},
+    {"THUNDER.WAV", 538624u},
+    {"WARP.WAV", 312936u},
+    {"WATERRUN.WAV", 63488u},
+};
 #else
 extern const SrSndSlot srSndSlot[64];
 extern const SrSndClip srSndClip[6];
+extern const SrSndWav srSndWav[SR_SND_WAVS];
 #endif

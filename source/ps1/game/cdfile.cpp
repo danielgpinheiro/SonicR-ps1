@@ -12,6 +12,7 @@
 #include "game/sr_console.h"
 #include "srbuild.h"
 #include "platform/arena.hh"
+#include "pack_core.h"
 #include "libc/include/sr_fdev.h"
 
 extern psyqo::CDRomDevice *g_ps1CDRom; /* main.cpp */
@@ -119,10 +120,23 @@ long cdRead(void *h, long pos, void *buf, long n)
         const uint32_t at = (uint32_t)(pos + done);
         const uint32_t sector = r->lba + at / 2048, off = at % 2048;
         const uint32_t fileSectors = (r->size + 2047) / 2048;
-        /* whole aligned sectors straight into a word-aligned destination (the course pack: 544 KiB) */
-        if (off == 0 && ((uintptr_t)(dst + done) & 3) == 0 && n - done >= 2048) {
+        /* whole aligned sectors straight into the destination (the course pack: 544 KiB). The DMA needs a word-aligned
+         * address: a destination 1-3 bytes past one (P11 WP7: the front end's pages, rows at 2-byte offsets) is read
+         * that much lower, the data slid up and the bytes before it put back */
+        if (off == 0 && n - done >= 2048 && (((uintptr_t)(dst + done) & 3) == 0 || done >= 3)) {
             const uint32_t count = (uint32_t)((n - done) / 2048);
-            readSectors(sector, count, dst + done);
+            uint8_t *const to = dst + done;
+            const uint32_t k = (uint32_t)((uintptr_t)to & 3); /* the k bytes below are this request's own (done >= 3) */
+            if (k == 0) {
+                readSectors(sector, count, to);
+            } else {
+                uint8_t keep[3];
+                uint8_t *const low = to - k;
+                for (uint32_t i = 0; i < k; i++) keep[i] = low[i];
+                readSectors(sector, count, low);
+                __builtin_memmove(to, low, count * 2048);
+                for (uint32_t i = 0; i < k; i++) low[i] = keep[i];
+            }
             done += (long)count * 2048;
             continue;
         }
@@ -172,6 +186,33 @@ psyqo::Coroutine<bool> sr::cdFilesScan(psyqo::ISO9660Parser &iso)
     s_dirs[0].path[0] = 0;
     tail = 1;
     bool ok = true;
+    /* P11 WP7: the disc's file table (tools/ps1/filetable.py), one read near the root instead of the walk's 59
+     * directories across the disc (about 10 s of seeks on DuckStation); a missing or stale table falls back to the walk */
+    {
+        psyqo::ISO9660Parser::DirEntry t;
+        if (co_await iso.getDirentry("FILES.TBL;1", &t) && t.type == psyqo::ISO9660Parser::DirEntry::FILE &&
+            t.size >= 16 && t.size <= 16384 /* filetable.py SIZE */) {
+            const uint32_t n = (t.size + 2047) / 2048;
+            uint32_t *const w = reinterpret_cast<uint32_t *>(arena.alloc(n * 2048, 4)); /* released with the queue */
+            if (w && co_await g_ps1CDRom->readSectorsForCoroutine(t.LBA, n, w)) {
+                const uint32_t files = w[1];
+                const FileRec *rec = reinterpret_cast<const FileRec *>(w + 4);
+                bool good = w[0] == 0x54465253u /* "SRFT" */ && files <= kMaxFiles && 16 + 12 * files <= t.size &&
+                            sr_crc32(reinterpret_cast<const uint8_t *>(rec), 12 * files, 0) == w[3];
+                const uint32_t self = pathHash("FILES.TBL");
+                bool selfOk = false;
+                for (uint32_t i = 0; good && i < files; i++) selfOk |= rec[i].hash == self && rec[i].lba == t.LBA;
+                if (good && selfOk) {
+                    for (uint32_t i = 0; i < files; i++) s_files[i] = rec[i];
+                    s_nfiles = files;
+                    tail = w[2];
+                    head = tail; /* no walk */
+                    g_srCd[2]++;
+                    g_srCd[3] += n;
+                }
+            }
+        }
+    }
     while (head < tail && ok) {
         Dir &d = s_dirs[head++];
         const char *prefix = d.path;

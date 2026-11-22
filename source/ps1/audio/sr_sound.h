@@ -37,6 +37,9 @@ void sr_cdaHoldPop(int held);                           /* ends it unless an out
  * (a multiple of 64); returns the bytes streamed, -1 when the file is missing */
 long sr_sndStreamFile(const char *path, void (*sink)(const void *data, uint32_t n, void *ctx), void *ctx,
                       uint32_t piece);
+long sr_sndStreamFileWith(const char *path, void (*sink)(const void *data, uint32_t n, void *ctx), void *ctx,
+                          void *buf, uint32_t piece); /* the same with the caller's buffer (piece: whole sectors) */
+long sr_sndWavLen(const char *path); /* an effect file's Mix_Chunk.alen from gen/srsound.h, -1 if absent */
 long sr_sndReadFile(const char *path, void *dst, long n); /* a whole small file; bytes read, -1 when missing */
 #ifdef __cplusplus
 }

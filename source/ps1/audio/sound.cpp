@@ -29,6 +29,12 @@
 #define SR_SND_DEFINE
 #include "gen/srsound.h"
 
+extern "C" {
+uint8_t *sr_consoleCourseArena(uint32_t *bytes); /* game/game_glue.cpp */
+void sr_courseDrop(void);                        /* game/sr_course.c */
+void sr_frontOverlayLost(void);                  /* ui/overlay.c */
+}
+
 extern psyqo::GPU *g_ps1GPU;            /* main.cpp */
 extern psyqo::CDRomDevice *g_ps1CDRom;  /* main.cpp */
 extern "C" void sr_consoleFileWait(void);
@@ -139,6 +145,23 @@ void bankSink(const void *data, uint32_t n, void *ctx) {
 
 }  // namespace
 
+/* P11 WP7: an effect file's mixer length from the converter's table (gen/srsound.h), by its name after the last
+ * separator, any case; -1 when the table lacks it (the caller reads the file as before) */
+extern "C" long sr_sndWavLen(const char *path) {
+    const char *b = path;
+    for (const char *p = path; *p; p++)
+        if (*p == '/' || *p == '\\') b = p + 1;
+    for (unsigned i = 0; i < SR_SND_WAVS; i++) {
+        const char *n = srSndWav[i].name, *q = b;
+        for (; *n && *q; n++, q++) {
+            const char c = *q >= 'a' && *q <= 'z' ? (char)(*q - 32) : *q;
+            if (c != *n) break;
+        }
+        if (!*n && !*q) return (long)srSndWav[i].alen;
+    }
+    return -1;
+}
+
 extern "C" void sr_sndInit(void) {
     if (s_ready) return;
     for (Slot &s : s_slot) s.vol = s.gain = 0x3fff, s.freq = 22050, s.pan = 0xff, s.voice = kNone;
@@ -151,7 +174,15 @@ extern "C" void sr_sndInit(void) {
     while (!done) sr_consoleFileWait();
     PS1SpuSetCdVolume(0x7fff, 0x7fff);
     uint32_t addr = SR_SND_BANK_ADDR;
-    const long n = sr_sndStreamFile("SND/SFX.BNK", bankSink, &addr, 16384);
+    /* P11 WP7: InitDirectSound runs at boot, before any course or the front end's overlay holds the course arena:
+     * the bank goes through it in whole pieces (two reads; 30 with 16 KiB pieces: about 2 s of seeks and pauses),
+     * then the arena is given back as empty */
+    uint32_t room = 0;
+    uint8_t *const big = sr_consoleCourseArena(&room);
+    const long n = big && room >= 65536 ? sr_sndStreamFileWith("SND/SFX.BNK", bankSink, &addr, big, room)
+                                        : sr_sndStreamFile("SND/SFX.BNK", bankSink, &addr, 16384);
+    sr_courseDrop();
+    sr_frontOverlayLost();
 #if SR_TEST
     g_srSnd[4] = n > 0 ? (uint32_t)n : 0;
     uint8_t *buf = n == (long)SR_SND_BANK_BYTES ? (uint8_t *)psyqo_malloc(1024) : nullptr;

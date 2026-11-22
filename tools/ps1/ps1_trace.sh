@@ -101,7 +101,7 @@ if [ $DS -eq 1 ]; then
     mkdir -p "$OUT"
 else
 tools/ps1/headless.sh --kind gametest --no-build --frames "$VSYNCS" --capture $((VSYNCS - 1)) --ramdump \
-    --timeout "$TIMEOUT" --out "$OUT" --watch g_srTrace:11,g_srFiber:4 "${HLARGS[@]+"${HLARGS[@]}"}" \
+    --timeout "$TIMEOUT" --out "$OUT" --watch g_srTrace:11,g_srFiber:4${SR_WATCH:+,$SR_WATCH} "${HLARGS[@]+"${HLARGS[@]}"}" \
     >"$OUT.txt" 2>&1
 ST=$?
 [ $ST -eq 0 ] || { echo "ps1_trace.sh: $NAME: headless run failed (exit $ST, $OUT.txt)"; tail -3 "$OUT.txt"; exit 2; }

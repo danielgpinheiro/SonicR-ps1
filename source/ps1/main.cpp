@@ -138,10 +138,13 @@ psyqo::Coroutine<> SrApp::boot() {
         test(sr::kTestArena, placed && refused && g_srArena[sr::kArScreen][sr::kAsUsed] == 0);
     }
 
-    uint8_t *const buffer = sr::g_arena[sr::kArCourse].allocOrStop(kTestBytes, "course arena: TEST.BIN");
     int tries = 0;
     while (!co_await m_cdrom.reset() && ++tries < 10) co_await gpu().delay(1_s);
     while (!co_await m_iso.initialize() && ++tries < 10) co_await gpu().delay(1_s);
+    /* P11 WP7: the game kinds skip the bench's CD checks, load test and camera path (P03-P05; about 5 s of a cold
+     * boot): the game never uses them (demo.cpp), and the test kinds keep them */
+#if !SR_GAME
+    uint8_t *const buffer = sr::g_arena[sr::kArCourse].allocOrStop(kTestBytes, "course arena: TEST.BIN");
     psyqo::ISO9660Parser::DirEntry entry, pad;
     /* mkpsxiso writes ISO9660 level-1 names with the ";1" version (the parser compares raw names). */
     const bool found = tries < 10 && co_await m_iso.getDirentry("TEST.BIN;1", &entry) &&
@@ -253,6 +256,8 @@ psyqo::Coroutine<> SrApp::boot() {
                    g_scene.m_camPath ? "ok" : "REFUSED");
         }
     }
+
+#endif /* !SR_GAME */
 
     sr::perfMemory();
     test(sr::kTestStack, g_srPerf[sr::kPfStackGuard] == 0 && g_srPerf[sr::kPfStackFree] > 1024);

@@ -170,6 +170,14 @@ case "$KIND" in game | gametest)
     fi ;;
 esac
 
+# P11 WP7: the game kinds' file table (tools/ps1/filetable.py), read at boot instead of the directory walk; a zero
+# placeholder of its fixed size in the first pass, filled from the image by the last one below
+TBLXML=
+case "$KIND" in game | gametest)
+    python3 -I tools/ps1/filetable.py blank "$ISO/FILES.TBL"
+    TBLXML="			<file name=\"FILES.TBL\" type=\"data\" source=\"$ROOT/$ISO/FILES.TBL\" date=\"$DATE\"/>
+" ;;
+esac
 printf 'BOOT = cdrom:\\SONICR.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n' >"$ISO/SYSTEM.CNF"
 python3 tools/ps1/gen_version.py "$ISO/VERSION.TXT" "$ROOT" >/dev/null
 
@@ -180,7 +188,7 @@ cat >"$OUT/disc.xml" <<XML
 		<identifiers system="PLAYSTATION" application="PLAYSTATION" volume="SONICR" volume_set="SONICR" publisher="SONICRPS1" data_preparer="MKPSXISO" creation_date="2026111500000000" modification_date="2026111500000000"/>
 		<directory_tree>
 			<file name="SYSTEM.CNF" type="data" source="$ROOT/$ISO/SYSTEM.CNF" date="$DATE"/>
-			<file name="SONICR.EXE" type="data" source="$ROOT/$EXE" date="$DATE"/>
+${TBLXML}			<file name="SONICR.EXE" type="data" source="$ROOT/$EXE" date="$DATE"/>
 			<file name="VERSION.TXT" type="data" source="$ROOT/$ISO/VERSION.TXT" date="$DATE"/>
 			<file name="TEST.BIN" type="data" source="$ROOT/$ISO/TEST.BIN" date="$DATE"/>
 ${PACKXML}${GAMEXML}			<file name="PAD.BIN" type="data" source="$ROOT/$ISO/PAD.BIN" date="$DATE"/>
@@ -201,5 +209,16 @@ if [ -n "${AUDIOXML:-}" ]; then
     python3 -I tools/ps1/cdda_toc.py toc "$OUT/game.cue" "$TRACKDIR" "$OUT/cdda_check.toc" &&
         cmp -s "$ISO/CDDA.TOC" "$OUT/cdda_check.toc" || { echo "mkdisc.sh: CDDA.TOC moved between passes" >&2; exit 1; }
     rm -f "$OUT/cdda_check.toc"
+fi
+if [ -n "$TBLXML" ]; then
+    # the table of this image, then the image again with it (same size: no LBA moves), then the table of the new image
+    # must be the one it carries
+    python3 -I tools/ps1/filetable.py write "$OUT/game.bin" "$ISO/FILES.TBL" 2>"$OUT/filetable.log" || {
+        cat "$OUT/filetable.log" >&2; exit 1; }
+    "$MK" -y "$OUT/disc.xml" >"$OUT/mkpsxiso.log" 2>&1 || {
+        echo "mkdisc.sh: mkpsxiso failed:" >&2; cat "$OUT/mkpsxiso.log" >&2; exit 1; }
+    python3 -I tools/ps1/filetable.py write "$OUT/game.bin" "$OUT/files_check.tbl" 2>/dev/null &&
+        cmp -s "$ISO/FILES.TBL" "$OUT/files_check.tbl" || { echo "mkdisc.sh: FILES.TBL moved between passes" >&2; exit 1; }
+    rm -f "$OUT/files_check.tbl"
 fi
 echo "mkdisc.sh: $KIND '$WANT', TEST.BIN crc 0x$CRC, packs $(wc -l <"$OUT/packs.txt" | tr -d ' '), $(stat -f %z "$OUT/game.bin") bytes, sha256 $(shasum -a 256 "$OUT/game.bin" | cut -c1-16)"

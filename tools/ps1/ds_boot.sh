@@ -61,14 +61,16 @@ echo "--- ds_boot $KIND: exit $ST, $FRAMES frames, focus samples $(wc -l <"$OUT/
 [ "$FOCUS_BAD" -gt 0 ] && { echo "ds_boot.sh: THE EMULATOR TOOK FOCUS" >&2; exit 5; }
 [ "$ST" -eq 124 ] && { echo "ds_boot.sh: watchdog" >&2; exit 3; }
 [ -f "$OUT/game/ram.bin" ] || { echo "ds_boot.sh: no RAM export (host exit $ST; see $OUT/run.log)" >&2; exit 2; }
-python3 - "$OUT/game/ram.bin" "$BUILD/sonicr.elf" "$BUILD/packs.txt" <<'PY'
+python3 - "$OUT/game/ram.bin" "$BUILD/sonicr.elf" "$BUILD/packs.txt" "$KIND" <<'PY'
 import struct, subprocess, sys
 ram = open(sys.argv[1], 'rb').read()
 sym = {}
 for line in subprocess.check_output(['mipsel-none-elf-nm', sys.argv[2]], text=True).splitlines():
     f = line.split()
     if len(f) == 3: sym[f[2]] = int(f[0], 16)
-def u32(name, i=0): return struct.unpack_from('<I', ram, (sym[name] & 0x1FFFFF) + 4 * i)[0]
+def u32(name, i=0):  # a symbol the kind does not have reads as 0
+    return struct.unpack_from('<I', ram, (sym[name] & 0x1FFFFF) + 4 * i)[0] if name in sym else 0
+game = sys.argv[4] in ('game', 'gametest')  # P11 WP7: the game kinds skip the bench's CD and load tests (main.cpp)
 perf = [u32('g_srPerf', i) for i in range(13)]
 frame, done, ok, fail, crc = (u32(n) for n in ('g_srFrame', 'g_srBootDone', 'g_srPass', 'g_srFail', 'g_srCrc'))
 print('ds_boot: frames %d, boot done %d, pass %02x fail %02x, crc %08x, vertical blanks a frame %d, slow %d, '
@@ -80,8 +82,8 @@ try:
     packs = [l.split()[0] for l in open(sys.argv[3]) if l.strip()]
 except OSError:
     packs = []
-if ok != (0x3f if packs else 0x1f) or fail: bad.append('boot tests')
-for row, name in enumerate(packs):  # g_srLoad[row][0] = status, [1] = bytes, [2] read vbl, [3] check vbl (pack.hh)
+if fail or (not game and ok != (0x3f if packs else 0x1f)): bad.append('boot tests')
+for row, name in enumerate([] if game else packs):  # g_srLoad[row][0] = status, [1] = bytes, [2] read vbl, [3] check vbl (pack.hh)
     st, size, rd, ck = (u32('g_srLoad', 7 * row + k) for k in range(4))
     print('ds_boot: load %s status %d, %d bytes, read %d vbl, check %d vbl' % (name, st, size, rd, ck))
     if st != 1: bad.append('%s status %d' % (name, st))

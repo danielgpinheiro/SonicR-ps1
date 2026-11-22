@@ -397,9 +397,9 @@ def main():
         import zlib
         check_data(a.data)
         os.makedirs(a.out, exist_ok=True)
-        bank, rows, clips, log = sound.build(a.data)
+        bank, rows, clips, wavs, log = sound.build(a.data)
         if a.twice:
-            b2, _, c2, _ = sound.build(a.data)
+            b2, _, c2, _, _ = sound.build(a.data)
             same = b2 == bank and [c for c, _ in c2] == [c for c, _ in clips]
             log.append(f"determinism: {'two encodes identical' if same else 'DIFFERENT'}")
             if not same:
@@ -411,7 +411,7 @@ def main():
             write(a.out, f"RPL{i + 1}.BNK", c)
         p = os.path.join(REPO, "source/ps1/gen/srsound.h")
         with open(p, "w") as fh:
-            fh.write(sound.header_c(bank, rows, clips))
+            fh.write(sound.header_c(bank, rows, clips, wavs))
         log.append(f"{p}; SFX.BNK {len(bank)} B crc {zlib.crc32(bank) & 0xFFFFFFFF:08x}")
         if a.preview_dir:
             sound.preview(a.data, bank, rows, clips, a.preview_dir)

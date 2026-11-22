@@ -37,6 +37,20 @@ static uint32_t rd32(const unsigned char *p)
  * after conversion to 44.1 kHz 16-bit stereo, and silent samples. */
 Mix_Chunk *Mix_LoadWAV(const char *file)
 {
+#ifdef SONICR_PS1_CONSOLE
+    /* P11 WP7: the console knows every effect's length from the converter (gen/srsound.h): no header reads at boot */
+    {
+        const long known = sr_sndWavLen(file);
+        if (known >= 0) {
+            Mix_Chunk *chunk = calloc(1, sizeof(*chunk));
+            chunk->alen = (Uint32)known;
+            chunk->abuf = NULL;
+            chunk->allocated = 1;
+            chunk->volume = MIX_MAX_VOLUME;
+            return chunk;
+        }
+    }
+#endif
     FILE *f = fopen(file, "rb");
     if (!f) return NULL;
     unsigned char h[12], c[8], fmt[16];

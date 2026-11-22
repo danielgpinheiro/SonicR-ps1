@@ -119,6 +119,45 @@ static void upload(const void *data, int x, int y, int w, int h)
  * CRC. */
 static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t room, const char *what, uint32_t upTo)
 {
+    /* P11 WP7: a pack that fits the buffer is read whole (one straight CD read, the pages' rectangles are small
+     * pieces of at most RECT_BYTES that would each be a read through the 4-sector cache), then checked and uploaded
+     * from memory */
+    if (size <= room && size >= 32) {
+        if (fseek(fp, base, SEEK_SET) != 0 || fread(buf, 1, size, fp) != size) stopWith("read failed:", what);
+        const struct SrPackHeader *h = (const struct SrPackHeader *)buf;
+        if (memcmp(h->magic, "SRPK", 4) != 0 || h->version != SRPK_VERSION || h->kind != SRPK_KIND_TEX ||
+            h->size != size || h->nsec < 3 || h->nsec > SRPK_NSEC_TEX || 32 + 12u * h->nsec > size)
+            stopWith("not a texture pack:", what);
+        const struct SrSectionEntry *sec = (const struct SrSectionEntry *)(buf + 32);
+        if (memcmp(sec[0].id, "INFO", 4) || memcmp(sec[1].id, "RECT", 4) || memcmp(sec[2].id, "PIXL", 4))
+            stopWith("sections:", what);
+        if (sec[0].size != sizeof(struct SrTexInfo) || sec[0].offset + sec[0].size > size ||
+            sec[1].offset + sec[1].size > size)
+            stopWith("head:", what);
+        static const uint8_t zero[4];
+        uint32_t crc = sr_crc32(buf, 16, 0);
+        crc = sr_crc32(zero, 4, crc);
+        crc = sr_crc32(buf + 20, size - 20, crc);
+        if (crc != h->crc) stopWith("CRC:", what);
+        const uint32_t nrects = ((const struct SrTexInfo *)(buf + sec[0].offset))->nrects;
+        if (sec[1].size != nrects * sizeof(struct SrRect)) stopWith("rectangles:", what);
+        const struct SrRect *rects = (const struct SrRect *)(buf + sec[1].offset);
+        for (uint32_t i = 0; i < nrects && i < upTo; i++) {
+            const struct SrRect r = rects[i];
+            const uint32_t bytes = 2u * r.w * r.h;
+            if (r.offset < sec[2].offset || r.offset + bytes > size || r.w == 0 || r.x + r.w > 1024 || r.y + r.h > 512 ||
+                (r.offset & 1))
+                stopWith("rectangle:", what);
+            uint8_t *src = buf + r.offset;
+            if (r.offset & 2) { /* the GPU DMA reads words: slide the rows 2 bytes down (over bytes already used) */
+                memmove(src - 2, src, bytes);
+                src -= 2;
+            }
+            invalidate(r.x, r.y, r.w, r.h);
+            upload(src, r.x, r.y, r.w, r.h);
+        }
+        return;
+    }
     if (fseek(fp, base, SEEK_SET) != 0 || fread(buf, 1, 32, fp) != 32) stopWith("read failed:", what);
     const struct SrPackHeader *h = (const struct SrPackHeader *)buf;
     if (memcmp(h->magic, "SRPK", 4) != 0 || h->version != SRPK_VERSION || h->kind != SRPK_KIND_TEX || h->size != size ||
@@ -257,6 +296,22 @@ static void bufGet(const char *what)
 
 static void bufPut(void) {}
 
+/* P11 WP7: the stream buffer for the texture packs. Past the overlay's code (front.ld: from 192 KiB, about 79 KiB)
+ * the claimed arena is free, so the packs stream through all of it: each piece is one read through the CD's 4-sector
+ * cache plus one straight read, and the per-read seek and pause dominate (UI.PAK: 78 reads of 4 sectors at a cold
+ * boot with the 16 KiB buffer). The lists' 16 KiB buffer stays the fallback. */
+extern uint8_t __sr_front_end[]; /* front.ld */
+static uint8_t *streamBuf(uint32_t *room)
+{
+    uint8_t *const b = (uint8_t *)(((uintptr_t)__sr_front_end + 2047) & ~(uintptr_t)2047);
+    if (s_arenaEnd && b + 4 * STREAM_ROOM <= s_arenaEnd) {
+        *room = (uint32_t)(s_arenaEnd - b);
+        return b;
+    }
+    *room = s_room;
+    return s_buf;
+}
+
 /* the directory of UI.PAK (slot 0) and of the language's UI_<LANG>.PAK (slot 1): read and checked when first
  * needed (set = 0 for UI.PAK, 1 + language) */
 
@@ -317,9 +372,11 @@ static void ensure(int page)
     const struct SrUiEntry *e = dirEntry(set, page, path, sizeof(path));
     if (!e) stopWith("page not in", path);
     bufGet(p->name);
+    uint32_t sroom;
+    uint8_t *const sb = streamBuf(&sroom);
     FILE *fp = fopen(path, "rb");
     if (!fp) stopWith("no", path);
-    streamTex(fp, (long)e->offset, e->size, s_buf, s_room, p->name, 0xFFFFFFFFu);
+    streamTex(fp, (long)e->offset, e->size, sb, sroom, p->name, 0xFFFFFFFFu);
     fclose(fp);
     bufPut();
     s_inVram[page] = 1, s_vramLang[page] = (uint8_t)g_srUiLang;
@@ -342,11 +399,13 @@ static void ensureScene(void)
 {
     if (s_sceneInVram) return;
     bufGet("FRTEX.PAK");
+    uint32_t sroom;
+    uint8_t *const sb = streamBuf(&sroom);
     FILE *fp = fopen("UI/FRTEX.PAK", "rb");
     if (!fp) stopWith("no", "UI/FRTEX.PAK");
     fseek(fp, 0, SEEK_END);
     const long size = ftell(fp);
-    streamTex(fp, 0, (uint32_t)size, s_buf, s_room, "FRTEX.PAK", 0xFFFFFFFFu);
+    streamTex(fp, 0, (uint32_t)size, sb, sroom, "FRTEX.PAK", 0xFFFFFFFFu);
     fclose(fp);
     bufPut();
     s_sceneInVram = 1;
@@ -363,11 +422,13 @@ static void ensurePlayers(void)
 {
     if (s_playersInVram) return;
     bufGet("SHR.PAK");
+    uint32_t sroom;
+    uint8_t *const sb = streamBuf(&sroom);
     FILE *fp = fopen("CHR/SHR.PAK", "rb");
     if (!fp) stopWith("no", "CHR/SHR.PAK");
     fseek(fp, 0, SEEK_END);
     const long size = ftell(fp);
-    streamTex(fp, 0, (uint32_t)size, s_buf, s_room, "SHR.PAK", SHR_PLAYER_RECTS);
+    streamTex(fp, 0, (uint32_t)size, sb, sroom, "SHR.PAK", SHR_PLAYER_RECTS);
     fclose(fp);
     bufPut();
     s_playersInVram = 1;
@@ -991,7 +1052,9 @@ static void resultsLoad(void)
     fseek(fp, 0, SEEK_END);
     const long tsize = ftell(fp);
     s_sceneInVram = 0;
-    streamTex(fp, 0, (uint32_t)tsize, s_buf, s_room, path, 0xFFFFFFFFu);
+    uint32_t sroom;
+    uint8_t *const sb = streamBuf(&sroom);
+    streamTex(fp, 0, (uint32_t)tsize, sb, sroom, path, 0xFFFFFFFFu);
     fclose(fp);
     snprintf(s_resName, sizeof(s_resName), "RES%d%c", course, var);
 }
