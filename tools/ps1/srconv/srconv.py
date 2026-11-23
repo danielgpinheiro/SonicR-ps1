@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""srconv: the PC data of Sonic R -> the packs the PlayStation disc holds (P04-A: courses, textures, skies).
+"""srconv: the PC data of Sonic R -> the packs the PlayStation disc holds (P04: courses, textures, skies, racers,
+sound, the front end).
 
-usage: srconv.py all    [--data DIR] [--out DIR]     every course: geometry, texture and sky packs + hashes
+usage: srconv.py all [--twice] [--data DIR] [--out DIR]   the whole game: camera paths it lacks (campath.py), every
+                                                          course, then chars, sound, ui + hashes
        srconv.py course N [--data DIR] [--out DIR]   one course (1-5)
        srconv.py check  [--out DIR] [--data DIR]     re-read every pack and compare with the source
        srconv.py vram   [--out DIR] [--map]          VRAM rectangles of every course and variant, overlap check
@@ -16,7 +18,9 @@ usage: srconv.py all    [--data DIR] [--out DIR]     every course: geometry, tex
 
 Inputs: the user's data (default ../SonicR_Data from the repository root, verified by tools/ps1/check_data.sh).
 Outputs: build/ps1data/ (ignored by git): CRSn.PAK, TEXnN.PAK / TEXnS.PAK, SKYnTW.PAK (T = D day, N night,
-X sunrise/sunset; W = C clear, R rain, S snow), layout_n.json, hashes.txt. Nothing here is committed: game data.
+X sunrise/sunset; W = C clear, R rain, S snow), layout_n.json, the chars / sound / ui packs and banks, hashes.txt
+(every .PAK and .BNK). Nothing here is committed: game data. The generated headers in source/ps1/gen are.
+The disc's file list is tools/ps1/mkdisc.sh's (P04-B, docs/ps1/p04b-report.md), not a converter step.
 """
 import argparse
 import hashlib
@@ -38,6 +42,10 @@ import check  # noqa: E402
 import impostor as I  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "../../.."))
+# Courses whose pack carries an impostor page (P05d, D22/D23): it is built from CAMn.BIN in the output folder, the
+# oracle's camera over lap 1 (tools/ps1/campath.py; mkdisc.sh puts it on the disc). `all` makes a missing one first.
+# The other courses get theirs with their camera paths (P12).
+IMPOSTOR_COURSES = (1,)
 FLAT_SPREAD = 16      # P02 / G1: a face is drawn flat when its four colours differ by <= 16 of 255
 
 
@@ -304,7 +312,7 @@ def write(out, name, blob):
 def hashes(out):
     rows = []
     for n in sorted(os.listdir(out)):
-        if n.endswith(".PAK"):
+        if n.endswith((".PAK", ".BNK")):
             rows.append(f"{hashlib.sha256(open(os.path.join(out, n), 'rb').read()).hexdigest()}  {n}")
     with open(os.path.join(out, "hashes.txt"), "w") as fh:
         fh.write("\n".join(rows) + "\n")
@@ -331,6 +339,102 @@ def check_data(data):
         sys.exit(f"srconv: the data folder does not match the manifest:\n{r.stdout}{r.stderr}")
 
 
+def run_courses(a, ids):
+    lines = []
+
+    def log(s):
+        print(s, flush=True)
+        lines.append(s)
+    for cid in ids:
+        convert(cid, a.data, a.out, log)
+    for r in hashes(a.out):
+        log(r)
+    with open(os.path.join(a.out, "srconv.log"), "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+
+
+def run_chars(a):
+    """racer packs CHR0-9.PAK, the shared pages SHR.PAK and the race's icons (P08, P11). True when it passed."""
+    import chars
+    lines = []
+
+    def log(s):
+        print(s, flush=True)
+        lines.append(s)
+    fails = chars.convert(a.data, a.out, log, write)
+    with open(os.path.join(a.out, "srconv_chars.log"), "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    return not fails
+
+
+def run_sound(a):
+    """effects bank SFX.BNK, replay clips RPL1-6.BNK, gen/srsound.h (P10). True when it passed."""
+    import sound
+    import zlib
+    bank, rows, clips, wavs, log = sound.build(a.data)
+    if a.twice:
+        b2, _, c2, _, _ = sound.build(a.data)
+        same = b2 == bank and [c for c, _ in c2] == [c for c, _ in clips]
+        log.append(f"determinism: {'two encodes identical' if same else 'DIFFERENT'}")
+        if not same:
+            print("\n".join(log))
+            return False
+    ok = sound.check(bank, clips, log)
+    write(a.out, "SFX.BNK", bank)
+    for i, (c, _) in enumerate(clips):
+        write(a.out, f"RPL{i + 1}.BNK", c)
+    p = os.path.join(REPO, "source/ps1/gen/srsound.h")
+    with open(p, "w") as fh:
+        fh.write(sound.header_c(bank, rows, clips, wavs))
+    log.append(f"{p}; SFX.BNK {len(bank)} B crc {zlib.crc32(bank) & 0xFFFFFFFF:08x}")
+    if a.preview_dir:
+        sound.preview(a.data, bank, rows, clips, a.preview_dir)
+        log.append(f"listening set in {a.preview_dir}")
+    print("\n".join(log))
+    with open(os.path.join(a.out, "srconv_sound.log"), "w") as fh:
+        fh.write("\n".join(log) + "\n")
+    return bool(ok)
+
+
+def run_ui(a):
+    """the front end: UI.PAK, UI_<LANG>.PAK, gen/srui.h, FRONT.PAK + FRTEX.PAK, TITLE.PAK, RES / RTX (P11). True
+    when it passed."""
+    import ui
+    import front
+    files, dep, log = ui.build(a.data)
+    if a.twice:
+        ui._qcache.clear()
+        files2, _, _ = ui.build(a.data)
+        same = files2 == files
+        log.append(f"determinism: {'two builds identical' if same else 'DIFFERENT'}")
+        if not same:
+            print("\n".join(log))
+            return False
+    bad = ui.check(a.data, files, dep)
+    ffiles, scenes, flog = front.build(a.data, course_pack, lambda c, lay, vi, d: tex_pack(c, lay, vi, d), dep)
+    if a.twice:
+        ff2, _, _ = front.build(a.data, course_pack, lambda c, lay, vi, d: tex_pack(c, lay, vi, d), dep)
+        log.append(f"determinism (scenes): {'two builds identical' if ff2 == ffiles else 'DIFFERENT'}")
+        bad += [] if ff2 == ffiles else ["scenes differ between two builds"]
+    log += flog
+    bad += front.check(ffiles, scenes)
+    tnotes, tbad = front.texel_check(a.data, ffiles, scenes, files)
+    log += tnotes
+    bad += tbad
+    files.update(ffiles)
+    for n, b in files.items():
+        write(a.out, n, b)
+    p = os.path.join(REPO, "source/ps1/gen/srui.h")
+    with open(p, "w") as fh:
+        fh.write(ui.header_c(dep))
+    log.append(p)
+    log += [f"FAIL {b}" for b in bad] or ["check: PASS (texels, keys, CLUTs, homes of every screen)"]
+    print("\n".join(log))
+    with open(os.path.join(a.out, "srconv_ui.log"), "w") as fh:
+        fh.write("\n".join(log) + "\n")
+    return not bad
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd")
@@ -341,7 +445,7 @@ def main():
     ap.add_argument("--pose", type=int, default=0, help="preview: row of tests/ps1/poses/courseN.csv")
     ap.add_argument("--far", type=int, default=60, help="preview: far distance in %% of the pose's")
     ap.add_argument("--png", help="preview: output picture (game pixels: scratch directory only)")
-    ap.add_argument("--twice", action="store_true", help="sound: encode twice and compare (determinism)")
+    ap.add_argument("--twice", action="store_true", help="all, sound, ui: build twice and compare (determinism)")
     ap.add_argument("--preview-dir", dest="preview_dir", help="sound: decoded WAVs to listen to (scratch directory only)")
     a = ap.parse_args()
     a.n = int(a.rest[0]) if a.rest and a.cmd in ("course", "preview") else None
@@ -363,100 +467,40 @@ def main():
     if a.cmd == "doc":
         print(F.doc_tables())
         return
-    if a.cmd in ("all", "course"):
+    if a.cmd == "course":
         check_data(a.data)
         os.makedirs(a.out, exist_ok=True)
-        ids = [a.n] if a.cmd == "course" else sorted(C.COURSES)
-        lines = []
-
-        def log(s):
-            print(s, flush=True)
-            lines.append(s)
-        for cid in ids:
-            convert(cid, a.data, a.out, log)
-        for r in hashes(a.out):
-            log(r)
-        with open(os.path.join(a.out, "srconv.log"), "w") as fh:
-            fh.write("\n".join(lines) + "\n")
+        run_courses(a, [a.n])
         return
+    if a.cmd == "all":
+        check_data(a.data)
+        os.makedirs(a.out, exist_ok=True)
+        t0 = time.time()
+        for cid in IMPOSTOR_COURSES:  # the impostor page needs the oracle's camera over lap 1 (P05d)
+            cam = os.path.join(a.out, f"CAM{cid}.BIN")
+            if not os.path.exists(cam):
+                r = subprocess.run([sys.executable, "-I", os.path.join(REPO, "tools/ps1/campath.py"), "--course",
+                                    str(cid), "--out", cam])
+                if r.returncode:
+                    sys.exit(f"srconv all: campath.py --course {cid} failed")
+        run_courses(a, sorted(C.COURSES))
+        steps = [("chars", run_chars(a)), ("sound", run_sound(a)), ("ui", run_ui(a))]
+        rows = hashes(a.out)
+        print(f"srconv all: {len(rows)} packs and banks in {time.time() - t0:.0f} s; "
+              + ", ".join(f"{n} {'ok' if ok else 'FAIL'}" for n, ok in steps), flush=True)
+        sys.exit(0 if all(ok for _, ok in steps) else 1)
     if a.cmd == "chars":
-        import chars
         check_data(a.data)
         os.makedirs(a.out, exist_ok=True)
-        lines = []
-
-        def log(s):
-            print(s, flush=True)
-            lines.append(s)
-        fails = chars.convert(a.data, a.out, log, write)
-        with open(os.path.join(a.out, "srconv_chars.log"), "w") as fh:
-            fh.write("\n".join(lines) + "\n")
-        sys.exit(1 if fails else 0)
+        sys.exit(0 if run_chars(a) else 1)
     if a.cmd == "sound":
-        import sound
-        import zlib
         check_data(a.data)
         os.makedirs(a.out, exist_ok=True)
-        bank, rows, clips, wavs, log = sound.build(a.data)
-        if a.twice:
-            b2, _, c2, _, _ = sound.build(a.data)
-            same = b2 == bank and [c for c, _ in c2] == [c for c, _ in clips]
-            log.append(f"determinism: {'two encodes identical' if same else 'DIFFERENT'}")
-            if not same:
-                print("\n".join(log))
-                sys.exit(1)
-        ok = sound.check(bank, clips, log)
-        write(a.out, "SFX.BNK", bank)
-        for i, (c, _) in enumerate(clips):
-            write(a.out, f"RPL{i + 1}.BNK", c)
-        p = os.path.join(REPO, "source/ps1/gen/srsound.h")
-        with open(p, "w") as fh:
-            fh.write(sound.header_c(bank, rows, clips, wavs))
-        log.append(f"{p}; SFX.BNK {len(bank)} B crc {zlib.crc32(bank) & 0xFFFFFFFF:08x}")
-        if a.preview_dir:
-            sound.preview(a.data, bank, rows, clips, a.preview_dir)
-            log.append(f"listening set in {a.preview_dir}")
-        print("\n".join(log))
-        with open(os.path.join(a.out, "srconv_sound.log"), "w") as fh:
-            fh.write("\n".join(log) + "\n")
-        sys.exit(0 if ok else 1)
+        sys.exit(0 if run_sound(a) else 1)
     if a.cmd == "ui":
-        import ui
         check_data(a.data)
         os.makedirs(a.out, exist_ok=True)
-        files, dep, log = ui.build(a.data)
-        if a.twice:
-            ui._qcache.clear()
-            files2, _, _ = ui.build(a.data)
-            same = files2 == files
-            log.append(f"determinism: {'two builds identical' if same else 'DIFFERENT'}")
-            if not same:
-                print("\n".join(log))
-                sys.exit(1)
-        bad = ui.check(a.data, files, dep)
-        import front
-        ffiles, scenes, flog = front.build(a.data, course_pack, lambda c, lay, vi, d: tex_pack(c, lay, vi, d), dep)
-        if a.twice:
-            ff2, _, _ = front.build(a.data, course_pack, lambda c, lay, vi, d: tex_pack(c, lay, vi, d), dep)
-            log.append(f"determinism (scenes): {'two builds identical' if ff2 == ffiles else 'DIFFERENT'}")
-            bad += [] if ff2 == ffiles else ["scenes differ between two builds"]
-        log += flog
-        bad += front.check(ffiles, scenes)
-        tnotes, tbad = front.texel_check(a.data, ffiles, scenes, files)
-        log += tnotes
-        bad += tbad
-        files.update(ffiles)
-        for n, b in files.items():
-            write(a.out, n, b)
-        p = os.path.join(REPO, "source/ps1/gen/srui.h")
-        with open(p, "w") as fh:
-            fh.write(ui.header_c(dep))
-        log.append(p)
-        log += [f"FAIL {b}" for b in bad] or ["check: PASS (texels, keys, CLUTs, homes of every screen)"]
-        print("\n".join(log))
-        with open(os.path.join(a.out, "srconv_ui.log"), "w") as fh:
-            fh.write("\n".join(log) + "\n")
-        sys.exit(1 if bad else 0)
+        sys.exit(0 if run_ui(a) else 1)
     if a.cmd == "check":
         import check
         sys.exit(check.run(a.data, a.out))

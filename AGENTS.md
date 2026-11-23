@@ -143,7 +143,7 @@ python3 tools/ps1/census_cost.py           # the sweep priced with the workspace
 python3 -I tools/ps1/texcensus.py report   # texture cells used, 4-bit / 8-bit; json OUT for vramplan.py --check
 tools/ps1/check_link.sh                    # MIPS size of the shared code and its soft-float call sites
 python3 -I tools/ps1/grdcheck.py           # racer lighting tables: size and error of smaller storage forms
-python3 -I tools/ps1/srconv/srconv.py all  # the converter: every course, texture and sky pack -> build/ps1data (about 20 s)
+python3 -I tools/ps1/srconv/srconv.py all [--twice]  # the converter, whole game: camera paths, courses, chars, sound, ui -> build/ps1data (about 1 min)
 python3 -I tools/ps1/srconv/srconv.py check   # every pack against the source: logic data byte for byte, texels, limits
 python3 -I tools/ps1/srconv/srconv.py vram --map   # VRAM plan of every course and variant, overlap check
 python3 -I tools/ps1/srconv/srconv.py preview 1 --pose 0 --png $SCRATCH/p.png  # host picture of the packs (game pixels: scratch only)
