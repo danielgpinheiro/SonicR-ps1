@@ -1,7 +1,8 @@
 # The effects in SPU RAM (P10)
 
-Status: WP0 census 2026-11-20; the bank is on the console since WP2 (`docs/ps1/p10-report.md`); the rate list is
-proposed and waits for the user's listening (WP1).
+Status: WP0 census 2026-11-20; the bank is on the console since WP2 (`docs/ps1/p10-report.md`); the rate list was
+proposed for the user's listening (WP1); the answer (2026-11-23, plan D40): the effects sound muffled, so this list
+and the bank are reworked in P12b WP4.
 Made by `tools/ps1/sndcensus.py` (slot table of `sound/sfx_sdl.c`, the WAV headers, the source's calls, the oracle's
 sound logs in `build/twin/ref/<hash>/*.sound`).
 
@@ -108,7 +109,7 @@ sound logs in `build/twin/ref/<hash>/*.sound`).
 - With the largest clip at 11.025 kHz (REPLAY4, 45.5 KiB) and a 4 KiB margin, the effects get 458.5 KiB: about
   95 KiB must go.
 
-## Rate list (proposed; the user listens before it is final)
+## Rate list (P10; reworked in P12b WP4, plan D40)
 
 The six longest effects at 11.025 kHz, every other one at its source rate:
 

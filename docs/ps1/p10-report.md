@@ -1,8 +1,8 @@
 # P10 report — audio: SPU effects, CD audio music, the replay commentary
 
-Status: engineering done 2026-11-20 (WP0–WP4; port `e480bbf` … this report's commit). Two answers stay with the
-user: the listening (the 11.025 kHz list of WP1, the captures below) and the memory reserve of courses 4–5, which is
-at D31's line (6.96 %, "Memory").
+Status: engineering done 2026-11-20 (WP0–WP4; port `e480bbf` … this report's commit). The listening was answered
+2026-11-23 (plan D40): the CD music is fine; the effects sound muffled and are reworked in P12b WP4
+(`PS1/docs/ports/sonic-r/execution/p12b-play-test-fixes.md`). The reserve of courses 4–5 is P11's 7.2 % (D37).
 Scope: brief `PS1/docs/ports/sonic-r/execution/p10-audio.md`, plan `PS1/docs/ports/sonic-r/77-sonic-r-ps1-port-plan.md`
 (D11, D12, D31, D35, D36), the P10 plan of 2026-11-20. Tables: `docs/ps1/sfx-banks.md` (effects, SPU RAM),
 `docs/ps1/music-map.md` (tracks).
