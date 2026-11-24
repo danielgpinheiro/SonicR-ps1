@@ -575,7 +575,7 @@ void RenderCharacterOnPodium(int xOff, int yOff, int zOffset, int angleC, int an
     const int c = player->_unk_0x1E0;
     int keep = 0;
     for (int i = 0; i < g_srFrontPodiumBuilding; i++) keep |= 1 << s_podC[i];
-    const struct SrRacerModel *m = sr_racersMenuModel(c, keep);
+    const struct SrRacerModel *m = sr_racersMenuModel(c, keep, g_srPodiumRoster); /* character select (P12b WP2) */
     if (!m) return;
     const int sinC = g_sinTable[angleC & 0xFFF] >> 4, cosC = g_cosTable[angleC & 0xFFF] >> 4;
     const int sinD = g_sinTable[angleD & 0xFFF] >> 4, cosD = g_cosTable[angleD & 0xFFF] >> 4;

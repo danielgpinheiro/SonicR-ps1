@@ -27,6 +27,7 @@ extern int g_lightingPhaseGlobal;
 extern int g_weatherR, g_weatherG, g_weatherB;
 
 static uint8_t *s_block;
+int g_srPodiumRoster; /* P12b WP2: set by screen_charsel.c around its podium (SONICR_PS1_CONSOLE) */
 static struct SrRacerModel s_model[SR_RACER_MODELS];
 static int s_setKey = -1;
 static uint32_t s_setGen;
@@ -61,7 +62,31 @@ static void tint(uint16_t *t, uint32_t n, int wr, int wg, int wb)
     }
 }
 
-/* A racer pack's file size and the bytes the console keeps (INFO usedw: up to the end of the last section) */
+/* The bytes of a racer pack the console keeps (INFO usedw: up to the end of the last section), from its first 256
+ * bytes and its file size */
+static uint32_t usedOf(const uint8_t *head, uint32_t n, int c)
+{
+    uint32_t s = 0;
+    const struct SrCharInfo *info = (const struct SrCharInfo *)sr_packSection(head, SRPK_ID('I', 'N', 'F', 'O'), &s);
+    if (!info || s != sizeof(*info) || (const uint8_t *)(info + 1) > head + 256 || n == 0 || 4u * info->usedw > n ||
+        4u * info->usedw < 256)
+        stopWith("bad header:", c, SR_PK_TABLE);
+    return 4u * info->usedw;
+}
+
+static uint32_t fileBytes(int c)
+{
+    char path[20];
+    snprintf(path, sizeof(path), "CHR/CHR%d.PAK", c);
+    FILE *fp = fopen(path, "rb");
+    if (!fp) stopWith("no", c, SR_PK_ABSENT);
+    fseek(fp, 0, SEEK_END);
+    const long n = ftell(fp);
+    fclose(fp);
+    return n > 0 ? (uint32_t)n : 0;
+}
+
+/* A racer pack's file size and the bytes the console keeps */
 static uint32_t packSizes(int c, uint32_t *used)
 {
     char path[20];
@@ -73,12 +98,7 @@ static uint32_t packSizes(int c, uint32_t *used)
     fseek(fp, 0, SEEK_END);
     const long n = ftell(fp);
     fclose(fp);
-    uint32_t s = 0;
-    const struct SrCharInfo *info = (const struct SrCharInfo *)sr_packSection(head, SRPK_ID('I', 'N', 'F', 'O'), &s);
-    if (!info || s != sizeof(*info) || (const uint8_t *)(info + 1) > head + sizeof(head) || n <= 0 ||
-        4u * info->usedw > (uint32_t)n || 4u * info->usedw < sizeof(head))
-        stopWith("bad header:", c, SR_PK_TABLE);
-    *used = 4u * info->usedw;
+    *used = usedOf(head, n > 0 ? (uint32_t)n : 0, c);
     return (uint32_t)n;
 }
 
@@ -104,7 +124,43 @@ void sr_racersLoad(void)
     sr_cdaHoldPop(held);
 }
 
-static void racersRead(int key)
+#ifdef SONICR_ORACLE
+/* P12b WP2 (gametest): the block's reads: count, bytes, vertical blanks in all, the longest; then the menu's
+ * (sr_racersMenuModel) count, bytes, vertical blanks */
+volatile uint32_t g_srRacerReads[8];
+uint32_t sr_consoleLiveFrames(void);
+#endif
+static void racersReadTimed(int key, int menu, int whole);
+static void racersRead(int key) { racersReadTimed(key, 0, 0); }
+
+static void racersReadOnce(int key, int whole);
+static void racersReadTimed(int key, int menu, int whole)
+{
+#ifdef SONICR_ORACLE
+    const uint32_t t0 = sr_consoleLiveFrames();
+#endif
+    racersReadOnce(key, whole);
+#ifdef SONICR_ORACLE
+    const uint32_t t = sr_consoleLiveFrames() - t0;
+    g_srRacerReads[0] = g_srRacerReads[0] + 1;
+    g_srRacerReads[1] = g_srRacerReads[1] + s_blockBytes;
+    g_srRacerReads[2] = g_srRacerReads[2] + t;
+    if (t > g_srRacerReads[3]) g_srRacerReads[3] = t;
+    if (menu) {
+        g_srRacerReads[4] = g_srRacerReads[4] + 1;
+        g_srRacerReads[5] = g_srRacerReads[5] + s_blockBytes;
+        g_srRacerReads[6] = g_srRacerReads[6] + t;
+        if (t > g_srRacerReads[7]) g_srRacerReads[7] = t;
+    }
+#else
+    (void)menu;
+#endif
+}
+
+/* whole (P12b WP2, the menus): each pack read whole, in disc order (mkdisc.sh puts CHR0..CHR9 one after another), with
+ * no header read first (a seek each); the block is sized by the files and trimmed in place to the bytes kept. The
+ * race's set keeps the exact size (its heap peak is the D31 reserve). */
+static void racersReadOnce(int key, int whole)
 {
     free(s_block);
     s_block = NULL;
@@ -113,8 +169,13 @@ static void racersRead(int key)
     uint32_t size[SR_RACER_MODELS], used[SR_RACER_MODELS], total = 0;
     for (int c = 0; c < SR_RACER_MODELS; c++) {
         if (!(key >> c & 1)) continue;
-        size[c] = packSizes(c, &used[c]);
-        total += used[c];
+        if (whole) {
+            size[c] = fileBytes(c);
+            total += size[c];
+        } else {
+            size[c] = packSizes(c, &used[c]);
+            total += used[c];
+        }
     }
     if (!total) return;
     s_block = (uint8_t *)malloc(total);
@@ -126,8 +187,11 @@ static void racersRead(int key)
         if (!(key >> c & 1)) continue;
         snprintf(path, sizeof(path), "CHR/CHR%d.PAK", c);
         FILE *fp = fopen(path, "rb");
-        if (!fp || fread(at, 1, used[c], fp) != used[c]) stopWith("read failed:", c, SR_PK_READ);
+        const uint32_t want = whole ? size[c] : used[c];
+        if (!fp || fread(at, 1, want, fp) != want) stopWith("read failed:", c, SR_PK_READ);
         fclose(fp);
+
+        if (whole) used[c] = usedOf(at, size[c], c);
         uint32_t st = sr_packCheckRead(at, used[c], size[c], SRPK_KIND_CHAR);
         if (st != SR_PK_OK) stopWith("check failed:", c, st);
         struct SrRacerModel *m = &s_model[c];
@@ -142,6 +206,11 @@ static void racersRead(int key)
         tint(m->light, (uint32_t)m->info->nverts * 32u, g_trackId == 5 ? 0 : g_weatherR, g_trackId == 5 ? 0 : g_weatherG,
              g_trackId == 5 ? 0 : g_weatherB);
         at += used[c];
+    }
+    if (whole) { /* the padding past each pack's kept bytes is gone: trim the tail (nugget shrinks in place) */
+        const uint32_t keep = (uint32_t)(at - s_block);
+        if (realloc(s_block, keep) != s_block) stopWith("racer block moved, set", key, keep);
+        s_blockBytes = keep;
     }
 }
 
@@ -169,14 +238,59 @@ const struct SrRacerModel *sr_racersModel(int c)
     return c >= 0 && c < SR_RACER_MODELS && s_model[c].info ? &s_model[c] : NULL;
 }
 
-const struct SrRacerModel *sr_racersMenuModel(int c, int keep)
+/* P12b WP2: the heap a menu read leaves for the rest of the front end (its other allocations; measured over the menu
+ * logs: docs/ps1/p12b-report.md) */
+#define SR_MENU_SPARE (64u * 1024u)
+
+
+/* whether `bytes` and the spare fit the heap now (the block is freed first) */
+static int heapFits(uint32_t bytes)
+{
+    void *p = malloc(bytes + SR_MENU_SPARE);
+    if (!p) return 0;
+    free(p);
+    return 1;
+}
+
+/* a racer character select can show: the cursor stops on unlocked ones (g_charUnlockTable 2, slots 0-8,
+ * screen_charsel.c), Super Sonic (9) once every racer is unlocked (CharSelSuperSonicToggle) */
+static int selectable(int n) { return n == 9 ? g_allCharsUnlocked == 2 : g_charUnlockTable[n] == 2; }
+
+/* P12b WP2: the set a menu reads when a racer is missing: the ones this frame shows (`want`) and every racer it can
+ * show (selectable) the heap holds with SR_MENU_SPARE left, nearest to c first, so moving the
+ * cursor reads nothing (P11 read the block again at each move: about 1 s each on the progress disc) */
+static int menuSet(int c, int want)
+{
+    free(s_block); /* the podiums no longer point into it (sr_frontRacersMoving) */
+    s_block = NULL;
+    s_blockBytes = 0;
+    memset(s_model, 0, sizeof(s_model));
+    uint32_t total = 0;
+    for (int n = 0; n < SR_RACER_MODELS; n++)
+        if (want >> n & 1) total += fileBytes(n);
+    for (int d = 1; d < SR_RACER_MODELS; d++)
+        for (int k = 0; k < 2; k++) {
+            const int n = k ? c + d : c - d;
+            if (n < 0 || n >= SR_RACER_MODELS || (want >> n & 1) || !selectable(n)) continue;
+            const uint32_t b = fileBytes(n);
+            if (!heapFits(total + b)) continue;
+            want |= 1 << n;
+            total += b;
+        }
+    return want;
+}
+
+const struct SrRacerModel *sr_racersMenuModel(int c, int keep, int all)
 {
     if (c < 0 || c >= SR_RACER_MODELS) return NULL;
     if (s_model[c].info) return &s_model[c];
-    const int key = (keep | 1 << c) & ((1 << SR_RACER_MODELS) - 1);
     sr_frontRacersMoving(); /* game/front.c: the presented podiums point into the block about to be freed */
     const int held = sr_cdaHoldPush();
-    racersRead(key);
+    const int want = (keep | 1 << c) & ((1 << SR_RACER_MODELS) - 1);
+    /* the screen's first racer reads alone (as quick as P11: nothing more if the player never moves); the first move
+     * reads every racer the screen can show, so later moves read nothing */
+    const int key = all && s_setKey == -2 ? menuSet(c, want) : want;
+    racersReadTimed(key, 1, key != want); /* whole files for the roster read only (measured: docs/ps1/p12b-report.md) */
     sr_cdaHoldPop(held);
     s_setKey = -2;
     return sr_racersModel(c);

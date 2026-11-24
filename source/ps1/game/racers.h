@@ -45,7 +45,10 @@ int sr_racersFrame(struct SrRacerDraw *out, int farDepth8);
 uint32_t sr_racersBytes(void);
 const uint8_t *sr_coursePack(uint32_t *generation);
 /* P11: a racer model in the menus, loaded with `keep` (a key of models to keep) when not in the block; NULL if none */
-const struct SrRacerModel *sr_racersMenuModel(int c, int keep);
+/* P12b WP2: all = 1 on character select (every racer it can show, in one read: screen_charsel.c sets
+ * g_srPodiumRoster around its podium), 0 on the other screens (only what is missing) */
+extern int g_srPodiumRoster;
+const struct SrRacerModel *sr_racersMenuModel(int c, int keep, int all);
 void sr_racersDropMenu(void); /* P11: before a race loads */
 const struct SrRacerModel *sr_racersModel(int c);
 void sr_frontRacersMoving(void); /* game/front.c */

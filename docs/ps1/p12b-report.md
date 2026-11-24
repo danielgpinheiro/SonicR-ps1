@@ -1,6 +1,6 @@
 # P12b report: play-test fixes
 
-Status: in progress (2026-11-23, fully autonomous): WP0 and WP1 done; WP2–WP5 next.
+Status: in progress (2026-11-23, fully autonomous): WP0–WP2 done; WP3–WP5 next.
 Brief: `PS1/docs/ports/sonic-r/execution/p12b-play-test-fixes.md`. Plan decisions: D39, D40, D42.
 
 The user played the progress disc (port `8496f159`) and found five things: the start-line flag's green background,
@@ -82,3 +82,44 @@ The PC draws `g_particleArray` on the title (`TitleScreen` → `DrawOtherParticl
 **Evidence.** `menu_tour` frames f240–f360 beside REFPIC: the sparkles land where the game's do, at the same size
 and blend (frames 300 and 330 match sparkle for sparkle). The trace is unchanged: `menu_tour` PASS, every log PASS,
 and the twin passes.
+
+## WP2: character select without a read per move
+
+**Before.** Each Left / Right read the block again (`sr_racersMenuModel` → `racersRead(keep | 1 << c)`): the kept
+racers and the new one, each with a header read first. `menu_tour` (four moves): 5 reads, 215 KiB, 633 vertical
+blanks in all, the longest 157 (2.6 s).
+
+**Now** (`game/racers.c`):
+- the screen's first racer is read alone, as before (nothing more if the player never moves);
+- the first move reads every racer character select can show in one pass: the shown ones, then each unlocked one
+  (`g_charUnlockTable` 2; Super Sonic is slot 9), nearest to the cursor first, while the heap keeps 64 KiB spare
+  (`SR_MENU_SPARE`) for the rest of the front end;
+- that roster read takes each pack whole, in disc order (CHR0–CHR9 are already next to each other on the disc), with
+  no header read first, then trims the block in place (nugget's `realloc` shrinks without moving: checked);
+- later moves read nothing;
+- only character select reads the roster: `screen_charsel.c` sets `g_srPodiumRoster` around its podium call (under
+  `SONICR_PS1_CONSOLE`). The other podium screens (the results, the credits, the other `screen_misc.c` screens) keep
+  P11's rule: only a missing racer is read (after a race its set is in the block);
+- the race's own set keeps the exact-size read (its heap peak is the D31 reserve) and still drops the menu block
+  first (`sr_racersDropMenu`).
+
+| Log (DuckStation SCPH-101, gametest) | Before: menu reads, KiB, vertical blanks | Now |
+|---|---|---|
+| `menu_tour` (open + four moves) | 5, 215, 633 (longest 157) | 2, 205, 203 (the roster read 172, then 0 per move) |
+
+`menu_credits` is unchanged by WP2 (8 menu reads, 592 KiB, the same as before it: P11's rule, one racer missing per
+credits page) and its heap peak is the same 340.9 KiB; `menu_results` reads 1 missing racer (35 KiB, 31 vertical
+blanks).
+
+The code costs 2.0 KiB of resident image (the release heap room 397.5 → 395.5 KiB): counted in WP3's reserve.
+
+On a fresh save the roster is the four unlocked racers plus whichever is shown (170 KiB). The menu's heap peak is
+242.5 KiB of 346.4 in the gametest build (free 103.9); the race's peaks do not change. Over `menu_roundtrip`'s
+11 trips the heap's break stays at 242.8 KiB, with no growth.
+
+**A timing trap.** On the test disc a read can coincide with the music starting: the gametest disc's tracks are
+10-second loops (`MUSIC=short`), and a read issued while a play command is still seeking waits for the start, the
+stop and the seek back (`audio/cdda.cpp` `stopPhys`, `kStarting`). One build measured character select's opening
+read at 31 vertical blanks, and the next at 159, for the same read: the music log showed track 5 restarting on the
+very vertical blank the read began. The game disc's full-length tracks do not restart there. The trap stays recorded
+for P16 (loads), which could avoid a read starting during a play command.

@@ -189,6 +189,10 @@ if "g_srOvlCount" in syms:  # P11 WP4: each load of the front end's overlay (gam
     loads = [rec[(i % 16) * 4:(i % 16) * 4 + 4] for i in range(max(0, n - 16), n)]
     print(f"  overlay: {n} loads; heap in use / break KiB, vertical blanks, course arena used: "
           + ", ".join(f"{u / 1024:.1f}/{b / 1024:.1f} {t} {a}" for u, b, t, a in loads))
+if "g_srRacerReads" in syms:  # P12b WP2: the racers' block reads (game/racers.c)
+    rr = words("g_srRacerReads", 8)
+    print(f"  racer packs: {rr[0]} reads, {rr[1] / 1024:.0f} KiB, {rr[2]} vertical blanks (longest {rr[3]}); "
+          f"menus {rr[4]} reads, {rr[5] / 1024:.0f} KiB, {rr[6]} vertical blanks (longest {rr[7]})")
 st = "exit %d" % (done & 0xff)
 if bad:
     print(f"{name}: FAIL {st}: " + "; ".join(bad))

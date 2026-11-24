@@ -706,6 +706,9 @@ int CharacterSelectScreen(void)
              *   [eax + 0x502660] → array value
              *   idiv 3 → final X offset */
             int xOffset = g_charSelViewportPos[g_numViewports * 4 + p] / 3;
+#ifdef SONICR_PS1_CONSOLE
+            { extern int g_srPodiumRoster; g_srPodiumRoster = 1; } /* P12b WP2: the console reads the roster once (game/racers.c) */
+#endif
             RenderCharacterOnPodium(
                 xOffset,                 /* EAX: X position offset */
                 s_charAngleTable[charId],/* EDX: per-character Y offset */
@@ -715,6 +718,9 @@ int CharacterSelectScreen(void)
                 0,                       /* [ebp+C]: angleE */
                 playerPtr                /* [ebp+10]: player struct */
             );
+#ifdef SONICR_PS1_CONSOLE
+            { extern int g_srPodiumRoster; g_srPodiumRoster = 0; }
+#endif
         }
         
 
