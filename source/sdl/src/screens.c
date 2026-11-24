@@ -794,6 +794,9 @@ int TitleScreen(void)
         RenderLogoQuads();
         /* Sparkles after background so additive blend has pixels to add to */
         DrawOtherParticles();
+#ifdef SONICR_PS1_CONSOLE
+        { extern void sr_frontParticles(void); sr_frontParticles(); } /* P12b WP1: the console draws them (game/front.c) */
+#endif
         EndFrame();
         FlipD3D();
 

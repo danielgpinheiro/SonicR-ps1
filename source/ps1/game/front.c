@@ -903,6 +903,46 @@ void RenderWavingMenuBackground(void)
         }
 }
 
+/* P12b WP1: weather.c DrawOtherParticles on the title (TitleScreen calls it after the logo; compiled out under
+ * SONICR_PS1: drawing only). The same integer view transform and projection as the PC, at 320 x 240; the PC's quad
+ * colour 0xE0E0E0 (VERTEX_WHITE_RGB) at alpha 0xFF, additive for flag 0x20 (the title's sparkles: one, one = B + F),
+ * else as colourOf maps the alpha (snow 0x80, rain 0xFF). Depth: the particle's camera z, as the PC's z-buffer. */
+extern OtherParticle g_particleArray[]; /* weather.c, 64 (its MAX_PARTICLES) */
+void sr_frontParticles(void)
+{
+    if (!g_srFront) return;
+    int farClip = g_farClipDepth << 3;
+    if (farClip <= 0) farClip = 0x15800;
+    const R_BlendMode keep = s_blend;
+    for (int i = 0; i < 64; i++) {
+        const OtherParticle *p = &g_particleArray[i];
+        if (!p->active || !p->lifetime || g_tpageStateArray[p->tpage] != 0x04) continue;
+        uint16_t tp, cl;
+        if (!sr_frontMap(p->tpage, &tp, &cl)) continue;
+        const int dx = (p->posX >> 8) - g_camIntX, dy = (p->posY >> 8) - g_camIntY, dz = (p->posZ >> 8) - g_camIntZ;
+        const int camZ = (g_viewMtx22 * dz + g_viewMtx12 * dy + g_viewMtx02 * dx) / 4096;
+        if (camZ <= 0 || camZ > farClip) continue;
+        const int camX = (g_viewMtx20 * dz + g_viewMtx00 * dx + g_viewMtx10 * dy) / 4096;
+        const int camY = (g_viewMtx21 * dz + dx * g_viewMtx01 + dy * g_viewMtx11) / 4096;
+        const int x0 = g_screenCenterX + ((camX - p->width) * g_projScaleXCurrent) / camZ;
+        const int y0 = g_screenCenterY - ((camY + p->height) * g_projScaleY) / camZ;
+        const int x1 = g_screenCenterX + ((camX + p->width) * g_projScaleXCurrent) / camZ;
+        const int y1 = g_screenCenterY - ((camY - p->height) * g_projScaleY) / camZ;
+        if (x0 > g_clipRight || x1 < g_clipLeft || y0 > g_clipBottom || y1 < g_clipTop) continue;
+        const unsigned char flags = (unsigned char)p->flags;
+        s_blend = (flags & 0x20) ? R_BLEND_ADDITIVE : R_BLEND_ALPHA;
+        const unsigned alpha = (flags & 0x20) ? 0xFFu : (flags & 0x10) ? 0x80u : 0xFFu;
+        int w = p->uvStep;
+        if (p->uvX + w > 256) w = 256 - p->uvX;
+        int h = p->uvStep;
+        if (p->uvY + h > 256) h = 256 - p->uvY;
+        if (w <= 0 || h <= 0) continue;
+        sr_frontAdd(x0 >> 1, y0 >> 1, x1 >> 1, y1 >> 1, floatBits(camZ), tp, cl, p->uvX, p->uvY, w, h,
+                    alpha << 24 | VERTEX_WHITE_RGB);
+    }
+    s_blend = keep;
+}
+
 /* logo_render.c RenderLogoQuads: the picture over the whole screen at depth 3000, as two sprites (a 15-bit page is
  * 256 texels wide) */
 void sr_frontPictureDraw(void)
