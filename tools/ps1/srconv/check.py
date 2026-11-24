@@ -4,7 +4,8 @@ check  - container: magic, version, size, CRC, section table (formats.parse)
        - logic data byte for byte: TERR = .TER file, TMAP = .MAP file, AIDT = LoadAI's buffer, POSN and SUBS
          rebuilt independently from the course file as LoadTrack3 stores them
        - geometry: every part / decoration / vertex / face equal to the source (positions exact, colours
-         = byte >> 3, flat rule, decoration indices and UV slots)
+         = byte >> 3, or the GPU colours srconv/txm.py bakes (INFO flags bit 1, P12 D41), flat rule, decoration
+         indices and UV slots)
        - textures: every face's corner texels read back through the uploaded VRAM (TexRef -> page, CLUT)
          against the source page texel; key texels stay transparent, others never do
        - mask bits (P09 WP5): the GPU blends a texel of a semi-transparent primitive only when its CLUT word has
@@ -23,6 +24,7 @@ import struct
 import course as C
 import formats as F
 import tex as T
+import txm as X
 
 COURSE_LIMIT = (561 - 35 + 18) * 1024  # plan §6; D20 (P05) added the 18 KiB
 MAX_MEAN = 1.0          # 4-bit line of texcensus.py; corner texels are compared one by one
@@ -82,6 +84,7 @@ def run(data, out):
             continue
         info = F.unpack_many("CourseInfo", s["INFO"])[0]
         bad = []
+        tx = X.build(c, data) if info["flags"] & 2 else None  # P12 (D41): colours baked for the GPU
         # logic data, byte for byte
         if s["TERR"] != c["ter"]:
             bad.append("TERR differs from the .TER file")
@@ -122,7 +125,7 @@ def run(data, out):
         tr = F.unpack_many("TexRef", s["TREF"])
         if (len(parts), len(decs)) != (len(c["parts"]), len(c["decs"])):
             bad.append("part / decoration counts")
-        for p, q in zip(c["parts"], parts):
+        for pi, (p, q) in enumerate(zip(c["parts"], parts)):
             if (q["ox"], q["oy"], q["oz"]) != (p["origin"][0], p["origin"][1], -p["origin"][2]) or \
                     q["vcount"] != len(p["verts"]) or q["fcount"] != len(p["faces"]) or \
                     q["radius"] != p["flags"] & 0xFFFF:
@@ -130,7 +133,8 @@ def run(data, out):
                 break
             for k, vx in enumerate(p["verts"]):
                 w = pv[q["vfirst"] + k]
-                if (w["x"] - q["ox"], w["y"] - q["oy"], -(w["z"] - q["oz"])) != vx[:3] or to15(w["rgb"]) != tuple(min(255, x) >> 3 for x in vx[3:]):
+                rgb_ok = w["rgb"] == tx["prgb"][pi][k] if tx else to15(w["rgb"]) == tuple(min(255, x) >> 3 for x in vx[3:])
+                if (w["x"] - q["ox"], w["y"] - q["oy"], -(w["z"] - q["oz"])) != vx[:3] or not rgb_ok:
                     bad.append(f"part vertex {k}")
                     break
         mode2 = set(C.MODE2.get(cid, ()))
@@ -141,7 +145,7 @@ def run(data, out):
                 rot = (rot[0], ((rot[1] & 0xFFFF) - 0x200) & 0x0FFF, rot[2])
             if (q["px"], q["py"], -q["pz"], q["kx"], q["ky"], -q["kz"]) != d["origin"] + d["pivot"] or \
                     (q["rx"], q["ry"], q["rz"]) != rot or (q["vcount"] != len(d["verts"]) and not q["ccount"]) or \
-                    q["ntris"] + q["nquads"] != len(d["faces"]) or q["flags"] != (1 if gi in mode2 else 0) or \
+                    q["ntris"] + q["nquads"] != len(d["faces"]) or q["flags"] & 0xFF != (1 if gi in mode2 else 0) or \
                     (q["ccount"] and q["flags"] & 1):
                 bad.append(f"decoration header {q}")
                 break
@@ -158,7 +162,8 @@ def run(data, out):
                 got.append((tuple((vq[i]["x"], vq[i]["y"], -vq[i]["z"], vq[i]["rgb"]) for i in idx),
                             bool(g["flags"] & 0x80), g["flags"] & 0x7F))
             src = None if got is None else [
-                (tuple((*d["verts"][i][:3], to_rgb15(d["verts"][i][3:])) for i in f["vi"]), f["quad"],
+                (tuple((*d["verts"][i][:3], tx["drgb"][di][i] if tx else to_rgb15(d["verts"][i][3:])) for i in f["vi"]),
+                 f["quad"],
                  f["flags"] & 0x7F) for f in d["faces"]]
             if got is None or (sorted(got) != sorted(src) if q["ccount"] else got != src):
                 bad.append(f"decoration faces {gi}")

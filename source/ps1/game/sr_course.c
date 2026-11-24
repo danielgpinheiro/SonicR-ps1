@@ -83,6 +83,41 @@ static uint16_t tintColour(uint16_t w, const int *add)
     return out;
 }
 
+/* P12 (plan D41): a colour the converter baked for the GPU (pack INFO flags bit 1, tools/ps1/srconv/txm.py). The PC
+ * draws texel + c - 128 (ADD_SIGNED), the GPU texel x g / 128, so P09's g = c was exact only for a mid-grey texel
+ * (Radical City's dark pages came out grey). The converter stores, per vertex, the g whose modulate best matches the
+ * PC's add over the texels of that vertex's own faces, for the clear-weather add (0x1D + 1). Here the weather's
+ * shift of the add moves it through the part's or decoration's T (TXMT), and on the snow textures it scales by
+ * T(normal) / T(snow): g = 128 + ((g0 - 128) + (add - 30) x 128 / Tn) x Tn / Ts. */
+struct TxmMap {
+    int shift[3];    /* (add - 30) x 128 / T(normal) */
+    int32_t ratio[3]; /* T(normal) / T(snow), 16.16; 1.0 off snow */
+};
+
+static void txmMap(const uint8_t *normal, const uint8_t *snowT, unsigned i, const int *add, struct TxmMap *m)
+{
+    for (int k = 0; k < 3; k++) {
+        int tn = normal[i * 3 + k], ts = snowT ? snowT[i * 3 + k] : 0;
+        tn = tn < 16 ? 16 : tn;
+        ts = ts < 16 ? 16 : ts;
+        m->shift[k] = (add[k] - (0x1D + 1)) * 128 / tn;
+        m->ratio[k] = snowT ? (int32_t)(((uint32_t)tn << 16) / (uint32_t)ts) : 0x10000;
+    }
+}
+
+static uint16_t tintBaked(uint16_t w, const struct TxmMap *m)
+{
+    uint16_t out = 0;
+    for (int k = 0; k < 3; k++) {
+        int v = (int)((w >> (5 * k)) & 31) * 8 + 4 - 128 + m->shift[k];
+        v = (int)((v * m->ratio[k]) >> 16); /* |v| < 512, ratio < 16 x 65536: inside 32 bits */
+        int g = 128 + v;
+        g = g < 0 ? 0 : g > 255 ? 255 : g;
+        out |= (uint16_t)(g >> 3) << (5 * k);
+    }
+    return out;
+}
+
 /* P09 WP1: the game's TintTrackGourauds (model_load.c) on the course pack, once per load: every track and decoration
  * vertex colour and every strip face's flat colour. The ground grid is not a gouraud model (the PC draws it with
  * MODULATE in 0xE0: texel x 0.88), so its colour becomes the GPU's 112 in the same << 3 expansion. */
@@ -109,14 +144,51 @@ void sr_courseTint(int tintR, int tintG, int tintB)
     const int t[3] = {tintR, tintG, tintB};
     int add[3];
     for (int k = 0; k < 3; k++) add[k] = ((tintR | tintG | tintB) ? (t[k] - 0x80) / 8 : 0) + 0x1D + 1;
-    uint32_t n = 0;
-    struct SrVertex *v = (struct SrVertex *)sr_courseSection(SR_SEC('P', 'V', 'T', 'X'), &n);
-    for (uint32_t i = 0; v && i < n / sizeof(*v); i++) v[i].rgb = tintColour(v[i].rgb, add);
-    v = (struct SrVertex *)sr_courseSection(SR_SEC('D', 'V', 'T', 'X'), &n);
-    for (uint32_t i = 0; v && i < n / sizeof(*v); i++) v[i].rgb = tintColour(v[i].rgb, add);
+    uint32_t n = 0, nv = 0, nt = 0;
+    /* P12 (D41): colours baked for the GPU, when the pack has them (Radiant Emerald's are the renderer's own) */
+    const struct SrCourseInfo *info = (const struct SrCourseInfo *)sr_courseSection(SR_SEC('I', 'N', 'F', 'O'), &n);
+    const uint8_t *txt = sr_courseSection(SR_SEC('T', 'X', 'M', 'T'), &nt);
+    const uint8_t *normal = NULL, *snowT = NULL;
+    if (info && (info->flags & 3) == 2 && txt && nt >= 4) {
+        const uint32_t entries = (uint32_t)txt[0] | (uint32_t)txt[1] << 8;
+        if (entries && nt >= 4 + entries * 3u) normal = txt + 4;
+        if (normal && g_weatherType == WEATHER_SNOW && nt >= 4 + entries * 6u) snowT = normal + entries * 3u;
+    }
+    struct TxmMap m;
+    struct SrVertex *v = (struct SrVertex *)sr_courseSection(SR_SEC('P', 'V', 'T', 'X'), &nv);
+    const struct SrPart *pp = (const struct SrPart *)sr_courseSection(SR_SEC('P', 'A', 'R', 'T'), &n);
+    if (normal && v && pp) {
+        struct TxmMap mb; /* a part's second entry: its vertices with bit 15 (the rails beside the road, say) */
+        for (uint32_t p = 0; p < info->nparts; p++) {
+            txmMap(normal, snowT, pp[p].txm & 0xFF, add, &m);
+            txmMap(normal, snowT, pp[p].txm >> 8, add, &mb);
+            for (uint32_t i = pp[p].vfirst; i < (uint32_t)pp[p].vfirst + pp[p].vcount && i < nv / sizeof(*v); i++)
+                v[i].rgb = tintBaked(v[i].rgb, v[i].rgb & 0x8000 ? &mb : &m);
+        }
+    } else {
+        for (uint32_t i = 0; v && i < nv / sizeof(*v); i++) v[i].rgb = tintColour(v[i].rgb, add);
+    }
+    v = (struct SrVertex *)sr_courseSection(SR_SEC('D', 'V', 'T', 'X'), &nv);
+    const struct SrDeco *dd = (const struct SrDeco *)sr_courseSection(SR_SEC('D', 'E', 'C', 'O'), &n);
+    if (normal && v && dd) {
+        for (uint32_t d = 0; d < info->ndecs; d++) {
+            txmMap(normal, snowT, dd[d].flags >> 8, add, &m);
+            for (uint32_t i = dd[d].vfirst; i < (uint32_t)dd[d].vfirst + dd[d].vcount && i < nv / sizeof(*v); i++)
+                v[i].rgb = tintBaked(v[i].rgb, &m);
+        }
+    } else {
+        for (uint32_t i = 0; v && i < nv / sizeof(*v); i++) v[i].rgb = tintColour(v[i].rgb, add);
+    }
     struct SrStripFace *f = (struct SrStripFace *)sr_courseSection(SR_SEC('P', 'F', 'A', 'C'), &n);
-    for (uint32_t i = 0; f && i < n / sizeof(*f); i++)
-        if (f[i].flags & 0x80) f[i].flat = tintColour(f[i].flat, add);
+    for (uint32_t i = 0; f && i < n / sizeof(*f); i++) {
+        if (!(f[i].flags & 0x80)) continue;
+        if (normal) {
+            txmMap(normal, snowT, f[i].txm, add, &m);
+            f[i].flat = tintBaked(f[i].flat, &m);
+        } else {
+            f[i].flat = tintColour(f[i].flat, add);
+        }
+    }
     struct SrGridInfo *g = (struct SrGridInfo *)sr_courseSection(SR_SEC('G', 'R', 'I', 'D'), &n);
     if (g && n >= sizeof(*g)) g->rgb = (uint16_t)(14u | 14u << 5 | 14u << 10);
 #ifdef SONICR_ORACLE

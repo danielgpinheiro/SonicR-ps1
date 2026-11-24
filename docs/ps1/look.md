@@ -29,6 +29,17 @@ track and the racers are then drawn **ADD_SIGNED**: texel + colour − ½. The g
   colour. 128 means "the texel as it is" in both, and the darkening and brightening around it follow the colour.
   It is exact for a mid-grey texel. A darker texel moves less in absolute terms than under ADD_SIGNED, a lighter one
   more.
+- **P12 (plan D41): colours baked for the GPU.** Mid-grey was too far from Radical City's dark pages (the lit
+  track's blue 0.6–0.8 of the reference's, too grey). The converter (`tools/ps1/srconv/txm.py`) bakes every vertex's
+  GPU colour for the clear-weather tint: the g (a multiple of 8) whose modulate best matches the PC's clamped add over
+  the texels of that vertex's own faces. Per vertex, because a track part holds both road and rails: one value per
+  part pooled them and gave the bright rails the dark road's gain (magenta rails). Each decoration and each part also
+  keeps a value T per channel and texture variant (fitted so that 128 + (c − 128) · 128 / T matches the PC); a part
+  keeps two, its vertices split by their own faces' T (2-means), and a vertex's bit 15 picks its part's second one. At load,
+  `sr_courseTint` (`tintBaked`) moves the baked colour by the weather's shift of the add through T, and on the snow
+  textures scales it by T(normal) / T(snow). The T values go into one table of at most 224 entries (TXMT,
+  `courses.md`); flat strip faces take the mean of their four baked colours and their part's T. Not on Radiant
+  Emerald. Numbers beside REFPIC: `p12-report.md`.
 - **Storage.** The pack keeps 5 bits per channel; the world (`gpuColour`, hot.S `CONV`) and the racers expand
   them << 3, up to 248 (P08 had << 2 of the raw byte, about half the brightness).
 - **The grid.** Its colour is set to 14 per channel (GPU 112 = 0xE0 / 2, texel × 0.875, as before).

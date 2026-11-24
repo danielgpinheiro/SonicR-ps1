@@ -14,6 +14,19 @@ namespace {
 inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y << 16); }
 }  // namespace
 
+/* P12 WP1: the words drawHud will take for this frame's quads (the same sizes: iris 6, an unscaled sprite 6, a scaled
+ * quad 10, an empty one none), so the scene can give the 3D passes the rest */
+unsigned hudWords() {
+    unsigned n = 6u * (unsigned)(g_srIrisCount > 0 ? g_srIrisCount : 0);
+    for (int i = 0; i < g_srHudCount; i++) {
+        const SrHudQuad &o = g_srHudQuads[i];
+        const int sw = o.x1 - o.x0, sh = o.y1 - o.y0;
+        if (sw <= 0 || sh <= 0) continue;
+        n += sw == o.w && sh == o.h ? 6u : 10u;
+    }
+    return n;
+}
+
 unsigned drawHud(psyqo::Fragments::ChainEntry &bucket, uint32_t *prims, unsigned words) {
     unsigned used = 0, quads = 0, full = 0;
     /* the iris first: linked first, drawn last (over the HUD); flat black quads (GP0 28h) */

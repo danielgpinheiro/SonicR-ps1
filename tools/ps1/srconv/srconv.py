@@ -40,13 +40,14 @@ import hud as H  # noqa: E402
 import envmap as E  # noqa: E402
 import check  # noqa: E402
 import impostor as I  # noqa: E402
+import txm as X  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "../../.."))
 # Courses whose pack carries an impostor page (P05d, D22/D23): it is built from CAMn.BIN in the output folder, the
 # oracle's camera over lap 1 (tools/ps1/campath.py; mkdisc.sh puts it on the disc). `all` makes a missing one first.
-# The other courses get theirs with their camera paths (P12).
+# The other courses' camera paths (P12) only feed `impostor.py report`: their packs leave no room in the course arena
+# (CRS3.PAK fills it), and impostors are off by default (D23).
 IMPOSTOR_COURSES = (1,)
-FLAT_SPREAD = 16      # P02 / G1: a face is drawn flat when its four colours differ by <= 16 of 255
 
 
 def clamp8(v):
@@ -123,24 +124,27 @@ def course_pack(c, lay, extra=()):
         return tindex[k]
     parts, pv, pf = [], [], []
     flat = 0
-    for p in c["parts"]:
+    txm = c.get("txm")
+    for pi, p in enumerate(c["parts"]):
         ox, oy, oz = p["origin"]
         parts.append({"ox": ox, "oy": oy, "oz": -oz, "radius": p["flags"] & 0xFFFF, "vfirst": len(pv),
                       "vcount": len(p["verts"]), "ffirst": len(pf), "fcount": len(p["faces"]),
-                      "sfirst": p["sfirst"], "scount": p["scount"]})
+                      "sfirst": p["sfirst"], "scount": p["scount"],
+                      "txm": (txm["pidx"][len(parts)][0] | txm["pidx"][len(parts)][1] << 8) if txm else 0})
         # world positions: every part then shares one GTE translation, so a vertex two parts share is computed
         # identically in both (per-part translations round on their own: cracks along the seams, P05)
-        for x, y, z, r, g, b in p["verts"]:
+        prgb = txm["prgb"][pi] if txm else [rgb15(*v[3:6]) for v in p["verts"]]  # D41: baked for the GPU
+        for (x, y, z, r, g, b), rgb in zip(p["verts"], prgb):
             pv.append({"x": s16(ox + x, "part x"), "y": s16(oy + y, "part y"), "z": s16(-(oz + z), "part z"),
-                       "rgb": rgb15(r, g, b)})
+                       "rgb": rgb})
         for f in p["faces"]:
-            cols = [[clamp8(ch) for ch in p["verts"][i][3:6]] for i in f["vi"]]
-            isflat = c["id"] != 5 and all(max(col[k] for col in cols) - min(col[k] for col in cols) <= FLAT_SPREAD
-                                          for k in range(3))
+            isflat, cols = X.flat_face(c, p, f)
             flat += isflat
+            if txm:  # D41: the mean of the four baked colours
+                cols = [[(prgb[i] >> (5 * k) & 31) * 8 + 4 for k in range(3)] for i in f["vi"]]
             mean = [(sum(col[k] for col in cols) + 2) // 4 for k in range(3)]
             pf.append({"tref": tref(f), "flags": (f["flags"] & 7) | (0x80 if isflat else 0),
-                       "flat": rgb15(*mean) if isflat else 0})
+                       "txm": txm["fidx"][len(pf)] if txm else 0, "flat": rgb15(*mean) if isflat else 0})
     decs, dv, df, dcl = [], [], [], []
     mode2 = set(C.MODE2.get(c["id"], ()))
     for di, d in enumerate(c["decs"]):
@@ -157,10 +161,12 @@ def course_pack(c, lay, extra=()):
         decs.append({"px": px, "py": py, "pz": -pz, "radius": d["flags"] & 0xFFFF, "kx": kx, "ky": ky, "kz": -kz,
                      "rx": rx, "ry": ry, "rz": rz, "vfirst": len(dv),
                      "vcount": len(verts), "ffirst": len(df), "ntris": ntri, "nquads": len(faces) - ntri,
-                     "flags": 1 if gi in mode2 else 0, "cfirst": len(dcl) if clus else 0, "ccount": len(clus)})
+                     "flags": (1 if gi in mode2 else 0) | ((txm["didx"][di] << 8) if txm else 0), "cfirst": len(dcl) if clus else 0, "ccount": len(clus)})
         dcl += clus
-        for x, y, z, r, g, b in verts:
-            dv.append({"x": x, "y": y, "z": s16(-z, "decoration z"), "rgb": rgb15(r, g, b)})
+        drgb = {tuple(v): w for v, w in zip(d["verts"], txm["drgb"][di])} if txm else None  # clusters copy vertices
+        for v in verts:
+            x, y, z, r, g, b = v
+            dv.append({"x": x, "y": y, "z": s16(-z, "decoration z"), "rgb": drgb[tuple(v)] if txm else rgb15(r, g, b)})
         for f in faces:
             vi = f["vi"]
             if not all(0 <= i < len(verts) for i in vi):
@@ -177,7 +183,7 @@ def course_pack(c, lay, extra=()):
     posn = b"".join(n.to_bytes(4, "little") for n in c["pos_counts"]) + \
         b"".join((v & 0xFFFFFFFF).to_bytes(4, "little") for v in c["pos"])
     subs = F.pack_many("Sub", [{"x": x, "z": z, "ny": ny} for x, z, ny in c["subs"]])
-    info = F.pack_rec("CourseInfo", course=c["id"], flags=1 if c["id"] == 5 else 0, nparts=len(parts),
+    info = F.pack_rec("CourseInfo", course=c["id"], flags=(1 if c["id"] == 5 else 0) | (2 if txm else 0), nparts=len(parts),
                       ndecs=len(decs), npvtx=len(pv), npfac=len(pf), ndvtx=len(dv), ndfac=len(df),
                       ntref=len(trefs), nsubs=len(c["subs"]), nblocks=len(lay["blocks"]),
                       nsrcdv=sum(len(d["verts"]) for d in c["decs"]))
@@ -202,6 +208,9 @@ def course_pack(c, lay, extra=()):
             (lx, ly), (cx, cy) = lay["lod"]["xy"], lay["lod"]["clut"]
             secs.append(("GLOD", F.pack_rec("GridLod", tpage=T.tpage_word(lx, ly, 4), clut=T.clut_word(cx, cy),
                                             x=lx, y=ly)))
+    if txm:  # P12 (D41): the variants' tables of texel means (parts, decorations and faces hold their index)
+        n = len(txm["tables"][0])
+        secs.append(("TXMT", n.to_bytes(4, "little") + b"".join(bytes(e) for t in txm["tables"] for e in t)))
     secs += list(extra)
     blob = F.build(F.KIND_COURSE, secs)
     stats = {"size": len(blob), "sections": {s: len(b) for s, b in secs}, "flat_faces": flat,
@@ -248,6 +257,7 @@ def convert(cid, data, out, log):
     t0 = time.time()
     c = C.parse(data, cid)
     lay = T.layout(data, c)
+    c["txm"] = X.build(c, data)
     blob, st = course_pack(c, lay)
     write(out, f"CRS{cid}.PAK", blob)
     n4 = sum(1 for d in lay["depth"] if d == 4)
@@ -261,12 +271,12 @@ def convert(cid, data, out, log):
     # impostors (P05d): drawn from the packs just made, ranked on the lap's camera path when there is one
     cam = os.path.join(out, f"CAM{cid}.BIN")
     imp = None
-    if os.path.exists(cam):
+    if cid in IMPOSTOR_COURSES and os.path.exists(cam):
         import copy
         vrams = [check.vram_from([tex_pack(c, lay, vi, data, copy.deepcopy(made[vi]))[0]]) for vi in T.variants(cid)]
         imp = I.build(blob, vrams, lay, I.cams(cam), log)
     else:
-        log(f"   impostors: none (no camera path {os.path.basename(cam)}: tools/ps1/campath.py --course {cid})")
+        log(f"   impostors: none ({'no camera path ' + os.path.basename(cam) if cid in IMPOSTOR_COURSES else 'not an impostor course'})")
     if imp:
         blob, st = course_pack(c, lay, imp["secs"])
         write(out, f"CRS{cid}.PAK", blob)

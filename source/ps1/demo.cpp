@@ -377,9 +377,18 @@ void DemoScene::frame() {
             for (unsigned i = 0; i < 9; i++) c[3 + i] = cam.m[i];
         }
 #endif
+        /* P12 WP1: the HUD's quads first (game state only; drawn after the 3D passes as before, same buffer order),
+         * so the 3D passes get the share the HUD leaves: Radical City's start grid filled kPrim3d with up to 62
+         * racer faces left over while the HUD used about 350 of its 1,216 words. The flash's 11 words stay; in the
+         * demos the "R" keeps the HUD's share (kPrim3d, as before) */
+        const uint16_t th0 = lines();
+        const int hudItems = sr_hudFrame();
+        const uint16_t hudLines = (uint16_t)(lines() - th0);
+        const unsigned hudNeed = hudItems > 0 ? hudWords() : 0u;
+        const unsigned prim3d = g_srEnvR.active || hudNeed + 12u >= kHudWords ? kPrim3d : kPrimWordsHere - hudNeed - 12u;
         const uint32_t worldDrops = g_srWorld[kWdDropped];
         const uint16_t t0 = lines();
-        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], kPrim3d);
+        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], prim3d);
         const unsigned worldWords = g_srWorld[kWdWords];
         const uint16_t t1 = lines();
         const uint32_t racerDrops0 = g_srRacerStats[3];
@@ -388,9 +397,9 @@ void DemoScene::frame() {
             static SrRacerDraw racers[SR_RACERS];
             const int nr = sr_racersFrame(racers, cam.far8);
             const unsigned at = g_srWorld[kWdWords];
-            if (nr > 0 && at < kPrim3d)
+            if (nr > 0 && at < prim3d)
                 g_srWorld[kWdWords] = at + drawRacers(racers, nr, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
-                                                      kPrim3d - at, cam.far8 * 4);
+                                                      prim3d - at, cam.far8 * 4);
         }
         const unsigned racerWords = g_srWorld[kWdWords];
         const uint16_t t2 = lines();
@@ -400,15 +409,15 @@ void DemoScene::frame() {
             SrObjStats st;
             const int nb = sr_objectsFrame(bills, 384, cam.far8, &st);
             const unsigned at = g_srWorld[kWdWords];
-            if (nb > 0 && at < kPrim3d)
+            if (nb > 0 && at < prim3d)
                 g_srWorld[kWdWords] = at + drawQuads(bills, nb, st, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
-                                                     kPrim3d - at);
+                                                     prim3d - at);
         }
         const uint16_t t3 = lines();
         /* P08 WP5: the HUD (hud_full.c's layout, draw only) in front of everything: the nearest bucket, m_table[1]
          * (psyqo's insert(.., 0); m_table[0] is the chain's tail, re-linked by GPU::chain); the world, the racers and
          * the objects link from m_table + 1 at bucket 1 and up, i.e. from m_table[2] */
-        if (sr_hudFrame() > 0) {
+        if (hudItems > 0) {
             const unsigned at = g_srWorld[kWdWords];
             if (at < kPrimWordsHere)
                 g_srWorld[kWdWords] = at + drawHud(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
@@ -451,7 +460,7 @@ void DemoScene::frame() {
                 volatile uint32_t *r = g_srPerfRec + 3 * g_srPerfRecCount;
                 r[0] = clampBits(m_logicLines, 10) | clampBits((uint16_t)(t1 - t0), 11) << 10 |
                        clampBits((uint16_t)(t2 - t1), 11) << 21;
-                r[1] = clampBits((uint16_t)(t3 - t2), 10) | clampBits((uint16_t)(t4 - t3), 10) << 10;
+                r[1] = clampBits((uint16_t)(t3 - t2), 10) | clampBits((uint16_t)(t4 - t3 + hudLines), 10) << 10;
                 r[2] = clampBits(g_srWorld[kWdWords] / 16, 11) << 4 | clampBits(g_srRacerStats[3] - racerDrops0, 9) << 15 |
                        clampBits(g_srWorld[kWdDropped] - worldDrops, 8) << 24;
                 s_perfLast = (int)g_srPerfRecCount;

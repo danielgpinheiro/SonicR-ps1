@@ -96,7 +96,7 @@ struct SrSectionEntry {
 };
 static_assert(sizeof(struct SrSectionEntry) == 12, "SrSectionEntry");
 
-/* flags bit0: vertex colours are replaced at load (Radiant Emerald); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald) */
+/* flags bit0: vertex colours are replaced at load (Radiant Emerald); bit1: vertex and flat colours are baked for the GPU (P12, D41: TXMT, srconv/txm.py); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald) */
 struct SrCourseInfo {
     uint8_t course;
     uint8_t flags;
@@ -113,7 +113,7 @@ struct SrCourseInfo {
 };
 static_assert(sizeof(struct SrCourseInfo) == 22, "SrCourseInfo");
 
-/* track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts) */
+/* track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts); txm = its two entries in TXMT (P12, D41): low byte A, high byte B, a vertex with rgb bit 15 maps through B */
 struct SrPart {
     int32_t ox;
     int32_t oy;
@@ -125,11 +125,11 @@ struct SrPart {
     uint16_t fcount;
     uint16_t sfirst;
     uint16_t scount;
-    uint16_t reserved;
+    uint16_t txm;
 };
 static_assert(sizeof(struct SrPart) == 28, "SrPart");
 
-/* local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3) */
+/* local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3, or the GPU colour baked by srconv/txm.py: P12, D41); a track part vertex's bit 15 picks its part's TXMT entry B */
 struct SrVertex {
     int16_t x;
     int16_t y;
@@ -138,16 +138,16 @@ struct SrVertex {
 };
 static_assert(sizeof(struct SrVertex) == 8, "SrVertex");
 
-/* track face f of a part uses vertices 2f, 2f+1, 2f+3, 2f+2 (slots 0..3); flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per channel, `flat` = their mean as 15-bit colour (0 when not flat) */
+/* track face f of a part uses vertices 2f, 2f+1, 2f+3, 2f+2 (slots 0..3); flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per channel, `flat` = their mean as 15-bit colour (0 when not flat); `txm` = its part's entry in TXMT (P12, D41: a flat face's colour maps through it) */
 struct SrStripFace {
     uint16_t tref;
     uint8_t flags;
-    uint8_t reserved;
+    uint8_t txm;
     uint16_t flat;
 };
 static_assert(sizeof(struct SrStripFace) == 6, "SrStripFace");
 
-/* decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order) */
+/* decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order) */
 struct SrDeco {
     int32_t px;
     int32_t py;
@@ -322,8 +322,8 @@ struct SrSkyInfo {
 static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 
 /* Section ids of each kind in file order (a pack may leave one out, never reorder them). */
-#define SRPK_NSEC_COURSE 23
-static const uint32_t srpkSectionsCourse[23] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X'), SRPK_ID('E', 'N', 'V', 'M')};
+#define SRPK_NSEC_COURSE 24
+static const uint32_t srpkSectionsCourse[24] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('T', 'X', 'M', 'T'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X'), SRPK_ID('E', 'N', 'V', 'M')};
 #define SRPK_NSEC_TEX 4
 static const uint32_t srpkSectionsTex[4] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M')};
 #define SRPK_NSEC_CHAR 7

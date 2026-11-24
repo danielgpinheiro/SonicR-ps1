@@ -46,20 +46,21 @@ RECORDS = {
     # --- course pack ---
     "CourseInfo": ("<BBHHHHHHHHHH", ["course", "flags", "nparts", "ndecs", "npvtx", "npfac", "ndvtx", "ndfac",
                                      "ntref", "nsubs", "nblocks", "nsrcdv"],
-                   "flags bit0: vertex colours are replaced at load (Radiant Emerald); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald)"),
+                   "flags bit0: vertex colours are replaced at load (Radiant Emerald); bit1: vertex and flat colours are baked for the GPU (P12, D41: TXMT, srconv/txm.py); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald)"),
     "Part": ("<iiiHHHHHHHH", ["ox", "oy", "oz", "radius", "vfirst", "vcount", "ffirst", "fcount", "sfirst",
-                              "scount", "reserved"],
-             "track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts)"),
+                              "scount", "txm"],
+             "track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts); txm = its two entries in TXMT (P12, D41): low byte A, high byte B, a vertex with rgb bit 15 maps through B"),
     "Vertex": ("<hhhH", ["x", "y", "z", "rgb"],
-               "local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3)"),
-    "StripFace": ("<HBBH", ["tref", "flags", "reserved", "flat"],
+               "local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3, or the GPU colour baked by srconv/txm.py: P12, D41); a track part vertex's bit 15 picks its part's TXMT entry B"),
+    "StripFace": ("<HBBH", ["tref", "flags", "txm", "flat"],
                   "track face f of a part uses vertices 2f, 2f+1, 2f+3, 2f+2 (slots 0..3); "
                   "flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per "
-                  "channel, `flat` = their mean as 15-bit colour (0 when not flat)"),
+                  "channel, `flat` = their mean as 15-bit colour (0 when not flat); `txm` = its part's entry in "
+                  "TXMT (P12, D41: a flat face's colour maps through it)"),
     "Deco": ("<iiiiiihhhHHHHHHHHH", ["px", "py", "pz", "kx", "ky", "kz", "rx", "ry", "rz", "radius",
                                      "vfirst", "vcount", "ffirst", "ntris", "nquads", "flags", "cfirst", "ccount"],
              "decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the "
-             "game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) "
+             "game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) "
              "local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from "
              "DCLU[cfirst] (0: none; then faces and vertices are in the file's order)"),
     "DecoCluster": ("<hhhHHHHH", ["cx", "cy", "cz", "radius", "vfirst", "vcount", "ffirst", "nfaces"],
@@ -135,6 +136,8 @@ SECTIONS = {
         ("GTRF", "TexRef", "120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT"),
         ("GLOD", "GridLod", "the ground LOD page: far blocks of 4 x 4 tiles drawn as one quad (the texture pack "
                             "uploads it; 4-bit, CLUT + cell (v >> 6) * 4 + (u >> 6), P08)"),
+        ("TXMT", None, "P12 (D41): u32 n, then n entries (r, g, b: the mean opaque source texel, 8-bit) for "
+                       "each texture variant in turn (normal, then snow): what the tint maps through"),
         ("IMPI", "ImpInfo", "the impostor page (only when the course has impostors; the texture pack uploads it)"),
         ("IMPO", "Impostor", "impostors, by decoration index"),
         ("IMPV", "ImpView", "impostor views"),
