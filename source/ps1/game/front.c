@@ -89,11 +89,13 @@ static void clutRect(const struct SrUiPage *p, int *x, int *y, int *w)
 }
 
 extern void sr_courseSharedLost(void); /* sr_course.c: the next course load uploads SHR.PAK again */
+extern void sr_courseTexAnimOff(void); /* sr_course.c: no texture animation copies over the front end's pages */
 
 /* a VRAM rectangle is about to change: every page in it (texels or CLUT) is gone, and the race's shared pages
  * (SHR.PAK: ICON00 at 832..959, MISC00 / MISC01 from 576 in row 256) go too */
 static void invalidate(int x, int y, int w, int h)
 {
+    sr_courseTexAnimOff();
     for (int i = 0; i < SRUI_PAGES; i++) {
         const struct SrUiPage *p = &kSrUiPages[i];
         int cx, cy, cw;

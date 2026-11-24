@@ -34,6 +34,7 @@ import texcensus  # noqa: E402
 
 import course as C  # noqa: E402
 import hud as H  # noqa: E402
+import texanim as A  # noqa: E402
 
 KEY = (0, 31, 0)
 OK_MEAN, OK_P99 = texcensus.OK_MEAN, texcensus.OK_P99
@@ -45,6 +46,7 @@ SHARED_CLUT_YS = list(range(506, 511))
 CLUT_ROWS = len(CLUT_YS)
 FRAMEBUFFERS = ((0, 0, 320, 240), (0, 256, 320, 240))
 SKY_CLUT = (0, 511)
+IMPOSTOR_COURSES = (1,)  # courses with an impostor page (P05d, D22/D23; srconv.py)
 SYSTEM_RECT = (SLOT_X[10], 0, 64, 48)  # the font; rows 48-255: the HUD atlas (hud.py, a course's texture pack)
 ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(8)]  # P08: row 1 c 0-6 hold the shared sets, row 0 c 8-9 ICON00
 # page, CLUT, depth. 8-bit: one 256-colour CLUT. 4-bit (MISC01: one slot left in row 1): a 16-colour CLUT per
@@ -155,11 +157,13 @@ def layout(data, c):
     slots = c.get("slots", ATLAS_SLOTS)
     clut_ys = c.get("clut_ys", CLUT_YS)
     blks = C.blocks(c)
+    # P12b WP0 (plan D42): the texture animations' pieces (texanim.py); their frames share their block's CLUT
+    anim = [] if c.get("scene") else A.pieces(c, blks, C.face_rect, C.block_of)
     depth, stats = [], []
-    for b in blks:
+    for bi, b in enumerate(blks):
         d, worst = 4, (0.0, 0.0)
         for vi in vis:
-            _p, _i, mean, p99, _k = quantise(bpx(b, vi), 16)
+            _p, _i, mean, p99, _k = quantise(anim_block_pixels(data, cid, blks, anim, bi, vi, bpx(b, vi)), 16)
             worst = (max(worst[0], mean), max(worst[1], p99))
             if mean > OK_MEAN or p99 > OK_P99:
                 d = 8
@@ -186,6 +190,45 @@ def layout(data, c):
             spot = fit(pages[-1]["grid"], bw, bh)
             where[i] = (len(pages) - 1,) + spot
             mark(pages[-1]["grid"], spot, bw, bh)
+    # the animation frames: one strip of cells per piece, at its block's depth, after the blocks (their places
+    # stay as they were). VRAM is full by design (asset-format.md "VRAM"): when the strips need more slots than the
+    # course has (its LOD page and, on IMPOSTOR_COURSES, the impostor page keep theirs), the group costing the most
+    # cells keeps half its frames, down to one (plan D17: fewer steps; the cell then holds the game's step-0 frame)
+    reserve = (1 if c["map"] is not None else 0) + (1 if cid in IMPOSTOR_COURSES else 0)
+    budget = {pc["group"]: len(pc["frames"]) for pc in anim}
+    base = [(pg["depth"], set(pg["grid"])) for pg in pages]
+    while True:
+        for pc in anim:
+            A.keep_frames(pc, budget[pc["group"]])
+        pages = [{"depth": d, "grid": set(g)} for d, g in base]
+        for ai in sorted(range(len(anim)), key=lambda i: (-A.strip(anim[i])[1] * A.strip(anim[i])[2], i)):
+            pc = anim[ai]
+            pc["where"], pc["cols"] = None, 1
+            if len(pc["frames"]) == 1:
+                continue  # one frame: the cell holds it, nothing is stored or copied
+            cols, cw, ch = A.strip(pc)
+            d = depth[pc["block"]]
+            for pi, pg in enumerate(pages):
+                spot = fit(pg["grid"], cw, ch) if pg["depth"] == d else None
+                if spot:
+                    break
+            else:
+                pages.append({"depth": d, "grid": set()})
+                pi, spot = len(pages) - 1, fit(pages[-1]["grid"], cw, ch)
+            mark(pages[pi]["grid"], spot, cw, ch)
+            pc["where"], pc["cols"] = (pi,) + spot, cols
+        need = sum(1 if pg["depth"] == 4 else 2 for pg in pages) + reserve
+        if need <= len(slots) or not anim:
+            break
+        cost = {}
+        for pc in anim:
+            if budget[pc["group"]] > 1:
+                _cols, cw, ch = A.strip(pc)
+                cost[pc["group"]] = cost.get(pc["group"], 0) + cw * ch * (2 if depth[pc["block"]] == 8 else 1)
+        if not cost:
+            raise ValueError(f"{c['name']}: VRAM atlas slots exhausted with one frame per texture animation")
+        g = max(sorted(cost), key=lambda k: cost[k])
+        budget[g] = max(1, budget[g] // 2)
     # 4-bit pages first in slot order, then 8-bit pages on two slots of one row
     si = 0
     for pg in [p for p in pages if p["depth"] == 4] + [p for p in pages if p["depth"] == 8]:
@@ -233,7 +276,59 @@ def layout(data, c):
         raise ValueError(f"{c['name']}: CLUT strip full ({k} of {len(small)})")
     return {"blocks": blks, "depth": depth, "where": where, "pages": pages, "clut": clut, "stats": stats,
             "tiles_clut": tiles_clut, "clut16_used": k, "clut16_free": len(small) - k, "lod": lod, "imp": imp,
-            "clut16_spots": small[k:]}
+            "clut16_spots": small[k:], "anim": anim}
+
+
+def frame_pixels(data, cid, pc, k, vi):
+    """Frame k of animation piece pc (texanim.py), variant vi: the target page's texels."""
+    return Img.get(C.find(data, page_file(cid, pc["target"], vi))).rect(*A.frame_rect(pc, k))
+
+
+def anim_block_pixels(data, cid, blks, anim, bi, vi, px, frames=True):
+    """Block bi's texels as the console uploads them: each animation piece's cell holds step 0's frame (the
+    console's copies replace it from the first race frame on), then (frames) every frame of those pieces, so one
+    CLUT serves the block and the frames copied into it."""
+    mine = [pc for pc in anim if pc["block"] == bi]
+    if not mine:
+        return px
+    px = list(px)
+    _page, bx, by, bw, _bh = blks[bi]
+    W = bw * 32
+    tail = []
+    for pc in mine:
+        f0 = frame_pixels(data, cid, pc, pc["step_frame"][0], vi)
+        for j in range(pc["h"]):
+            o = (pc["y"] - by * 32 + j) * W + pc["x"] - bx * 32
+            px[o:o + pc["w"]] = f0[j * pc["w"]:(j + 1) * pc["w"]]
+        if frames:
+            for k in range(len(pc["frames"])):
+                tail += frame_pixels(data, cid, pc, k, vi)
+    return px + tail
+
+
+def anim_table(lay):
+    """-> (TexAnim rows, TexAnimStep rows) for the texture pack: per piece the descriptor, its cell in VRAM
+    (halfwords), and per step the halfword position of that step's frame."""
+    rows, steps = [], []
+    for pc in lay["anim"]:
+        if pc["where"] is None:
+            continue  # kept at one frame: its cell already holds it
+        page, bx, by, _bw, _bh = lay["blocks"][pc["block"]]
+        pi, cx, cy = lay["where"][pc["block"]]
+        pg = lay["pages"][pi]
+        per = 4 if pg["depth"] == 4 else 2
+        tx, ty = cx * 32 + pc["x"] - bx * 32, cy * 32 + pc["y"] - by * 32
+        assert tx % per == 0 and pc["w"] % per == 0, "animation piece not on a halfword"
+        rows.append({"desc": pc["desc"], "steps": len(pc["steps"]), "first": len(steps), "reserved": 0,
+                     "dx": pg["xy"][0] + tx // per, "dy": pg["xy"][1] + ty, "w": pc["w"] // per, "h": pc["h"]})
+        spi, scx, scy = pc["where"]
+        spg = lay["pages"][spi]
+        assert spg["depth"] == pg["depth"], "animation frames at another depth"
+        for s in range(len(pc["steps"])):
+            k = pc["step_frame"][s]
+            fx, fy = scx * 32 + (k % pc["cols"]) * pc["w"], scy * 32 + (k // pc["cols"]) * pc["h"]
+            steps.append({"sx": spg["xy"][0] + fx // per, "sy": spg["xy"][1] + fy})
+    return rows, steps
 
 
 def fit(grid, w, h):
@@ -299,31 +394,58 @@ def tex_uploads(data, c, lay, vi):
     def put_clut(xy, words):
         o = CLUT_YS.index(xy[1]) * 320 + xy[0]
         clut_strip[o:o + len(words)] = words
+    anim, blks = lay.get("anim", []), lay["blocks"]
+    page_tex = [[0] * (256 * 256) for _ in lay["pages"]]
+    frame_idx = {}      # (piece, frame) -> indices in the CLUT of the piece's block (P12b, plan D42)
+
+    def split(i, idx):
+        """A block's index list (anim_block_pixels order) -> the block's part; the frames go to frame_idx."""
+        n = blks[i][3] * blks[i][4] * 1024
+        o = n
+        for ai, pc in enumerate(anim):
+            if pc["block"] != i:
+                continue
+            for k in range(len(pc["frames"])):
+                frame_idx[ai, k] = idx[o:o + pc["w"] * pc["h"]]
+                o += pc["w"] * pc["h"]
+        return idx[:n]
     for pi, pg in enumerate(lay["pages"]):
-        texels = [0] * (256 * 256)
-        members = [i for i in range(len(lay["blocks"])) if lay["where"][i][0] == pi]
+        texels = page_tex[pi]
+        members = [i for i in range(len(blks)) if lay["where"][i][0] == pi]
         if pg["depth"] == 8:
             allpx = []
             for i in members:
-                allpx += bpx(lay["blocks"][i], vi)
+                allpx += anim_block_pixels(data, cid, blks, anim, i, vi, bpx(blks[i], vi))
             pal, _idx, mean, p99, hk = quantise(allpx, 256)
             look = {}
             for i in members:
-                px = bpx(lay["blocks"][i], vi)
+                px = anim_block_pixels(data, cid, blks, anim, i, vi, bpx(blks[i], vi))
                 for col in set(px):
                     if col not in look:
                         look[col] = 0 if (hk and col == KEY) else min(range(1 if hk else 0, len(pal)),
                                                                         key=lambda j: dist2(col, pal[j]))
-                place(texels, lay, i, [look[p] for p in px])
+                place(texels, lay, i, split(i, [look[p] for p in px]))
             errs.append(("8-bit page", len(members), mean, p99))
             put_clut(pg["clut"], [word(pal[j], hk, j) for j in range(len(pal))] + [0] * (256 - len(pal)))
         else:
             for i in members:
-                pal, idx, mean, p99, hk = quantise(bpx(lay["blocks"][i], vi), 16)
-                place(texels, lay, i, idx)
+                pal, idx, mean, p99, hk = quantise(anim_block_pixels(data, cid, blks, anim, i, vi, bpx(blks[i], vi)), 16)
+                place(texels, lay, i, split(i, idx))
                 put_clut(lay["clut"][i], [word(pal[j], hk, j) for j in range(len(pal))] + [0] * (16 - len(pal)))
                 errs.append(("4-bit block", 1, mean, p99))
-        ups.append(pg["xy"] + ((64 if pg["depth"] == 4 else 128), 256, pack_texels(texels, pg["depth"])))
+    # the animation frames, in their strips (texanim.strip)
+    for ai, pc in enumerate(anim):
+        if pc["where"] is None:
+            continue
+        spi, scx, scy = pc["where"]
+        for k in range(len(pc["frames"])):
+            idx = frame_idx[ai, k]
+            x0, y0 = scx * 32 + (k % pc["cols"]) * pc["w"], scy * 32 + (k // pc["cols"]) * pc["h"]
+            for j in range(pc["h"]):
+                o = (y0 + j) * 256 + x0
+                page_tex[spi][o:o + pc["w"]] = idx[j * pc["w"]:(j + 1) * pc["w"]]
+    for pi, pg in enumerate(lay["pages"]):
+        ups.append(pg["xy"] + ((64 if pg["depth"] == 4 else 128), 256, pack_texels(page_tex[pi], pg["depth"])))
     if c.get("scene"):  # P11: the menu scene's CLUTs are its own rows only
         n = len(c["clut_ys"])
         assert c["clut_ys"] == CLUT_YS[:n]

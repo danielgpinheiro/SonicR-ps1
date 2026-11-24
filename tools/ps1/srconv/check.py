@@ -24,6 +24,7 @@ import struct
 import course as C
 import formats as F
 import tex as T
+import texanim as A
 import txm as X
 
 COURSE_LIMIT = (561 - 35 + 18) * 1024  # plan §6; D20 (P05) added the 18 KiB
@@ -50,6 +51,16 @@ def vram_from(packs):
             for i in range(256):
                 v[(info["clut_x"] + i, info["clut_y"])] = words[128 * 256 + i]
     return v
+
+
+class _Over:
+    """VRAM with a few words overlaid (the console's animation copies)"""
+
+    def __init__(self, base, over):
+        self.base, self.over = base, over
+
+    def __getitem__(self, k):
+        return self.over[k] if k in self.over else self.base[k]
 
 
 def sample(v, tpage, clut, u, w):
@@ -196,10 +207,42 @@ def run(data, out):
         # textures: corner texels through VRAM
         variants = T.variants(cid)
         worst = 0.0
+        # texture animations (P12b, plan D42): a face of a piece is checked at every step, through the copies the
+        # pack's TANM / TANS make, against the frame the converter kept for that step; the error against the
+        # game's own frame of the step (frames dropped by the VRAM budget, D17) is reported apart
+        anim = T.layout(data, c)["anim"]
+        anim_of = {id(f): pc for pc in anim for f in pc["faces"]}
+        # the game's own rule (RegisterAnimPolygons), apart from the converter's pieces: every face it animates
+        # must be animated on the console (before D42 they all drew their static cell: the green flag)
+        gs = A.groups(cid)
+        stat = [f for p in c["parts"] for f in p["faces"]] + [f for d in c["decs"] for f in d["faces"]]
+        stat = sum(1 for f in stat if id(f) not in anim_of and any(A.registered(f, g) for g in gs))
+        if stat:
+            bad.append(f"{stat} faces the game animates (RegisterAnimPolygons) drawn from a static cell")
         for vi in variants:
-            v = vram_from([open(os.path.join(out, f"TEX{cid}{'NS'[vi]}.PAK"), "rb").read()])
+            tblob = open(os.path.join(out, f"TEX{cid}{'NS'[vi]}.PAK"), "rb").read()
+            v = vram_from([tblob])
             pages = {}
             n = err = keyfail = 0
+            an = aerr = akey = 0
+            _h, tsec = F.parse(tblob)
+            trows = F.unpack_many("TexAnim", tsec["TANM"]) if "TANM" in tsec else []
+            tsteps = F.unpack_many("TexAnimStep", tsec["TANS"]) if "TANS" in tsec else []
+            views = {}
+
+            def view(desc, s):
+                """VRAM as the console has it at step s of a descriptor"""
+                if (desc, s) not in views:
+                    ov = {}
+                    for r in trows:
+                        if r["desc"] != desc:
+                            continue
+                        st = tsteps[r["first"] + s]
+                        for j in range(r["h"]):
+                            for i in range(r["w"]):
+                                ov[(r["dx"] + i, r["dy"] + j)] = v[(st["sx"] + i, st["sy"] + j)]
+                    views[(desc, s)] = _Over(v, ov)
+                return views[(desc, s)]
 
             def src_texel(page, x, y):
                 k = (page, vi)
@@ -212,6 +255,29 @@ def run(data, out):
                       for i, d in enumerate(c["decs"]) for j, f in enumerate(d["faces"])]
             for f, ti in faces:
                 t = tr[ti]
+                pc = anim_of.get(id(f))
+                if pc is not None:
+                    for s in range(len(pc["steps"])):
+                        fx, fy, _w, _h2 = A.frame_rect(pc, pc["step_frame"][s])
+                        gkx, gky = pc["steps"][s]
+                        vv = view(pc["desc"], s)
+                        for k, (sx, sy) in enumerate(C.corners(f)):
+                            want = src_texel(pc["target"], fx + sx - pc["x"], fy + sy - pc["y"])
+                            game = src_texel(pc["target"], gkx + sx - pc["gx"], gky + sy - pc["gy"])
+                            got = sample(vv, t["tpage"], t["clut"], t[f"u{k}"], t[f"v{k}"])
+                            n += 1
+                            an += 1
+                            if want == T.KEY:
+                                keyfail += got != 0
+                            elif got == 0:
+                                keyfail += 1
+                            else:
+                                err += T.dist2(want, to15(got)) ** 0.5
+                            if game == T.KEY or got == 0:
+                                akey += (game == T.KEY) != (got == 0)
+                            else:
+                                aerr += T.dist2(game, to15(got)) ** 0.5
+                    continue
                 for k, (sx, sy) in enumerate(C.corners(f)):
                     want = src_texel(f["page"], sx, sy)
                     got = sample(v, t["tpage"], t["clut"], t[f"u{k}"], t[f"v{k}"])
@@ -226,6 +292,13 @@ def run(data, out):
             worst = max(worst, mean)
             notes.append(f"course {cid} {T.VARIANTS[vi]}: {n} corner texels, mean error {mean:.2f}, "
                          f"transparency mismatches {keyfail}")
+            if an:
+                notes.append(f"course {cid} {T.VARIANTS[vi]}: texture animations {len(trows)} pieces copied, "
+                             f"{an} corner texels over their steps; against the game's frames (frames kept by "
+                             f"the VRAM budget, D17): mean error {aerr / an:.2f}, transparency differs {akey}")
+            if akey:
+                bad.append(f"textures {T.VARIANTS[vi]}: animated faces' transparency differs from the game's "
+                           f"frames at {akey} corner texels")
             if keyfail or mean > MAX_MEAN:
                 bad.append(f"textures {T.VARIANTS[vi]}: mean {mean:.2f}, key mismatches {keyfail}")
         # every sky pack parses

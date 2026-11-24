@@ -33,6 +33,7 @@ checkpoint and timing gates), `save.c`, `ghost.c`, `track_load.c` / `track_per_l
 | Rain-day rainbow on the parallax (courses 1–4) | `track_load.c` `CompositeRainbowOnParallax` | build time, `srconv/tex.py` `RAINBOW_ANGLE` |
 | Pickup shadows (courses 1–4) | `hud_full.c:2215` | `game/objects.c:476` |
 | Ground particles, snow gate (not on Emerald) | `hud_full.c`, `weather.c:903` | `game/objects.c:408 / 485` |
+| Texture animations (flags, water, screens, belts: every course) | `track_anim_init.c` `RegisterAnimPolygons`, `animation.c` `TickAnimation` / `ApplyAnimationOffsets` | frames copied over the cells in VRAM when a step changes (P12b, plan D42: `tools/ps1/srconv/texanim.py`, `game/sr_course.c` `sr_courseTexAnim`); frames cut to fit VRAM (Ruin 1 of 8, Factory 1 of 16 / 2 / 4 / 8) |
 | Per-course minimap centre and scale | `hud_full.c:1800` | not drawn (the PC's minimap is off by default; P13 if wanted) |
 
 **Drawing the console lacks** (the course work packages):

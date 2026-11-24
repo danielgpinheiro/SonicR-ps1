@@ -46,8 +46,9 @@ REPO = os.path.abspath(os.path.join(HERE, "../../.."))
 # Courses whose pack carries an impostor page (P05d, D22/D23): it is built from CAMn.BIN in the output folder, the
 # oracle's camera over lap 1 (tools/ps1/campath.py; mkdisc.sh puts it on the disc). `all` makes a missing one first.
 # The other courses' camera paths (P12) only feed `impostor.py report`: their packs leave no room in the course arena
-# (CRS3.PAK fills it), and impostors are off by default (D23).
-IMPOSTOR_COURSES = (1,)
+# (CRS3.PAK fills it), and impostors are off by default (D23). The list lives in tex.py (the VRAM layout keeps
+# the impostor page's slot on these courses, P12b).
+IMPOSTOR_COURSES = T.IMPOSTOR_COURSES
 
 
 def clamp8(v):
@@ -221,7 +222,8 @@ def course_pack(c, lay, extra=()):
 def tex_pack(c, lay, vi, data, made=None):
     """made: tex.tex_uploads' result to reuse (the impostors add to it)."""
     ups, keymask, errs = made or T.tex_uploads(data, c, lay, vi)
-    head = 32 + 12 * (4 if keymask else 3)
+    anim_rows, anim_steps = T.anim_table(lay) if lay.get("anim") else ([], [])  # P12b (plan D42)
+    head = 32 + 12 * ((4 if keymask else 3) + (2 if anim_rows else 0))
     info = F.pack_rec("TexInfo", course=c["id"], variant=vi, nrects=len(ups), ntiles=120 if keymask else 0)
     # offsets are absolute: lay out INFO, RECT, then PIXL right after (sections aligned to 4; all sizes are)
     rect_size = F.size("Rect") * len(ups)
@@ -237,6 +239,8 @@ def tex_pack(c, lay, vi, data, made=None):
     secs = [("INFO", info), ("RECT", F.pack_many("Rect", rows)), ("PIXL", pix)]
     if keymask:
         secs.append(("KEYM", keymask))
+    if anim_rows:
+        secs += [("TANM", F.pack_many("TexAnim", anim_rows)), ("TANS", F.pack_many("TexAnimStep", anim_steps))]
     blob = F.build(F.KIND_TEX, secs)
     h, s = F.parse(blob)
     got = F.unpack_many("Rect", s["RECT"])

@@ -50,6 +50,59 @@ static uint32_t readPack(const char *path, uint32_t kind, uint8_t *arena, uint32
 
 static void loadTextures(int course, uint8_t *arena, uint32_t room);
 
+/* P12b WP0 (plan D42): the course's texture animations. The game moves the UVs of the faces it animates
+ * (RegisterAnimPolygons / ApplyAnimationOffsets, kept out by D26); the console instead copies each step's frame
+ * over the cell those faces sample (tools/ps1/srconv/texanim.py), VRAM to VRAM, when the descriptor's step
+ * (g_animDescTable row, a[0], advanced by TickAnimation in the game's logic) changes. The tables come from the
+ * texture pack (TANM / TANS) at the course load; the cells start with step 0's frame. Drawing only: nothing the
+ * game reads changes. */
+#define SR_TANM_MAX 16  /* texanim.py MAX_PIECES */
+#define SR_TANS_MAX 160 /* texanim.py MAX_STEPS */
+extern intptr_t g_animDescTable[];
+static struct SrTexAnim s_anim[SR_TANM_MAX];
+static struct SrTexAnimStep s_animStep[SR_TANS_MAX];
+static uint8_t s_animLast[SR_TANM_MAX];
+static unsigned s_animCount;
+
+static void loadTexAnim(const uint8_t *pack, const char *path)
+{
+    uint32_t size, ssize;
+    s_animCount = 0;
+    const struct SrTexAnim *a = (const struct SrTexAnim *)sr_packSection(pack, SRPK_ID('T', 'A', 'N', 'M'), &size);
+    const struct SrTexAnimStep *st = (const struct SrTexAnimStep *)sr_packSection(pack, SRPK_ID('T', 'A', 'N', 'S'), &ssize);
+    if (!a) return;
+    const unsigned n = size / sizeof(*a), ns = st ? ssize / sizeof(*st) : 0;
+    if (n > SR_TANM_MAX || ns > SR_TANS_MAX) stopWith("texture animations over the table:", path, SR_PK_COUNTS);
+    for (unsigned i = 0; i < n; i++)
+        if (a[i].desc >= 12 || !a[i].steps || a[i].first + a[i].steps > ns)
+            stopWith("bad texture animation:", path, SR_PK_COUNTS);
+    memcpy(s_anim, a, n * sizeof(*a));
+    memcpy(s_animStep, st, ns * sizeof(*st));
+    memset(s_animLast, 0, sizeof(s_animLast)); /* the cells hold step 0's frame */
+    s_animCount = n;
+}
+
+/* the front end's uploads reuse the course's VRAM: no copy until the next course load (game/front.c) */
+void sr_courseTexAnimOff(void) { s_animCount = 0; }
+
+unsigned sr_courseTexAnim(uint32_t *words, unsigned room)
+{
+    unsigned n = 0;
+    for (unsigned i = 0; i < s_animCount; i++) {
+        const struct SrTexAnim *a = &s_anim[i];
+        const unsigned step = (unsigned)g_animDescTable[a->desc * 10];
+        if (step == s_animLast[i] || step >= a->steps) continue;
+        if (n + 4 > room) break; /* left for the next frame */
+        const struct SrTexAnimStep *f = &s_animStep[a->first + step];
+        words[n++] = 0x80000000u;                                   /* GP0(80h): VRAM to VRAM */
+        words[n++] = (uint32_t)f->sy << 16 | f->sx;
+        words[n++] = (uint32_t)a->dy << 16 | a->dx;
+        words[n++] = (uint32_t)a->h << 16 | a->w;
+        s_animLast[i] = (uint8_t)step;
+    }
+    return n;
+}
+
 const uint8_t *sr_courseLoad(int course)
 {
     char path[16];
@@ -267,6 +320,7 @@ static void loadTextures(int course, uint8_t *arena, uint32_t room)
     const struct SrRect *r = (const struct SrRect *)sr_packSection(arena, SRPK_ID('R', 'E', 'C', 'T'), &size);
     if (!info || !r) stopWith("no rectangles:", path, SR_PK_COUNTS);
     for (unsigned i = 0; i < info->nrects; i++) uploadRect(arena, r[i].x, r[i].y, r[i].w, r[i].h, r[i].offset);
+    loadTexAnim(arena, path);
     const uint8_t *key = sr_packSection(arena, SRPK_ID('K', 'E', 'Y', 'M'), &size);
     if (course != 5) { /* Radiant Emerald: no ground tiles, no key mask */
         if (!key || size != SR_KEYM_BYTES) stopWith("no ground key mask:", path, SR_PK_COUNTS);

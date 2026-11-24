@@ -28,6 +28,7 @@
 #include "render/hud.hh"
 #include "render/front.hh"
 #include "render/weather.hh"
+extern "C" unsigned sr_courseTexAnim(uint32_t *words, unsigned room); /* P12b: game/sr_course.c */
 #include "audio/sr_sound.h"
 #include "render/envmap.hh"
 #if SR_TEST
@@ -445,6 +446,20 @@ void DemoScene::frame() {
             if (at < kPrimWordsHere)
                 g_srWorld[kWdWords] = at + drawWorldFlash(ot.m_table + 1, kOtBuckets, ot.m_table[1],
                                                           s_prims[parity] + at, kPrimWordsHere - at);
+        }
+        {
+            /* P12b WP0 (plan D42): the texture animations' frame copies, linked last into the farthest bucket so the
+             * GPU runs them first, before anything samples the cells: mask bits off (the backdrop's E6h comes after),
+             * the copies, then a texture-cache flush */
+            static uint32_t s_anim[2][3 + 4 * 16];
+            uint32_t *q = s_anim[parity];
+            const unsigned n = sr_courseTexAnim(q + 2, 4 * 16);
+            if (n) {
+                q[1] = 0xe6000000u;
+                q[2 + n] = 0x01000000u;
+                q[0] = (uint32_t)(n + 2) << 24 | (ot.m_table[kOtBuckets].head & 0xffffff);
+                ot.m_table[kOtBuckets].head = (uint32_t)q & 0xffffff;
+            }
         }
 #if SR_TEST
         if (g_srShotHold && g_srShotHold <= kShotSlots) {

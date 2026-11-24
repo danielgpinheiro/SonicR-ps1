@@ -183,7 +183,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `offset` | `uint32_t` |
 | `size` | `uint32_t` |
 
-**CourseInfo** (22 bytes) — flags bit0: vertex colours are replaced at load (Radiant Emerald); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald)
+**CourseInfo** (22 bytes) — flags bit0: vertex colours are replaced at load (Radiant Emerald); bit1: vertex and flat colours are baked for the GPU (P12, D41: TXMT, srconv/txm.py); nsrcdv = the decoration vertices of the source file (clusters copy shared ones: ndvtx can be more), which the game's loader counts (3 Random() draws each on Radiant Emerald)
 
 | Field | Type |
 |---|---|
@@ -200,7 +200,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `nblocks` | `uint16_t` |
 | `nsrcdv` | `uint16_t` |
 
-**Part** (28 bytes) — track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts)
+**Part** (28 bytes) — track part; origin in game axes (z negated): the cull centre, its vertices are world positions; index order = the file's (the logic indexes parts); txm = its two entries in TXMT (P12, D41): low byte A, high byte B, a vertex with rgb bit 15 maps through B
 
 | Field | Type |
 |---|---|
@@ -214,9 +214,9 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `fcount` | `uint16_t` |
 | `sfirst` | `uint16_t` |
 | `scount` | `uint16_t` |
-| `reserved` | `uint16_t` |
+| `txm` | `uint16_t` |
 
-**Vertex** (8 bytes) — local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3)
+**Vertex** (8 bytes) — local position in game axes (z negated) + 15-bit colour r|g<<5|b<<10 (clamped byte >> 3, or the GPU colour baked by srconv/txm.py: P12, D41); a track part vertex's bit 15 picks its part's TXMT entry B
 
 | Field | Type |
 |---|---|
@@ -225,16 +225,16 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `z` | `int16_t` |
 | `rgb` | `uint16_t` |
 
-**StripFace** (6 bytes) — track face f of a part uses vertices 2f, 2f+1, 2f+3, 2f+2 (slots 0..3); flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per channel, `flat` = their mean as 15-bit colour (0 when not flat)
+**StripFace** (6 bytes) — track face f of a part uses vertices 2f, 2f+1, 2f+3, 2f+2 (slots 0..3); flags bits 0-2 = the file's, bit 7 = flat: the four colours differ by at most 16 of 255 per channel, `flat` = their mean as 15-bit colour (0 when not flat); `txm` = its part's entry in TXMT (P12, D41: a flat face's colour maps through it)
 
 | Field | Type |
 |---|---|
 | `tref` | `uint16_t` |
 | `flags` | `uint8_t` |
-| `reserved` | `uint8_t` |
+| `txm` | `uint8_t` |
 | `flat` | `uint16_t` |
 
-**Deco** (48 bytes) — decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order)
+**Deco** (48 bytes) — decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order)
 
 | Field | Type |
 |---|---|
@@ -395,6 +395,26 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `h` | `uint16_t` |
 | `offset` | `uint32_t` |
 
+**TexAnim** (12 bytes) — P12b (plan D42): one piece of a texture animation (tools/ps1/srconv/texanim.py): the game's descriptor (g_animDescTable row), its step count, its first TexAnimStep; the cell the faces sample, w x h halfwords at (dx, dy), which the console overwrites with the step's frame when the step changes
+
+| Field | Type |
+|---|---|
+| `desc` | `uint8_t` |
+| `steps` | `uint8_t` |
+| `first` | `uint8_t` |
+| `reserved` | `uint8_t` |
+| `dx` | `uint16_t` |
+| `dy` | `uint16_t` |
+| `w` | `uint16_t` |
+| `h` | `uint16_t` |
+
+**TexAnimStep** (4 bytes) — the frame of one step of a piece: w x h halfwords at (sx, sy)
+
+| Field | Type |
+|---|---|
+| `sx` | `uint16_t` |
+| `sy` | `uint16_t` |
+
 **SkyInfo** (12 bytes) — half-resolution 832x64, 8-bit: four 256x64 panels stacked at (x, y + 64p); CLUT 256 entries
 
 | Field | Type |
@@ -430,11 +450,12 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `GVIS` | bytes | 120 bytes: tile t is drawn when byte t != 0 (the game's g_gridColorTable row) |
 | `GTRF` | TexRef | 120 texture references, tile t: its cell t % 64 of ground page t / 64, its CLUT |
 | `GLOD` | GridLod | the ground LOD page: far blocks of 4 x 4 tiles drawn as one quad (the texture pack uploads it; 4-bit, CLUT + cell (v >> 6) * 4 + (u >> 6), P08) |
+| `TXMT` | bytes | P12 (D41): u32 n, then n entries (r, g, b: the mean opaque source texel, 8-bit) for each texture variant in turn (normal, then snow): what the tint maps through |
 | `IMPI` | ImpInfo | the impostor page (only when the course has impostors; the texture pack uploads it) |
 | `IMPO` | Impostor | impostors, by decoration index |
 | `IMPV` | ImpView | impostor views |
 | `IMPX` | bytes | one byte per decoration: its impostor, 0xFF none (padded to 4) |
-| `ENVM` | bytes | P11: only in the results packs `UI/RES<n>.PAK`: the trophies (env models 1–6). u16 first model (1), u16 count (6), then per model u16 nv, u16 nt, u32 vertex offset, u32 triangle offset (from the section's start); vertices x, y, z, nx, ny, nz as int16; triangles three u8 indices, each model padded to 4. Adding the id left every course pack byte-identical (sections may be absent, never reordered) |
+| `ENVM` | bytes | P11: the results' trophies (env models 1-6, srconv envmap.trophies_section): only in the results packs RES<n>.PAK |
 
 **Sections of a texture pack (kind 2)**
 
@@ -444,6 +465,8 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `RECT` | Rect | VRAM uploads |
 | `PIXL` | bytes | pixel data of the uploads |
 | `KEYM` | bytes | ground-tile key mask: 120 tiles x 32 rows x 32 bits (bit x of row y = key green) |
+| `TANM` | TexAnim | P12b: the course's texture animation pieces (absent when it has none) |
+| `TANS` | TexAnimStep | P12b: their steps, in piece order |
 
 **Sections of a racer pack (kind 4)**
 

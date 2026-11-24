@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 9  # 9: ground LOD page 4-bit, HUD atlas in the texture pack (P08); 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
+VERSION = 10  # 10: texture animations TANM / TANS in the texture pack (P12b, plan D42); 9: ground LOD page 4-bit, HUD atlas in the texture pack (P08); 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -108,6 +108,11 @@ RECORDS = {
                 "variant 0 normal, 1 snow"),
     "Rect": ("<HHHHI", ["x", "y", "w", "h", "offset"],
              "VRAM upload: w x h halfwords at (x, y), pixel data at offset (from the start of the pack)"),
+    "TexAnim": ("<BBBBHHHH", ["desc", "steps", "first", "reserved", "dx", "dy", "w", "h"],
+                "P12b (plan D42): one piece of a texture animation (tools/ps1/srconv/texanim.py): the game's "
+                "descriptor (g_animDescTable row), its step count, its first TexAnimStep; the cell the faces sample, "
+                "w x h halfwords at (dx, dy), which the console overwrites with the step's frame when the step changes"),
+    "TexAnimStep": ("<HH", ["sx", "sy"], "the frame of one step of a piece: w x h halfwords at (sx, sy)"),
     # --- sky pack ---
     "SkyInfo": ("<BBBBHHHH", ["course", "tod", "weather", "reserved", "x", "y", "clut_x", "clut_y"],
                 "half-resolution 832x64, 8-bit: four 256x64 panels stacked at (x, y + 64p); CLUT 256 entries"),
@@ -150,6 +155,8 @@ SECTIONS = {
         ("RECT", "Rect", "VRAM uploads"),
         ("PIXL", None, "pixel data of the uploads"),
         ("KEYM", None, "ground-tile key mask: 120 tiles x 32 rows x 32 bits (bit x of row y = key green)"),
+        ("TANM", "TexAnim", "P12b: the course's texture animation pieces (absent when it has none)"),
+        ("TANS", "TexAnimStep", "P12b: their steps, in piece order"),
     ],
     KIND_CHAR: [
         ("INFO", "CharInfo", "counts"),
