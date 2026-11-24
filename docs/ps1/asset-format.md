@@ -1,4 +1,4 @@
-# Asset format — the packs `srconv` writes (format version 9)
+# Asset format — the packs `srconv` writes (format version 11)
 
 Date: 2026-11-15 (P04-A); kind 5 (the UI packs) 2026-11-20, P11; format 6 (ground LOD page) 2026-11-16, P05b; 7 (impostors) P05d; 8 (`CourseInfo.nsrcdv`) 2026-11-16, P06; 9 (ground LOD page 4-bit, HUD atlas in the texture pack) 2026-11-19, P08. Single definition: `tools/ps1/srconv/formats.py`; the console's header
 `source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
@@ -395,6 +395,28 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `h` | `uint16_t` |
 | `offset` | `uint32_t` |
 
+**DoorGroup** (8 bytes) — P12c (plan D44): one group of ring doors (tools/ps1/srconv/doors.py): its item (g_itemStateTable row, activeFlag 0 = collected = the door opens), its opening counter (game/sr_course.c s_doorState: 0 g_animStateC8, 1 D0, 2 E0, 3 E4, 4 g_menuAnimY), its first DoorFace and count
+
+| Field | Type |
+|---|---|
+| `item` | `uint8_t` |
+| `state` | `uint8_t` |
+| `first` | `uint16_t` |
+| `count` | `uint16_t` |
+| `reserved` | `uint16_t` |
+
+**DoorFace** (12 bytes) — P12c: one face of a ring door: its index in PFAC (deco 0) or DFAC (deco 1); kind 0 = a quadrant (t0 closed, t1-t3 the opening's steps 1-3 by the counter), 1 = the ring sign (t0 closed, t1 / t2 the blink's two phases by g_animFrameCounter / 4, t3 = t0); t* index TREF
+
+| Field | Type |
+|---|---|
+| `face` | `uint16_t` |
+| `kind` | `uint8_t` |
+| `deco` | `uint8_t` |
+| `t0` | `uint16_t` |
+| `t1` | `uint16_t` |
+| `t2` | `uint16_t` |
+| `t3` | `uint16_t` |
+
 **TexAnim** (12 bytes) — P12b (plan D42): one piece of a texture animation (tools/ps1/srconv/texanim.py): the game's descriptor (g_animDescTable row), its step count, its first TexAnimStep; the cell the faces sample, w x h halfwords at (dx, dy), which the console overwrites with the step's frame when the step changes
 
 | Field | Type |
@@ -455,6 +477,8 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `IMPO` | Impostor | impostors, by decoration index |
 | `IMPV` | ImpView | impostor views |
 | `IMPX` | bytes | one byte per decoration: its impostor, 0xFF none (padded to 4) |
+| `DOOR` | DoorGroup | P12c: the ring doors' groups (absent when the course has none) |
+| `DORF` | DoorFace | P12c: their faces, in group order |
 | `ENVM` | bytes | P11: the results' trophies (env models 1-6, srconv envmap.trophies_section): only in the results packs RES<n>.PAK |
 
 **Sections of a texture pack (kind 2)**
@@ -493,3 +517,4 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 |---|---|---|
 | `INFO` | SkyInfo | position |
 | `PIXL` | bytes | 832x64 indices as four 256x64 panels (128 halfwords a row), then the 256-entry CLUT |
+

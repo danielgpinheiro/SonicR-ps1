@@ -32,6 +32,7 @@
 #include "ui/loading.hh"
 #endif
 extern "C" unsigned sr_courseTexAnim(uint32_t *words, unsigned room); /* P12b: game/sr_course.c */
+extern "C" void sr_courseDoors(void);                                  /* P12c: game/sr_course.c */
 #include "audio/sr_sound.h"
 #include "render/envmap.hh"
 #if SR_TEST
@@ -391,6 +392,7 @@ void DemoScene::frame() {
         const unsigned hudNeed = hudItems > 0 ? hudWords() : 0u;
         const unsigned prim3d = g_srEnvR.active || hudNeed + 12u >= kHudWords ? kPrim3d : kPrimWordsHere - hudNeed - 12u;
         const uint32_t worldDrops = g_srWorld[kWdDropped];
+        sr_courseDoors(); /* P12c (plan D44): the ring doors' faces follow the game's state */
         const uint16_t t0 = lines();
         const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], prim3d);
         const unsigned worldWords = g_srWorld[kWdWords];

@@ -234,6 +234,9 @@ def all_faces(c):
         yield from p["faces"]
     for d in c["decs"]:
         yield from d["faces"]
+    # P12c (plan D44): the ring doors' open pictures (doors.step_faces): they join the blocks, the pack never draws
+    # them as faces
+    yield from c.get("door_faces", ())
 
 
 def blocks(c):

@@ -24,6 +24,9 @@ const struct SrSkyStats *sr_courseSky(void);
 /* P12b (plan D42): GP0(80h) VRAM-to-VRAM copies of the texture animation frames whose step changed since the last
  * call (4 words each, no tag); the words written, at most room */
 unsigned sr_courseTexAnim(uint32_t *words, unsigned room);
+/* P12c (plan D44): the ring doors' faces take the TexRef of the game's door state (each race frame, before the world
+ * is drawn) */
+void sr_courseDoors(void);
 int sr_consolePadCircle(void);                          /* P11 WP5: Circle held (the PC's ESC on the console) */
 uint16_t sr_consolePadBits(void);                      /* pad 1 as the game's PAD_* bits (pad_bits.h, docs/ps1/controls.md) */
 void sr_consoleYield(void);                            /* end of a game frame: back to the psyqo frame loop */

@@ -41,6 +41,7 @@ import envmap as E  # noqa: E402
 import check  # noqa: E402
 import impostor as I  # noqa: E402
 import txm as X  # noqa: E402
+import doors as D  # noqa: E402
 
 REPO = os.path.abspath(os.path.join(HERE, "../../.."))
 # Courses whose pack carries an impostor page (P05d, D22/D23): it is built from CAMn.BIN in the output folder, the
@@ -112,6 +113,34 @@ def clusters(verts, faces):
     return out_v, out_f, recs
 
 
+# P12c (plan D44): how the ring doors' open pictures are stored, in order of preference: the first layout that keeps
+# every texture animation's frames as the course has them without doors is taken (never a D42 cut)
+DOOR_LEVELS = ((None, False, "at the depth their error asks"), (8, False, "8-bit"), (4, False, "4-bit"),
+               (None, True, "the last step only, at the depth its error asks"), (8, True, "the last step only, 8-bit"),
+               (4, True, "the last step only, 4-bit"))
+
+
+def door_layout(data, c):
+    """-> the texture layout with the ring doors (c gains "doors", "door_faces", "door_level")"""
+    base = T.layout(data, dict(c, door_faces=()))
+    want = [len(pc["frames"]) for pc in base["anim"]]
+    ds = D.doors(c)
+    for k, (depth, final, _what) in enumerate(DOOR_LEVELS):
+        c["doors"] = D.final_only(ds) if final else ds
+        c["door_faces"] = D.step_faces(c["doors"])
+        try:
+            lay = T.layout(data, c, depth)
+        except ValueError as e:
+            if "exhausted" not in str(e):
+                raise
+            continue
+        if [len(pc["frames"]) for pc in lay["anim"]] == want:
+            c["door_level"] = k
+            return lay
+    raise ValueError(f"{c['name']}: the ring doors' pictures do not fit VRAM without cutting a texture animation "
+                     "(P12c stop: ask)")
+
+
 def course_pack(c, lay, extra=()):
     """-> (pack bytes, statistics). extra: sections appended last (the impostors, P05d)."""
     trefs, tindex = [], {}
@@ -147,6 +176,7 @@ def course_pack(c, lay, extra=()):
             pf.append({"tref": tref(f), "flags": (f["flags"] & 7) | (0x80 if isflat else 0),
                        "txm": txm["fidx"][len(pf)] if txm else 0, "flat": rgb15(*mean) if isflat else 0})
     decs, dv, df, dcl = [], [], [], []
+    dfi = {}  # (decoration, file face index) -> DFAC index
     mode2 = set(C.MODE2.get(c["id"], ()))
     for di, d in enumerate(c["decs"]):
         px, py, pz = d["origin"]
@@ -156,9 +186,10 @@ def course_pack(c, lay, extra=()):
         rx, ry, rz = d["rot"]
         if c["id"] == 3 and gi in C.RUIN_PITCH:
             ry = (((ry & 0xFFFF) - 0x200) & 0x0FFF)
-        verts, faces, clus = d["verts"], d["faces"], []
+        verts, faces, clus = d["verts"], [dict(f, _j=j) for j, f in enumerate(d["faces"])], []  # _j: the file's
+        # face index, which the ring doors' table needs after clusters() reorders (P12c)
         if gi not in mode2 and len(faces) > CLUSTER_MIN and not c.get("no_clusters"):
-            verts, faces, clus = clusters(d["verts"], d["faces"])
+            verts, faces, clus = clusters(d["verts"], faces)
         decs.append({"px": px, "py": py, "pz": -pz, "radius": d["flags"] & 0xFFFF, "kx": kx, "ky": ky, "kz": -kz,
                      "rx": rx, "ry": ry, "rz": rz, "vfirst": len(dv),
                      "vcount": len(verts), "ffirst": len(df), "ntris": ntri, "nquads": len(faces) - ntri,
@@ -169,6 +200,7 @@ def course_pack(c, lay, extra=()):
             x, y, z, r, g, b = v
             dv.append({"x": x, "y": y, "z": s16(-z, "decoration z"), "rgb": drgb[tuple(v)] if txm else rgb15(r, g, b)})
         for f in faces:
+            dfi[(di, f["_j"])] = len(df)
             vi = f["vi"]
             if not all(0 <= i < len(verts) for i in vi):
                 raise ValueError(f"decoration index out of range: {vi}")
@@ -177,6 +209,23 @@ def course_pack(c, lay, extra=()):
             df.append({"i0": vi[0] & 255, "i1": vi[1] & 255, "i2": vi[2] & 255, "i3": vi[3] & 255,
                        "tref": tref(f), "flags": (f["flags"] & 0x7F) | (0x80 if f["quad"] else 0),
                        "hi": sum(((vi[k] >> 8) & 1) << k for k in range(4))})
+    # P12c (plan D44): the ring doors: per face its closed TexRef (the one drawn) and each step's
+    dgroups, dfaces = [], []
+    for g in c.get("doors", ()):
+        dgroups.append({"item": g["group"], "state": g["state"], "first": len(dfaces), "count": len(g["faces"])})
+        for e in g["faces"]:
+            if e["where"] == "part":
+                at = parts[e["owner"]]["ffirst"] + e["index"]
+                closed = pf[at]["tref"]
+            else:
+                at = dfi[(e["owner"], e["index"])]
+                closed = df[at]["tref"]
+            if closed != tref(e["face"]):
+                raise ValueError(f"door face {e['where']} {e['owner']}/{e['index']}: TexRef mismatch")
+            ts = [closed] + [tref(sf) for sf in e["steps"]]
+            ts += [closed] * (4 - len(ts))
+            dfaces.append({"face": at, "kind": e["kind"], "deco": 1 if e["where"] == "deco" else 0,
+                           "t0": ts[0], "t1": ts[1], "t2": ts[2], "t3": ts[3]})
     for n, v in (("parts", len(parts)), ("part vertices", len(pv)), ("part faces", len(pf)),
                  ("decoration vertices", len(dv)), ("decoration faces", len(df)), ("texrefs", len(trefs))):
         if v > 65535:
@@ -212,7 +261,8 @@ def course_pack(c, lay, extra=()):
     if txm:  # P12 (D41): the variants' tables of texel means (parts, decorations and faces hold their index)
         n = len(txm["tables"][0])
         secs.append(("TXMT", n.to_bytes(4, "little") + b"".join(bytes(e) for t in txm["tables"] for e in t)))
-    secs += list(extra)
+    door = [("DOOR", F.pack_many("DoorGroup", dgroups)), ("DORF", F.pack_many("DoorFace", dfaces))] if dgroups else []
+    secs += [e for e in extra if e[0] != "ENVM"] + door + [e for e in extra if e[0] == "ENVM"]
     blob = F.build(F.KIND_COURSE, secs)
     stats = {"size": len(blob), "sections": {s: len(b) for s, b in secs}, "flat_faces": flat,
              "track_faces": len(pf), "strip_saving": len(pf) * (12 - F.size("StripFace")), "texrefs": len(trefs)}
@@ -260,7 +310,7 @@ def sky_pack(cid, tod, weather, fname, data):
 def convert(cid, data, out, log):
     t0 = time.time()
     c = C.parse(data, cid)
-    lay = T.layout(data, c)
+    lay = door_layout(data, c)
     c["txm"] = X.build(c, data)
     blob, st = course_pack(c, lay)
     write(out, f"CRS{cid}.PAK", blob)

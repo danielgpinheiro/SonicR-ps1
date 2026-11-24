@@ -19,7 +19,7 @@ Arena g_arena[kArCount];
 
 void arenaInit() {
     g_arena[kArResident].setup(kArResident, s_poolResident, sizeof(s_poolResident));
-    static_assert(kArenaBytes[kArCourse] == 544u * 1024u, "front.ld's __sr_arena_course_bytes");
+    static_assert(kArenaBytes[kArCourse] == 546u * 1024u, "front.ld's __sr_arena_course_bytes");
     g_arena[kArCourse].setup(kArCourse, __sr_arena_course, kArenaBytes[kArCourse]);
     g_arena[kArScreen].setup(kArScreen, s_poolScreen, sizeof(s_poolScreen));
 }

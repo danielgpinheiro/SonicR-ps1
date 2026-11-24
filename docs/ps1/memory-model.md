@@ -138,7 +138,11 @@ P07 with the console's own measurement.
 | 4 Reactive Factory | 544,768 | 12,288 | 635 | | 15,360 |
 | 5 Radiant Emerald | 409,600 | 147,456 | 811 | | — (no tile map) |
 
-Arena = `SR_ARENA_COURSE_BYTES` 557,056 (`source/ps1/memplan.h`): the twin reads each pack into a buffer of exactly
+P12c (plan D44, ring doors): the packs are now CRS1 501,760, CRS2 557,056, CRS3 559,104, CRS4 546,816, CRS5
+409,600, and the arena grew to 546 KiB (559,104 B, Regal Ruin exactly; `ports/SonicR-ps1/docs/ps1/p12c-report.md`).
+The table above is P06's.
+
+Arena = `SR_ARENA_COURSE_BYTES` (`source/ps1/memplan.h`; 557,056 at P06): the twin reads each pack into a buffer of exactly
 that size, so an oversize pack fails in the twin as it would on the console.
 
 ## Inventory (MIPS, `meminv.py --md`)

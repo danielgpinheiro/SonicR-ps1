@@ -27,8 +27,9 @@ import tex as T
 import texanim as A
 import txm as X
 
-COURSE_LIMIT = (561 - 35 + 18) * 1024  # plan §6; D20 (P05) added the 18 KiB
+COURSE_LIMIT = (561 - 35 + 18 + 2) * 1024  # plan §6; D20 (P05) added the 18 KiB, D44 (P12c, ring doors) 2 KiB
 MAX_MEAN = 1.0          # 4-bit line of texcensus.py; corner texels are compared one by one
+DOOR_MAX_MEAN = 2.0     # P12c: the ring doors' pictures may be 4-bit past that line (srconv.DOOR_LEVELS, D44)
 
 
 def vram_from(packs):
@@ -94,6 +95,7 @@ def run(data, out):
             fails.append(f"CRS{cid}: {e}")
             continue
         info = F.unpack_many("CourseInfo", s["INFO"])[0]
+        csec = s  # (s is reused below)
         bad = []
         tx = X.build(c, data) if info["flags"] & 2 else None  # P12 (D41): colours baked for the GPU
         # logic data, byte for byte
@@ -210,7 +212,8 @@ def run(data, out):
         # texture animations (P12b, plan D42): a face of a piece is checked at every step, through the copies the
         # pack's TANM / TANS make, against the frame the converter kept for that step; the error against the
         # game's own frame of the step (frames dropped by the VRAM budget, D17) is reported apart
-        anim = T.layout(data, c)["anim"]
+        import srconv as S  # noqa: E402 (srconv imports this module)
+        anim = S.door_layout(data, c)["anim"]  # P12c: the layout with the ring doors' pictures, as convert makes it
         anim_of = {id(f): pc for pc in anim for f in pc["faces"]}
         # the game's own rule (RegisterAnimPolygons), apart from the converter's pieces: every face it animates
         # must be animated on the console (before D42 they all drew their static cell: the green flag)
@@ -288,6 +291,46 @@ def run(data, out):
                         keyfail += 1
                     else:
                         err += T.dist2(want, to15(got)) ** 0.5
+            # P12c (plan D44): the ring doors, the game's own rule (doors.py reads InitAnim* / AnimateTrackGeometry):
+            # every face it registers has its DORF row, drawn closed as the pack's face, and at each step its TexRef
+            # samples the extra page where the game's step UVs point
+            drows = F.unpack_many("DoorFace", csec["DORF"]) if "DORF" in csec else []
+            dgr = F.unpack_many("DoorGroup", csec["DOOR"]) if "DOOR" in csec else []
+            dn = derr = dkey = dmiss = 0
+            for gi_, g in enumerate(c["doors"]):
+                rows = drows[dgr[gi_]["first"]:dgr[gi_]["first"] + dgr[gi_]["count"]] if gi_ < len(dgr) else []
+                if gi_ < len(dgr) and (dgr[gi_]["item"], dgr[gi_]["state"]) != (g["group"], g["state"]):
+                    bad.append(f"door group {gi_}: item / counter {dgr[gi_]}")
+                for fi_, e in enumerate(g["faces"]):
+                    if e["where"] == "part":
+                        at, deco = parts[e["owner"]]["ffirst"] + e["index"], 0
+                        t0 = pf[at]["tref"]
+                    else:
+                        at, deco = decs[e["owner"]]["ffirst"] + fmap.get(e["owner"], range(1 << 16))[e["index"]], 1
+                        t0 = df[at]["tref"]
+                    r = rows[fi_] if fi_ < len(rows) else None
+                    if r is None or (r["face"], r["deco"], r["kind"], r["t0"]) != (at, deco, e["kind"], t0):
+                        dmiss += 1
+                        continue
+                    ts = [r["t1"], r["t2"], r["t3"]]
+                    for k, sf in enumerate(e["steps"]):
+                        t = tr[ts[k]]
+                        for j, (sx, sy) in enumerate(C.corners(sf)):
+                            want = src_texel(sf["page"], sx, sy)
+                            got = sample(v, t["tpage"], t["clut"], t[f"u{j}"], t[f"v{j}"])
+                            dn += 1
+                            if want == T.KEY or got == 0:
+                                dkey += (want == T.KEY) != (got == 0)
+                            else:
+                                derr += T.dist2(want, to15(got)) ** 0.5
+            nd = sum(len(g["faces"]) for g in c["doors"])
+            notes.append(f"course {cid} {T.VARIANTS[vi]}: ring doors {len(c['doors'])} groups, {nd} faces "
+                         f"(pictures {S.DOOR_LEVELS[c['door_level']][2]}), {dn} corner texels over their steps: "
+                         f"mean error {derr / max(1, dn):.2f}, transparency mismatches {dkey}")
+            if dmiss:
+                bad.append(f"{dmiss} of {nd} ring door faces have no DORF row (drawn closed when the door opens)")
+            if dkey or derr / max(1, dn) > DOOR_MAX_MEAN:
+                bad.append(f"ring doors {T.VARIANTS[vi]}: mean {derr / max(1, dn):.2f}, key mismatches {dkey}")
             mean = err / max(1, n)
             worst = max(worst, mean)
             notes.append(f"course {cid} {T.VARIANTS[vi]}: {n} corner texels, mean error {mean:.2f}, "

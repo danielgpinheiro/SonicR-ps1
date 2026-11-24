@@ -196,6 +196,14 @@ if "g_srRacerReads" in syms:  # P12b WP2: the racers' block reads (game/racers.c
           f"character select: opening read longest {rr[9]}, reads on a move {rr[8]}")
     if rr[8]:  # P12c WP1 (ledger SR-xx): character select reads its roster when it opens, never on a move
         bad.append(f"character select read the racers on {rr[8]} move(s)")
+if "g_srDoor" in syms:  # P12c WP2 (plan D44): the ring doors (game/sr_course.c sr_courseDoors)
+    dr = words("g_srDoor", 4)
+    snd = open(reftrace[:-4] + ".sound").read().split("\n")
+    opened = sum(1 for l in snd if " sfx slot=0x21 " in l)  # AnimateTrackGeometry's door SFX, while a door opens
+    print(f"  ring doors: {dr[3]} faces in the course pack; groups opened {bin(dr[0]).count('1')} (mask {dr[0]:#x}), "
+          f"race frames with a door open {dr[1]}, step TexRefs written {dr[2]}; the oracle's door SFX {opened}")
+    if opened and not dr[2]:  # the game opened a door: its faces must have switched
+        bad.append(f"the game opened a ring door ({opened} door SFX) but no door face switched to an open step")
 if "g_srLoadIcon" in syms:  # P12b WP3: the loading icon (ui/loading.cpp); high halves = load frames past 250 ms
     li = words("g_srLoadIcon", 4)
     print(f"  load icon: {(li[1] & 0xffff) + (li[2] & 0xffff)} frames shown "

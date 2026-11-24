@@ -19,6 +19,10 @@ NAME [--ds]` prints the run-time marks (heap peak, both stacks' free bytes) at t
 | course arena (`__sr_arena_course`, no longer a `.bss` pool) | `0x80177000` – `0x801ff000` | 544 KiB |
 | boot frames (crt0, `main()`; the program runs on the `.bss` stack) | `0x801ff000` – `0x801fff00` (`__sp`) | 3.75 KiB |
 
+P12c (plan D44, 2026-11-24): the ring doors' tables took Regal Ruin's pack to 559,104 B, so the arena is **546 KiB**
+from `0x80176800`; the heap below it is 2 KiB smaller (gametest 374.3 KiB, was 378.4 after P12b). Details:
+`ports/SonicR-ps1/docs/ps1/p12c-report.md`.
+
 Between races the front end owns the arena:
 - lists 0–40 KiB;
 - scratch 40–64 KiB;

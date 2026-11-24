@@ -11,7 +11,7 @@
  */
 __heap_base = __bss_end;
 
-__sr_arena_course_bytes = 544K;          /* memplan.h SR_ARENA_COURSE_BYTES */
+__sr_arena_course_bytes = 546K;          /* memplan.h SR_ARENA_COURSE_BYTES */
 __sr_arena_course = 0x80000000 + RAM_SIZE - 4K - __sr_arena_course_bytes;
 __sr_front_at = __sr_arena_course + 192K; /* game/front.c SCENE_AT + SCENE_ROOM */
 

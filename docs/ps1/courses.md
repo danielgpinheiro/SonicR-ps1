@@ -47,15 +47,36 @@ checkpoint and timing gates), `save.c`, `ghost.c`, `track_load.c` / `track_per_l
 
 ## Per course
 
-| Course | Pack (arena 557,056 B) | Texture slots / 22 | CLUT16 used / free | TXMT entries | Heap peak, reserve (D31) | Music (CD track) |
+| Course | Pack (arena 559,104 B since P12c) | Texture slots / 22 | CLUT16 used / free | TXMT entries | Heap peak, reserve (D31) | Music (CD track) |
 |---|---:|---:|---|---:|---|---|
-| 1 Resort Island | 501,760 (impostors) | 12 | 275 / 197 | 224 (cap) | 211 KiB, 9.4 % | P10 map |
-| 2 Radical City | 557,056 (full) | 11 | 181 / 291 | 224 (cap) | 211 KiB, 9.4 % | P10 map |
-| 3 Regal Ruin | 557,056 (full) | 12 | 165 / 291 | 224 (cap) | 211 KiB, 9.4 % | P10 map |
-| 4 Reactive Factory | 546,816 | 11 | 177 / 295 | 224 (cap) | 255 KiB, 7.2 % | P10 map |
-| 5 Radiant Emerald | 409,600 | 6 | 90 / 414 | none (own colours) | 255 KiB, 7.2 % | P10 map |
+| 1 Resort Island | 501,760 (impostors) | 12 | 275 / 197 | 224 (cap) | 211 KiB, 10.5 % | P10 map |
+| 2 Radical City | 557,056 (full) | 11 | 181 / 291 | 224 (cap) | 211 KiB, 10.5 % | P10 map |
+| 3 Regal Ruin | 559,104 (full) | 12 | 165 / 291 | 224 (cap) | 211 KiB, 10.5 % | P10 map |
+| 4 Reactive Factory | 546,816 | 11 | 177 / 295 | 224 (cap) | 255 KiB, 8.3 % | P10 map |
+| 5 Radiant Emerald | 409,600 | 6 | 90 / 414 | none (own colours) | 255 KiB, 8.3 % | P10 map |
 
 Every variant (normal, snow) plans without overlap (`srconv vram --map`).
+
+Reserve column: P12c's (the release heap room 425.4 KiB after the ghost cap, D43, and the 546 KiB arena, D44).
+
+## Ring doors (P12c, plan D44)
+
+Every course has doors that open for 20 or 50 rings. The logic opens them (`CollectibleCollision`); the drawing is
+`AnimateTrackGeometry` moving the door faces' UVs on the extra page (three steps to the open picture, then the ring
+sign blinking). The console does it by switching each door face's texture reference
+(`tools/ps1/srconv/doors.py`, pack sections `DOOR` / `DORF`, `game/sr_course.c` `sr_courseDoors`), from the game's
+own state every frame: a new race shows them closed again.
+
+| Course | Groups (rings: item) | Faces | Open pictures in VRAM (`DOOR_LEVELS`) | Step error, mean |
+|---|---|---:|---|---:|
+| 1 Resort Island | 20: 0, 50: 1 (the Emerald door) | 52 | 8-bit | 0.51 / 0.97 |
+| 2 Radical City | 50: 0, 20: 1, 20: 2 | 56 | 4-bit | 1.20 |
+| 3 Regal Ruin | 50: 0, 20: 1 | 42 | at the depth their error asks | 0.67 |
+| 4 Reactive Factory | 50: 0, 50: 1, 20: 2 | 35 | 4-bit | 1.20 |
+| 5 Radiant Emerald | 50: 0, 50: 1 | 42 | at the depth their error asks | 0.78 |
+
+The converter takes the first level that keeps every texture-animation frame of D42 (none is cut on any course);
+every course keeps all three opening steps. Details: `p12c-report.md`.
 
 ## Choices
 

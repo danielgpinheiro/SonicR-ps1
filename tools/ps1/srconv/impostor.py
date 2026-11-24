@@ -86,8 +86,12 @@ def candidates(c):
     the cull centre: the picture's half-width; the pack's radius is about 1.4 times larger on most, smaller on a few)
     and "extent" (the largest side of the vertices' box: what the switch rule measures)."""
     out = []
+    # P12c (plan D44): a ring door's decoration changes its texture when it opens: never a picture
+    doors = {f["face"] for f in c.get("DORF", ()) if f["deco"]}
     for i, d in enumerate(c["DECO"]):
         if d["radius"] == 0xFFFF or d["flags"] & 1 or d["ccount"]:
+            continue
+        if any(d["ffirst"] <= k < d["ffirst"] + d["ntris"] + d["nquads"] for k in doors):
             continue
         if "reach" not in d:
             vs = c["DVTX"][d["vfirst"]:d["vfirst"] + d["vcount"]]

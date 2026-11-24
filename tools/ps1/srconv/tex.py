@@ -147,9 +147,15 @@ def block_pixels(data, cid, blk, vi):
     return Img.get(C.find(data, page_file(cid, page, vi))).rect(bx * 32, by * 32, bw * 32, bh * 32)
 
 
-def layout(data, c):
+def layout(data, c, door_depth=None):
     """Placement of every block, the same for all variants of the course.
-    -> dict with blocks, per-block depth / page / cell position, page list."""
+    -> dict with blocks, per-block depth / page / cell position, page list.
+    door_depth (P12c, plan D44): 4 or 8 = the ring doors' open pictures stored at that depth whatever their error
+    (srconv.door_layout); None = as their error asks."""
+    return _layout(data, c, door_depth)
+
+
+def _layout(data, c, door_depth):
     cid = c["id"]
     # P11: the menu scene (srconv front) passes its own pages, slots and CLUT rows; a course uses the defaults
     vis = c.get("variants") or variants(cid)
@@ -160,6 +166,10 @@ def layout(data, c):
     # P12b WP0 (plan D42): the texture animations' pieces (texanim.py); their frames share their block's CLUT
     anim = [] if c.get("scene") else A.pieces(c, blks, C.face_rect, C.block_of)
     depth, stats = [], []
+    door_only = set()
+    if door_depth:  # the blocks only the doors' open pictures use (doors.step_faces)
+        real = {C.block_of(blks, f) for f in C.all_faces(dict(c, door_faces=()))}
+        door_only = {C.block_of(blks, f) for f in c["door_faces"]} - real
     for bi, b in enumerate(blks):
         d, worst = 4, (0.0, 0.0)
         for vi in vis:
@@ -167,7 +177,7 @@ def layout(data, c):
             worst = (max(worst[0], mean), max(worst[1], p99))
             if mean > OK_MEAN or p99 > OK_P99:
                 d = 8
-        depth.append(d)
+        depth.append(door_depth if bi in door_only else d)
         stats.append(worst)
     # place: largest first, then source order; first page of the right depth with room (cell grid 8x8)
     order = sorted(range(len(blks)), key=lambda i: (-blks[i][3] * blks[i][4], -blks[i][4], blks[i]))

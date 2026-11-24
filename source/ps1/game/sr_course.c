@@ -103,6 +103,103 @@ unsigned sr_courseTexAnim(uint32_t *words, unsigned room)
     return n;
 }
 
+/* P12c WP2 (plan D44): the ring doors. The game opens a door (CollectibleCollision: rings taken, collision swapped,
+ * the item's activeFlag cleared) and AnimateTrackGeometry then rewrites the UVs of the door's faces on the course's
+ * extra page: the four quadrants step to the open picture (pass 2, the group's counter 1..3), the ring sign blinks
+ * (pass 1, g_animFrameCounter / 4). D26 keeps no face lists, so the console does it by switching each face's TexRef
+ * index in the pack (PFAC / DFAC, read by the renderer at draw time) to the one the converter made for that step
+ * (tools/ps1/srconv/doors.py; DOOR / DORF). It is written from the game's state every race frame, before the world
+ * is drawn: a restart or a replay shows the doors closed again. Read-only on game state. */
+#define SR_DOOR_FACES 256 /* doors.py MAX_FACES */
+extern void *g_itemStateTable;
+extern int g_stateBlock92528C[];
+extern int g_menuAnimY;
+extern int g_animFrameCounter;
+static const struct SrDoorGroup *s_doorGroup;
+static const struct SrDoorFace *s_doorFace;
+static unsigned s_doorGroups;
+static struct SrStripFace *s_doorPfac;
+static struct SrDecoFace *s_doorDfac;
+#ifdef SONICR_ORACLE
+/* test build: [0] groups opened (bit per group), [1] race frames with a door open, [2] face TexRefs written with an
+ * opening step or a blink phase (summed over the frames), [3] the door faces of the course */
+volatile uint32_t g_srDoor[4];
+#endif
+
+static int *doorState(unsigned k)
+{
+    switch (k) { /* doors.py STATES */
+    case 0: return &g_stateBlock92528C[15]; /* g_animStateC8 */
+    case 1: return &g_stateBlock92528C[17]; /* g_animStateD0 */
+    case 2: return &g_stateBlock92528C[21]; /* g_animStateE0 */
+    case 3: return &g_stateBlock92528C[22]; /* g_animStateE4 */
+    default: return &g_menuAnimY;
+    }
+}
+
+static void loadDoors(uint8_t *pack, const char *path)
+{
+    uint32_t gs = 0, fs = 0, ps = 0, ds = 0, ts = 0;
+    s_doorGroups = 0;
+    const struct SrDoorGroup *g = (const struct SrDoorGroup *)sr_packSection(pack, SRPK_ID('D', 'O', 'O', 'R'), &gs);
+    const struct SrDoorFace *f = (const struct SrDoorFace *)sr_packSection(pack, SRPK_ID('D', 'O', 'R', 'F'), &fs);
+    if (!g || !f) return;
+    s_doorPfac = (struct SrStripFace *)sr_packSection(pack, SRPK_ID('P', 'F', 'A', 'C'), &ps);
+    s_doorDfac = (struct SrDecoFace *)sr_packSection(pack, SRPK_ID('D', 'F', 'A', 'C'), &ds);
+    sr_packSection(pack, SRPK_ID('T', 'R', 'E', 'F'), &ts);
+    const unsigned ng = gs / sizeof(*g), nf = fs / sizeof(*f);
+    const unsigned np = ps / sizeof(*s_doorPfac), nd = ds / sizeof(*s_doorDfac), nt = ts / sizeof(struct SrTexRef);
+    if (nf > SR_DOOR_FACES) stopWith("ring doors over the table:", path, SR_PK_COUNTS);
+    for (unsigned i = 0; i < ng; i++)
+        if (g[i].first + g[i].count > nf || g[i].item >= 8 || g[i].state > 4) stopWith("bad door group:", path, SR_PK_COUNTS);
+    for (unsigned i = 0; i < nf; i++)
+        if (f[i].face >= (f[i].deco ? nd : np) || f[i].t0 >= nt || f[i].t1 >= nt || f[i].t2 >= nt || f[i].t3 >= nt)
+            stopWith("bad door face:", path, SR_PK_COUNTS);
+    s_doorGroup = g;
+    s_doorFace = f;
+    s_doorGroups = ng;
+#ifdef SONICR_ORACLE
+    g_srDoor[3] = nf;
+#endif
+}
+
+void sr_courseDoors(void)
+{
+#ifdef SONICR_ORACLE
+    unsigned open = 0;
+#endif
+    for (unsigned i = 0; i < s_doorGroups; i++) {
+        const struct SrDoorGroup *g = &s_doorGroup[i];
+        /* AnimateTrackGeometry: the item's activeFlag (g_itemStateTable + group * 12 + 8) != 0 = closed */
+        const int closed = *(const short *)((const char *)g_itemStateTable + g->item * 12 + 8) != 0;
+        int step = *doorState(g->state);
+        step = step < 0 ? 0 : step > 3 ? 3 : step;
+        const unsigned phase = ((unsigned)g_animFrameCounter >> 2) & 1;
+#ifdef SONICR_ORACLE
+        if (!closed) {
+            open = 1;
+            g_srDoor[0] = g_srDoor[0] | 1u << i;
+        }
+#endif
+        for (unsigned k = 0; k < g->count; k++) {
+            const struct SrDoorFace *f = &s_doorFace[g->first + k];
+            uint16_t t = f->t0;
+            if (!closed) {
+                if (f->kind) t = phase ? f->t2 : f->t1;  /* the sign: pass 1 */
+                else if (step) t = (&f->t0)[step];       /* a quadrant: pass 2's step */
+            }
+#ifdef SONICR_ORACLE
+            if (t != f->t0) g_srDoor[2] = g_srDoor[2] + 1;
+#endif
+            if (f->deco) s_doorDfac[f->face].tref = t;
+            else s_doorPfac[f->face].tref = t;
+        }
+    }
+#ifdef SONICR_ORACLE
+    g_srDoor[1] = g_srDoor[1] + open;
+#endif
+}
+
 const uint8_t *sr_courseLoad(int course)
 {
     char path[16];
@@ -111,9 +208,11 @@ const uint8_t *sr_courseLoad(int course)
     uint8_t *arena = sr_consoleCourseArena(&room);
     s_pack = NULL;
     /* P08: the texture and sky packs first, through the same arena, into VRAM (loadTextures); then the course */
+    s_doorGroups = 0;
     loadTextures(course, arena, room);
     snprintf(path, sizeof(path), "CRS%d.PAK", course);
     readPack(path, SRPK_KIND_COURSE, arena, room);
+    loadDoors(arena, path);
     s_pack = arena;
     s_tinted = 0;
     s_generation++;
@@ -253,6 +352,7 @@ void sr_courseTint(int tintR, int tintG, int tintB)
 void sr_courseDrop(void)
 {
     s_pack = NULL;
+    s_doorGroups = 0; /* P12c: the door tables were in the pack */
     s_generation++;
 }
 
