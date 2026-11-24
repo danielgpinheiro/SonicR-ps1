@@ -189,4 +189,6 @@ MUSIC=full|short|none tools/ps1/mkdisc.sh game|gametest   # P10: CD audio tracks
 python3 -I tools/ps1/filetable.py write IMAGE OUT   # P11 WP7: the disc's file table FILES.TBL (mkdisc.sh writes it for the game kinds; the boot reads it, no directory walk)
 python3 tools/ps1/menu_script.py tour|roundtrip N   # P11: the menu logs tests/ps1/inputs/menu_tour.txt, menu_roundtrip.txt (docs/ps1/screens.md)
 python3 -I tools/ps1/ovlgraph.py [build/ps1/game] [--edges] [--check] [--ld OUT]   # P11: the front end's size and every resident -> front reference; --ld writes the overlay's sections (the build runs it); --check on an overlay build: jumps into .front only from the stubs (the build runs it)
+python3 tools/ps1/loadicon.py [--check]  # P12b WP3: the loading icon's frames -> source/ps1/gen/srloadicon.h (committed; fan art, data/media)
+python3 tools/ps1/sfxspec.py [--only A.WAV,B.WAV] [--emph]   # P12b WP4: each effect's bands per stage (ADPCM, the SPU's interpolation, pre-emphasis) against the PC's file
 ```

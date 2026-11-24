@@ -182,3 +182,16 @@ RAM words the runner reads through `sonicr.map`:
 in the phase report, delete them with explicit paths (in zsh a glob that matches nothing aborts the whole
 command). `build/ps1/dist/` and the three build directories' images stay. The instance folder
 `emu/pcsx-redux-sonicr` is emptied by `gdb_run.sh`; `headless.sh` never touches it.
+
+## P12b additions
+
+- `ps1_trace.sh` prints two more lines when the symbols exist (test kinds):
+  - `racer packs`: the racers' block reads (`g_srRacerReads`, game/racers.c). In all, and in the menus: reads, KiB,
+    vertical blanks, the longest. Character select reads its roster once, at the first move.
+  - `load icon`: the loading icon's frames (`g_srLoadIcon`, ui/loading.cpp). How many were shown on black and on frozen
+    frames, out of the load frames past 250 ms, and how many of those were redrawn menu frames (no icon).
+- Pictures of loads: `DS_DUMPINTERVAL=6 tools/ps1/ds_boot.sh --kind gametest --no-build --fastboot --keep --frames N`
+  after a `ps1_trace.sh NAME --ds --keep` run dumps a frame every 6 vertical blanks. The dump is the 320 × 224 the
+  DuckStation host shows: screen rows 8–231. Delete `build/ps1/gametest/ds` after.
+- `tools/ps1/sfxspec.py`: where an effect's high end goes (see `docs/ps1/sfx-banks.md`, P12b).
+

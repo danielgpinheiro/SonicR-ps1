@@ -1,11 +1,30 @@
 # P12b report: play-test fixes
 
-Status: in progress (2026-11-23, fully autonomous): WP0–WP4 done (WP4 waits on the listening); WP5 next.
+Status: done 2026-11-24 (fully autonomous since 2026-11-23), except the user's listening of WP4 (plan D40).
 Brief: `PS1/docs/ports/sonic-r/execution/p12b-play-test-fixes.md`. Plan decisions: D39, D40, D42.
 
 The user played the progress disc (port `8496f159`) and found five things: the start-line flag's green background,
 the title's missing glitter, a CD read at every move in character select, no loading icon, and muffled sound
 effects. Each work package below was verified, committed and pushed.
+
+| Item | Result | Port |
+|---|---|---|
+| Start-line flag | the game's texture animations on every course, frames copied in VRAM (D42) | `1bafedc` |
+| Title glitter | `g_particleArray` drawn by the front end, additive | `db06235` |
+| Character select | one roster read at the first move, 0 reads a move after (`menu_tour` 633 → 203 vertical blanks) | `aa08529` |
+| Loading icon | the spinning emblem after 250 ms of a load, frames in the EXE (D39) | `aab0dff` |
+| Memory stop | courses 4–5 at 6.5 % with the icon: the user chose the ghost cap (D43), now 10.6 % / 8.4 % | `00e24c1` |
+| Muffled effects | the SPU's interpolation was the cause: pre-emphasis, the spin dash pair at 14 kHz (D40) | `6333105` |
+
+**Verification (2026-11-24, DuckStation SCPH-101 host):**
+- Every log (20) is equal to the oracle: trace, sound log and menu log. The twin passes on every log and the attract
+  demos.
+- `srconv check` passes. `make dist` builds the release image (`734c158b…`). The game kind boots through SCPH-101 to
+  the attract demos' race (`ds_boot.sh --kind game`, 24,000 frames, PASS).
+
+**Not done:**
+- The PCSX-Redux runs (`race_course2`, `menu_tour`, left from P12 WP1): another session held PCSX-Redux all phase.
+- The user's listening of the effects (D40).
 
 ## WP0: the start-line flag (port `1bafedc`, plan D42)
 
