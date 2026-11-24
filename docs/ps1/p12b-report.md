@@ -31,7 +31,9 @@ effects. Each work package below was verified, committed and pushed.
   the filter had already dropped 9 strays in the run. psyqo's `CDRomDevice::irq()` loops on the Cause register
   inside one interrupt, so a Complete queued behind the Setloc acknowledgement is read in the same pass and never
   reaches `platform/irq_guard.cpp`, which runs only at interrupt entry. DuckStation passes the log; a console is not
-  expected to send the INT2. Open: a port-side workaround (console-only), or a newer PCSX-Redux app.
+  expected to send the INT2. The fix is scheduled in P16 WP3.5
+  (`docs/ports/sonic-r/execution/p16-performance-and-hardware.md`): a port-side workaround (console-only), or a
+  newer PCSX-Redux app.
 
 **Licensed disc for the user (2026-11-24):** the game kind (`6333105e`, code = HEAD) mastered with the workspace's
 licence data (mkpsxiso `<license>`, outside the repository); only sectors 0-11 and the directory records' mastering
