@@ -28,6 +28,9 @@
 #include "render/hud.hh"
 #include "render/front.hh"
 #include "render/weather.hh"
+#if SR_GAME
+#include "ui/loading.hh"
+#endif
 extern "C" unsigned sr_courseTexAnim(uint32_t *words, unsigned room); /* P12b: game/sr_course.c */
 #include "audio/sr_sound.h"
 #include "render/envmap.hh"
@@ -496,8 +499,15 @@ void DemoScene::frame() {
          * pages, the picture shown before), and a load that has lasted a quarter of a second shows LOADING and its
          * seconds (the workspace's load indicator) */
 #if SR_GAME
-        words += g_srFrontFrozen || g_srFrontBuilding || g_srFrontModelsBuilding || g_srFrontPodiumBuilding ? drawFrozen(ot.m_table[1], s_prims[parity], kPrimWordsHere, parity)
-                                 : drawFront(ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWordsHere);
+        const bool frozen = g_srFrontFrozen || g_srFrontBuilding || g_srFrontModelsBuilding || g_srFrontPodiumBuilding;
+        words += frozen ? drawFrozen(ot.m_table[1], s_prims[parity], kPrimWordsHere, parity)
+                        : drawFront(ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWordsHere);
+        /* P12b WP3: the loading icon, at the tail of bucket 1 (drawn after the picture); the clean picture under it is kept in
+         * buffer 0's tail, which frozen and black frames never reach */
+        const uint32_t loadT = m_loadStart ? gpu().getLiveFrameCount() - m_loadStart : 0;
+        words += loadIconFrame(ot.m_table[1], ot.m_table[0], s_prims[parity] + words, kPrimWordsHere - kLoadIconStashWords - words,
+                               parity, loadT, frozen ? kLoadFrozen : g_srFrontCount > 0 ? kLoadMenu : kLoadBlack,
+                               g_srFrame, s_prims[0] + kPrimWordsHere - kLoadIconStashWords);
 #endif
         gpu().chain(ot);
     } else {
@@ -562,13 +572,6 @@ void DemoScene::frame() {
         m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);
         if (!menu) m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
     }
-#if SR_GAME
-    if (m_loadStart && !m_raceFrame) {
-        const uint32_t t = gpu().getLiveFrameCount() - m_loadStart; /* vertical blanks, 60 a second */
-        if (t >= 15) m_font->chainprintf(gpu(), {{.x = 216, .y = 208}}, grey, "LOADING %u.%u", (unsigned)(t / 60),
-                                         (unsigned)(t % 60 / 6));
-    }
-#endif
 #if SR_PERF
     m_font->chainprintf(gpu(), {{.x = 120, .y = 8}}, grey, "cpu %u gpu %u prims %u", (unsigned)g_srPerf[kPfBuildLines],
                         (unsigned)g_srPerf[kPfGpuTail], (unsigned)g_srPerf[kPfPrims]);

@@ -42,4 +42,9 @@ Everything else must come from your own copy of the game.
 This is a non-commercial preservation project and is not affiliated with or
 endorsed by Sega.
 
+The PlayStation build's loading icon is the spinning Sonic R emblem from the
+[Sonic R loading animation](https://www.tumblr.com/chrispypixels/713453829400723456/sonic-r-loading-animation)
+by chrispypixels, reduced to a 48 × 36, 16-colour sprite (`source/ps1/gen/srloadicon.h`, made by
+`tools/ps1/loadicon.py`). Thanks for the art.
+
 If you sell this, I hope all the bad things in life happen to you and only to you.

@@ -1,6 +1,6 @@
 # P12b report: play-test fixes
 
-Status: in progress (2026-11-23, fully autonomous): WP0–WP2 done; WP3–WP5 next.
+Status: in progress (2026-11-23, fully autonomous): WP0–WP3 done (WP3 waits on the reserve answer); WP4–WP5 next.
 Brief: `PS1/docs/ports/sonic-r/execution/p12b-play-test-fixes.md`. Plan decisions: D39, D40, D42.
 
 The user played the progress disc (port `8496f159`) and found five things: the start-line flag's green background,
@@ -123,3 +123,64 @@ stop and the seek back (`audio/cdda.cpp` `stopPhys`, `kStarting`). One build mea
 read at 31 vertical blanks, and the next at 159, for the same read: the music log showed track 5 restarting on the
 very vertical blank the read began. The game disc's full-length tracks do not restart there. The trap stays recorded
 for P16 (loads), which could avoid a read starting during a play command.
+
+## WP3: the loading icon (plan D39)
+
+**Frames.** `tools/ps1/loadicon.py` writes `source/ps1/gen/srloadicon.h` from `data/media/Memcard icons/
+sonic-r-loading.gif` (the spinning Sonic R emblem, fan art by chrispypixels, credited in the README; not the game's
+data, so the header is committed, as Mania's `ps1/loading_icon.h` is):
+- the emblem's union box at the cell's aspect, reduced to 48 × 36 (Lanczos: a rendered picture);
+- 8 frames evenly spaced over the 1.92 s turn (one every 240 ms);
+- one 4-bit CLUT shared by every frame: 15 colours chosen from the emblem's pixels only (median cut refined by
+  k-means), black (luma under 28) transparent;
+- 6,912 B of texels; deterministic, and `--check` decodes the header back.
+
+**Drawing** (`ui/loading.cpp`, called from the scene's non-race frames). After 15 vertical blanks of a load, the
+chain does the following:
+- it uploads the frame's texels and CLUT to a spot of the drawn buffer (its top-left 32 × 36 pixels);
+- it draws the 48 × 36 sprite 8 pixels from the right and bottom edges;
+- it puts the spot back: black on a black frame (a course load), or a copy from the displayed buffer on a frozen
+  frame (a menu's picture held while its pages change).
+
+A frozen frame copies the displayed picture, and that picture carries the last icon. So the icon's rectangle is
+first restored from the clean picture. That picture is read once (GP0 C0h, interrupts off, only when DMA and the
+GPU are idle) from the displayed buffer before the first icon of a frozen run. It is kept in the tail of the
+scene's primitive buffer 0, which frozen and black frames never reach. No VRAM, heap or arena is kept.
+
+Every chain node is 14 words or fewer, because PCSX-Redux draws longer fragments out of order. The nodes hang at the
+tail of the table's nearest bucket: psyqo relinks the table's last entry (`m_table[0]`) to whatever is chained next,
+so nodes hung from it were dropped (the first build drew nothing).
+
+- Menu frames that redraw everything (`drawFront`) get no icon: their picture moves anyway. In every log these are
+  about 75 of the load frames past 250 ms, the title's.
+- The icon replaces the scene's "LOADING n.n" text.
+
+**Evidence.**
+- DuckStation SCPH-101 frame dumps every 6 vertical blanks of `menu_tour` (scratch, deleted):
+  - the icon shows on the boot's black loads, the logo and title loads, the options and character-select frozen
+    frames, and the course load;
+  - the frames right after each load end have a clean corner and a clean top-left spot.
+- The test counter `g_srLoadIcon` (`ps1_trace.sh` "load icon" line): on `menu_tour`, 1,598 frames shown (169 black,
+  1,429 frozen) of 1,681 load frames past 250 ms; none under 15 vertical blanks, by construction.
+- Every log is equal to the oracle on DuckStation (20 PASS), and the twin passes.
+
+**Memory (D31's count).** The icon costs 8.0 KiB of resident image (frames 6.75 KiB plus code). The release heap room
+is now 387.5 KiB, against P11's 402.8. P12 and P12b took 15.3 KiB in all:
+
+| Step | Image |
+|---|---:|
+| P12 WP1 baked course colours (D41) | 2.0 KiB |
+| P12b WP0 texture animations (D42) | 1.3 KiB |
+| P12b WP1 title glitter | 2.0 KiB |
+| P12b WP2 character select | 2.0 KiB |
+| P12b WP3 loading icon | 8.0 KiB |
+
+(The image grows in 2 KiB steps.)
+
+| Courses | Race heap peak | Free (387.5 KiB room) | Reserve |
+|---|---:|---:|---:|
+| 1–3 | 206.0–210.9 KiB | 176.6 KiB | 8.6 % |
+| 4–5 | 249.8–254.7 KiB | 132.8 KiB | **6.5 %** |
+
+The reserve on courses 4–5 is under D31's ~7 % with the icon in. Without the icon it would be 6.9 %, so fewer frames or
+a smaller cell cannot bring it back. This is the brief's stop: the levers go to the user (below, "Open").

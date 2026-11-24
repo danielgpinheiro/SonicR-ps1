@@ -49,7 +49,7 @@ SRCS += $(GAME_WRAPS) \
         game/game_glue.cpp game/cdfile.cpp game/draw_frame.cpp game/platform_ps1.c game/sr_course.c \
         game/racers.c render/racers.cpp game/objects.c render/objects.cpp game/hud.c render/hud.cpp game/front.c render/front.cpp render/weather.cpp render/envmap.cpp \
         audio/spu.cpp audio/sound.cpp audio/cdda.cpp audio/sound_io.c \
-        libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c ui/overlay.c
+        libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c ui/overlay.c ui/loading.cpp
 
 GAME_DEFS := -DSONICR_PS1 -DSONICR_PS1_CONSOLE -DSR_NODRAW $(if $(filter gametest,$(KIND)),-DSONICR_ORACLE)
 GAME_INCS := -I$(ROOT)/source/ps1/libc/include -I$(SDL)/src -I$(SDL)/src/sound -I$(SDL)/src/input \

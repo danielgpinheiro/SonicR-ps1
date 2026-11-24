@@ -193,6 +193,11 @@ if "g_srRacerReads" in syms:  # P12b WP2: the racers' block reads (game/racers.c
     rr = words("g_srRacerReads", 8)
     print(f"  racer packs: {rr[0]} reads, {rr[1] / 1024:.0f} KiB, {rr[2]} vertical blanks (longest {rr[3]}); "
           f"menus {rr[4]} reads, {rr[5] / 1024:.0f} KiB, {rr[6]} vertical blanks (longest {rr[7]})")
+if "g_srLoadIcon" in syms:  # P12b WP3: the loading icon (ui/loading.cpp); high halves = load frames past 250 ms
+    li = words("g_srLoadIcon", 4)
+    print(f"  load icon: {(li[1] & 0xffff) + (li[2] & 0xffff)} frames shown "
+          f"(black {li[1] & 0xffff}, frozen {li[2] & 0xffff}) of {(li[1] >> 16) + (li[2] >> 16) + (li[3] >> 16)} load "
+          f"frames past 250 ms; {li[3] >> 16} of them redrawn menu frames (no icon)")
 st = "exit %d" % (done & 0xff)
 if bad:
     print(f"{name}: FAIL {st}: " + "; ".join(bad))
