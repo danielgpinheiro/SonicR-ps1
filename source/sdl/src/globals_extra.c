@@ -518,7 +518,11 @@ unsigned char g_taRecordFlags[100];   /* 0x00911A08 — per-char/track/config re
 int g_taBestTotalTime[100];           /* 0x00911A6C — best total time per config */
 int g_taBestLapTime[100];             /* 0x00911BFC — best single lap time per config */
 unsigned short g_taGhostBuffer[0x1600];     /* 0x00911D8C — ghost replay save buffer (playback on restart); size mirrored as GHOST_BUFFER_FRAMES in sonicr_globals.h */
+#ifdef SONICR_PS1
+unsigned short g_taGhostSource[SR_GHOST_SHORTS + 1]; /* plan D31's ghost cap (sonicr_types.h); + main.c's end mark */
+#else
 unsigned short g_taGhostSource[0x8000];     /* 0x0091498C — ghost replay recording buffer (0x8000 / numViewports per player) */
+#endif
 
 /* Race state arrays — cleared at race start / special race / GP advance.
  *

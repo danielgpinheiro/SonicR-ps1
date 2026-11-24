@@ -1270,7 +1270,11 @@ race_setup:
     g_aiGridAngleOffset = 0;
     g_fadeLevel = -0x100;
     if (g_demoMode == DEMO_NONE) {
+#ifdef SONICR_PS1
+        g_ghostMaxFrames = SR_GHOST_SHORTS / g_numViewports; /* plan D31's ghost cap (sonicr_types.h) */
+#else
         g_ghostMaxFrames = (int)(0x8000 / (long long)(int)g_numViewports);
+#endif
     }
     g_cdPlaybackState = 0;
     g_projScaleXCurrent = g_projScaleX;

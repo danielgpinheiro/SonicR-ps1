@@ -1,6 +1,6 @@
 # P12b report: play-test fixes
 
-Status: in progress (2026-11-23, fully autonomous): WP0–WP3 done (WP3 waits on the reserve answer); WP4–WP5 next.
+Status: in progress (2026-11-23, fully autonomous): WP0–WP3 done (reserve answered: the ghost cap, D43); WP4–WP5 next.
 Brief: `PS1/docs/ports/sonic-r/execution/p12b-play-test-fixes.md`. Plan decisions: D39, D40, D42.
 
 The user played the progress disc (port `8496f159`) and found five things: the start-line flag's green background,
@@ -183,4 +183,22 @@ is now 387.5 KiB, against P11's 402.8. P12 and P12b took 15.3 KiB in all:
 | 4–5 | 249.8–254.7 KiB | 132.8 KiB | **6.5 %** |
 
 The reserve on courses 4–5 is under D31's ~7 % with the icon in. Without the icon it would be 6.9 %, so fewer frames or
-a smaller cell cannot bring it back. This is the brief's stop: the levers go to the user (below, "Open").
+a smaller cell cannot bring it back. This is the brief's stop: the levers go to the user.
+
+**The user's answer (2026-11-24): the ghost cap** (plan D31's lever, D43). The race recording `g_taGhostSource` drops
+from the game's 0x8000 shorts (64 KiB) to `SR_GHOST_SHORTS` = 12,288 (24 KiB) under `SONICR_PS1` (`sonicr_types.h`,
+`globals_extra.c`, `main.c`; one more short for the end mark `main.c` writes at the cap).
+- `g_ghostMaxFrames` = 12,288 / viewports: 6.8 minutes of a one-player race, 3.4 minutes a player in P15's
+  two-player split screen.
+- The longest input log records 5,210 ticks; the attract demos hold at most 5.2 K shorts.
+- A longer race stops recording at the cap, as the game's own does at 0x8000.
+- `LoadReplayLog` stops through `SR_POOL_CHECK` if a replay would not fit.
+- The 16 KiB first proposed would have cut a normal two-player Radiant Emerald race (2 × 5,210), so the cap is 24 KiB.
+
+The oracle is unchanged (`#ifdef`). The twin passes on every log and the attract demos; all 20 logs are equal to the
+oracle on DuckStation.
+
+| Courses | Race heap peak | Free (427.5 KiB room) | Reserve |
+|---|---:|---:|---:|
+| 1–3 | 206.0–210.9 KiB | 216.6 KiB | 10.6 % |
+| 4–5 | 249.8–254.7 KiB | 172.8 KiB | **8.4 %** |

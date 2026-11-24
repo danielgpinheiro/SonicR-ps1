@@ -273,6 +273,7 @@ int LoadReplayLog(const char *filename)
     fRead(&val, 1, 2, fp);
     bswap16_inplace(&val);
     g_ghostMaxFrames = (int)val; /* → 0x901CE0 */
+    SR_POOL_CHECK("ghost replay", g_numViewports * g_ghostMaxFrames, SR_GHOST_SHORTS); /* plan D31's ghost cap */
 
     /* Bulk ghost frame data — one block of ghostMaxFrames × 2 bytes per viewport.
      * Binary loop at 0x4DC14C: fread(g_ghostReplayBuffer + vp*ghostMaxFrames*2,

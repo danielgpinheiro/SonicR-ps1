@@ -55,6 +55,15 @@ Measured, no longer projected; D31's ~7 % is met on every course. Without the sa
 5.6 %: the P11 front end's resident glue (2D layer, 3D drawers, page streaming, about 21 KiB) ate most of what the
 overlay gave.
 
+**P12b (2026-11-24): recount.** P12 and P12b took 15.3 KiB of resident image: baked course colours, texture
+animations, the title's glitter, character select's roster read, and the loading icon (8.0 KiB). That put courses
+4–5 at 6.5 %. The user chose D31's ghost cap (plan D43): `g_taGhostSource` 64 → 24 KiB (`SR_GHOST_SHORTS`).
+
+| Courses | Heap peak | Free (game kind, 427.5 KiB room) | Reserve |
+|---|---:|---:|---:|
+| 1–3 | 206.0–210.9 | 216.6 | **10.6 %** |
+| 4–5 | 249.8–254.7 | 172.8 | **8.4 %** |
+
 **Round trips** (`menu_roundtrip`: ten Grand Prix races quit from the pause menu, 11 overlay loads, the test kind
 counting the allocator's blocks): the heap in use is 200.7 KiB at every return to the menus, and the break stays at
 201.6 KiB. No leak.

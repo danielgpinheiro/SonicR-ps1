@@ -53,6 +53,11 @@
 extern int g_posDataStorage[];
 #define SR_OBJECT_ENTRIES 1152
 #define SR_RING_ENTRIES 1024
+/* plan D31's ghost cap (user 2026-11-24, P12b): the race recording g_taGhostSource holds 12,288 shorts, not the
+ * game's 0x8000 (64 KiB -> 24 KiB): g_ghostMaxFrames = SR_GHOST_SHORTS / viewports, 6.8 minutes of one-player race
+ * or 3.4 per player in two-player split screen (P15; the longest input log records 5,210 ticks). A longer race stops
+ * recording at the cap, as the game's own does at 0x8000. One more short for main.c's end mark at the cap. */
+#define SR_GHOST_SHORTS 12288
 void sr_poolOverflow(const char *pool, int need, int capacity); /* never returns */
 #define SR_POOL_CHECK(pool, need, cap) ((need) > (cap) ? sr_poolOverflow((pool), (need), (cap)) : (void)0)
 #else
@@ -60,6 +65,7 @@ void sr_poolOverflow(const char *pool, int need, int capacity); /* never returns
 #define SR_POLYGON_ENTRIES 16384
 #define SR_OBJECT_ENTRIES 4096
 #define SR_RING_ENTRIES 4096
+#define SR_GHOST_SHORTS 0x8000
 #define SR_POOL_CHECK(pool, need, cap) ((void)0)
 #endif
 #ifndef SR_CHARFACE_ENTRIES

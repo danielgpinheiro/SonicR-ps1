@@ -76,7 +76,7 @@ What is left: **198.5 KiB** of the original small arrays.
 | `g_charLightingTable` | 1,258 KiB | 1,258 KiB | 99.9 % | All ten racers, 13-bit ints | Racer packs at 15 bits for the five racing (P08, D19, D24) |
 | `g_animFrameData` | 384 KiB | 384 KiB | 97.5 % | All ten racers | Racer packs (P08) |
 | `s_posDataBuf` | 128 KiB | 128 KiB | front end only | — | `LoadTrack3File` for the title / options scenes (P11) |
-| `g_taGhostSource` | 64 KiB | 64 KiB | 5,210 of 32,768 shorts | Recording in every race (`UpdatePerPlayerInput`) | The game's own size (0x8000 / viewports a player) |
+| `g_taGhostSource` | 64 KiB | 24 KiB since P12b (D43: `SR_GHOST_SHORTS` 12,288) | 5,210 of 32,768 shorts | Recording in every race (`UpdatePerPlayerInput`) | The game's own size (0x8000 / viewports a player) |
 
 Other measured pools:
 - `g_limbMetaTable`: 115 of 128 limbs.
