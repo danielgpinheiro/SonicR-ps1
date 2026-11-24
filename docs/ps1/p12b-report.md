@@ -1,6 +1,6 @@
 # P12b report: play-test fixes
 
-Status: done 2026-11-24 (fully autonomous since 2026-11-23), except the user's listening of WP4 (plan D40).
+Status: done 2026-11-24 (fully autonomous since 2026-11-23). The user's listening closed WP4 the same day: "They sound right" (plan D40).
 Brief: `PS1/docs/ports/sonic-r/execution/p12b-play-test-fixes.md`. Plan decisions: D39, D40, D42.
 
 The user played the progress disc (port `8496f159`) and found five things: the start-line flag's green background,
@@ -22,9 +22,21 @@ effects. Each work package below was verified, committed and pushed.
 - `srconv check` passes. `make dist` builds the release image (`734c158b…`). The game kind boots through SCPH-101 to
   the attract demos' race (`ds_boot.sh --kind game`, 24,000 frames, PASS).
 
-**Not done:**
-- The PCSX-Redux runs (`race_course2`, `menu_tour`, left from P12 WP1): another session held PCSX-Redux all phase.
-- The user's listening of the effects (D40).
+**PCSX-Redux runs (2026-11-24, after the phase; the stock app, OpenBIOS):**
+- `race_course2`: PASS (5,010 rows, every 8-row CRC equal, sound log 1,139 lines equal; load icon 1,036 frames shown).
+- `menu_tour`: **stops** at vertical blank 3,067 (about 51 s, the same cycle on every run) on psyqo's silent abort
+  "ReadSectorsAction got CDROM complete in wrong state" (found with a pause hook in a scratch copy of the harness).
+  It is P11's stray INT2 of the old CD model in the installed app (`p11-report.md` "PCSX-Redux and the menu music"),
+  reaching psyqo by another route: at the stop the read is in SETMODE (state 2) with `g_ps1CdGameRead` set, and
+  the filter had already dropped 9 strays in the run. psyqo's `CDRomDevice::irq()` loops on the Cause register
+  inside one interrupt, so a Complete queued behind the Setloc acknowledgement is read in the same pass and never
+  reaches `platform/irq_guard.cpp`, which runs only at interrupt entry. DuckStation passes the log; a console is not
+  expected to send the INT2. Open: a port-side workaround (console-only), or a newer PCSX-Redux app.
+
+**Licensed disc for the user (2026-11-24):** the game kind (`6333105e`, code = HEAD) mastered with the workspace's
+licence data (mkpsxiso `<license>`, outside the repository); only sectors 0-11 and the directory records' mastering
+time differ from the unlicensed image; boots through SCPH-101 with the full BIOS intro (`ds_boot.sh`, PASS).
+In `~/Files/Sonic R PS1 (6333105e)/`.
 
 ## WP0: the start-line flag (port `1bafedc`, plan D42)
 
