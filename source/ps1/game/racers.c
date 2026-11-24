@@ -31,6 +31,8 @@ int g_srPodiumRoster; /* P12b WP2: set by screen_charsel.c around its podium (SO
 static struct SrRacerModel s_model[SR_RACER_MODELS];
 static int s_setKey = -1;
 static uint32_t s_setGen;
+/* P12c WP1: the block holds character select's roster (menuSet's read), not a set an earlier screen or race left */
+static int s_roster;
 static uint32_t s_blockBytes;
 
 static void stopWith(const char *what, int c, unsigned code)
@@ -127,7 +129,10 @@ void sr_racersLoad(void)
 #ifdef SONICR_ORACLE
 /* P12b WP2 (gametest): the block's reads: count, bytes, vertical blanks in all, the longest; then the menu's
  * (sr_racersMenuModel) count, bytes, vertical blanks */
-volatile uint32_t g_srRacerReads[8];
+volatile uint32_t g_srRacerReads[10];
+/* P12c WP1: [8] character select reads made after the screen showed a racer (a move that loaded: the gate is 0),
+ * [9] the longest of its opening reads, vertical blanks; s_selShown = the screen has shown a racer since it opened */
+static int s_selShown;
 uint32_t sr_consoleLiveFrames(void);
 #endif
 static void racersReadTimed(int key, int menu, int whole);
@@ -162,6 +167,7 @@ static void racersReadTimed(int key, int menu, int whole)
  * race's set keeps the exact size (its heap peak is the D31 reserve). */
 static void racersReadOnce(int key, int whole)
 {
+    s_roster = 0;
     free(s_block);
     s_block = NULL;
     s_blockBytes = 0;
@@ -228,6 +234,10 @@ void sr_racersDropMenu(void)
     s_blockBytes = 0;
     memset(s_model, 0, sizeof(s_model));
     s_setKey = -1;
+    s_roster = 0;
+#ifdef SONICR_ORACLE
+    s_selShown = 0;
+#endif
 }
 
 /* P11: a racer shown in the menus (RenderCharacterOnPodium: character select, results). Packs already in the block
@@ -283,16 +293,35 @@ static int menuSet(int c, int want)
 const struct SrRacerModel *sr_racersMenuModel(int c, int keep, int all)
 {
     if (c < 0 || c >= SR_RACER_MODELS) return NULL;
-    if (s_model[c].info) return &s_model[c];
+    /* character select reads its roster even when c is already here (an earlier screen or the last race left it):
+     * else the first move to a racer not in that block read the roster, a load the player saw (P12c WP1) */
+#ifdef SONICR_ORACLE
+    if (!all) s_selShown = 0;
+#endif
+    if (s_model[c].info && (!all || s_roster)) {
+#ifdef SONICR_ORACLE
+        s_selShown |= all;
+#endif
+        return &s_model[c];
+    }
     sr_frontRacersMoving(); /* game/front.c: the presented podiums point into the block about to be freed */
     const int held = sr_cdaHoldPush();
     const int want = (keep | 1 << c) & ((1 << SR_RACER_MODELS) - 1);
-    /* the screen's first racer reads alone (as quick as P11: nothing more if the player never moves); the first move
-     * reads every racer the screen can show, so later moves read nothing */
-    const int key = all && s_setKey == -2 ? menuSet(c, want) : want;
+    /* character select (all): the screen's opening read takes every racer it can show, so no move reads (P12c WP1;
+     * P12b read the first racer alone and the roster at the first move, a load the player saw) */
+    const int key = all ? menuSet(c, want) : want;
+#ifdef SONICR_ORACLE
+    const uint32_t t0 = g_srRacerReads[6];
+#endif
     racersReadTimed(key, 1, key != want); /* whole files for the roster read only (measured: docs/ps1/p12b-report.md) */
+#ifdef SONICR_ORACLE
+    if (all && s_selShown) g_srRacerReads[8] = g_srRacerReads[8] + 1;
+    if (all && !s_selShown && g_srRacerReads[6] - t0 > g_srRacerReads[9]) g_srRacerReads[9] = g_srRacerReads[6] - t0;
+    s_selShown = all;
+#endif
     sr_cdaHoldPop(held);
     s_setKey = -2;
+    s_roster = all;
     return sr_racersModel(c);
 }
 

@@ -190,9 +190,12 @@ if "g_srOvlCount" in syms:  # P11 WP4: each load of the front end's overlay (gam
     print(f"  overlay: {n} loads; heap in use / break KiB, vertical blanks, course arena used: "
           + ", ".join(f"{u / 1024:.1f}/{b / 1024:.1f} {t} {a}" for u, b, t, a in loads))
 if "g_srRacerReads" in syms:  # P12b WP2: the racers' block reads (game/racers.c)
-    rr = words("g_srRacerReads", 8)
+    rr = words("g_srRacerReads", 10)
     print(f"  racer packs: {rr[0]} reads, {rr[1] / 1024:.0f} KiB, {rr[2]} vertical blanks (longest {rr[3]}); "
-          f"menus {rr[4]} reads, {rr[5] / 1024:.0f} KiB, {rr[6]} vertical blanks (longest {rr[7]})")
+          f"menus {rr[4]} reads, {rr[5] / 1024:.0f} KiB, {rr[6]} vertical blanks (longest {rr[7]}); "
+          f"character select: opening read longest {rr[9]}, reads on a move {rr[8]}")
+    if rr[8]:  # P12c WP1 (ledger SR-xx): character select reads its roster when it opens, never on a move
+        bad.append(f"character select read the racers on {rr[8]} move(s)")
 if "g_srLoadIcon" in syms:  # P12b WP3: the loading icon (ui/loading.cpp); high halves = load frames past 250 ms
     li = words("g_srLoadIcon", 4)
     print(f"  load icon: {(li[1] & 0xffff) + (li[2] & 0xffff)} frames shown "
