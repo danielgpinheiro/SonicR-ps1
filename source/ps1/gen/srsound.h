@@ -4,9 +4,9 @@
 #include <stdint.h>
 
 #define SR_SND_BANK_ADDR 0x01000u
-#define SR_SND_BANK_BYTES 461888u
-#define SR_SND_BANK_CRC 0xE1D479F7u
-#define SR_SND_CLIP_ADDR 0x71C40u
+#define SR_SND_BANK_BYTES 469056u
+#define SR_SND_BANK_CRC 0xC64BFF3Au
+#define SR_SND_CLIP_ADDR 0x73840u
 #define SR_SND_CLIP_MAX 46656u
 #define SR_SND_CLIP_RATE 11025u
 #define SR_SND_CLIP_PITCH 0x0400u
@@ -30,54 +30,54 @@ const SrSndSlot srSndSlot[64] = {
     {0x162Cu, 0x1000u}, /* 0x05: 0x0B160 5360 B 44100 Hz from 44100 Hz loop */
     {0x18CAu, 0x0800u}, /* 0x06: 0x0C650 8432 B 22050 Hz from 22050 Hz loop */
     {0x1CE8u, 0x0800u}, /* 0x07: 0x0E740 6480 B 22050 Hz from 22050 Hz once */
-    {0x2012u, 0x0400u}, /* 0x08: 0x10090 13664 B 11025 Hz from 22050 Hz once */
-    {0x26BEu, 0x0800u}, /* 0x09: 0x135F0 10528 B 22050 Hz from 22050 Hz once */
-    {0x2BE2u, 0x0400u}, /* 0x0A: 0x15F10 12976 B 11025 Hz from 22050 Hz once */
-    {0x3238u, 0x0400u}, /* 0x0B: 0x191C0 31616 B 11025 Hz from 22050 Hz loop */
+    {0x2012u, 0x0514u}, /* 0x08: 0x10090 17344 B 14000 Hz from 22050 Hz once */
+    {0x288Au, 0x0800u}, /* 0x09: 0x14450 10528 B 22050 Hz from 22050 Hz once */
+    {0x2DAEu, 0x0514u}, /* 0x0A: 0x16D70 16464 B 14000 Hz from 22050 Hz once */
+    {0x35B8u, 0x0400u}, /* 0x0B: 0x1ADC0 31616 B 11025 Hz from 22050 Hz loop */
     {0, 0}, /* 0x0C */
     {0x1CE8u, 0x0800u}, /* 0x0D: 0x0E740 6480 B 22050 Hz from 22050 Hz once */
-    {0x41A8u, 0x0800u}, /* 0x0E: 0x20D40 12032 B 22050 Hz from 22050 Hz once */
-    {0x4788u, 0x0800u}, /* 0x0F: 0x23C40 17376 B 22050 Hz from 22050 Hz once */
-    {0x5004u, 0x0800u}, /* 0x10: 0x28020 10176 B 22050 Hz from 22050 Hz once */
-    {0x54FCu, 0x0800u}, /* 0x11: 0x2A7E0 4256 B 22050 Hz from 22050 Hz loop */
-    {0x5710u, 0x0800u}, /* 0x12: 0x2B880 4576 B 22050 Hz from 22050 Hz once */
-    {0x5710u, 0x0800u}, /* 0x13: 0x2B880 4576 B 22050 Hz from 22050 Hz once */
-    {0x594Cu, 0x0800u}, /* 0x14: 0x2CA60 5856 B 22050 Hz from 22050 Hz once */
-    {0x5C28u, 0x0800u}, /* 0x15: 0x2E140 22016 B 22050 Hz from 22050 Hz once */
-    {0x66E8u, 0x0800u}, /* 0x16: 0x33740 5488 B 22050 Hz from 22050 Hz once */
+    {0x4528u, 0x0800u}, /* 0x0E: 0x22940 12032 B 22050 Hz from 22050 Hz once */
+    {0x4B08u, 0x0800u}, /* 0x0F: 0x25840 17376 B 22050 Hz from 22050 Hz once */
+    {0x5384u, 0x0800u}, /* 0x10: 0x29C20 10176 B 22050 Hz from 22050 Hz once */
+    {0x587Cu, 0x0800u}, /* 0x11: 0x2C3E0 4256 B 22050 Hz from 22050 Hz loop */
+    {0x5A90u, 0x0800u}, /* 0x12: 0x2D480 4576 B 22050 Hz from 22050 Hz once */
+    {0x5A90u, 0x0800u}, /* 0x13: 0x2D480 4576 B 22050 Hz from 22050 Hz once */
+    {0x5CCCu, 0x0800u}, /* 0x14: 0x2E660 5856 B 22050 Hz from 22050 Hz once */
+    {0x5FA8u, 0x0800u}, /* 0x15: 0x2FD40 22016 B 22050 Hz from 22050 Hz once */
+    {0x6A68u, 0x0800u}, /* 0x16: 0x35340 5488 B 22050 Hz from 22050 Hz once */
     {0, 0}, /* 0x17 */
-    {0x6996u, 0x0800u}, /* 0x18: 0x34CB0 4432 B 22050 Hz from 22050 Hz once */
+    {0x6D16u, 0x0800u}, /* 0x18: 0x368B0 4432 B 22050 Hz from 22050 Hz once */
     {0, 0}, /* 0x19 */
-    {0x6BC0u, 0x0800u}, /* 0x1A: 0x35E00 15088 B 22050 Hz from 22050 Hz once */
-    {0x731Eu, 0x0800u}, /* 0x1B: 0x398F0 22000 B 22050 Hz from 22050 Hz once */
-    {0x7DDCu, 0x0400u}, /* 0x1C: 0x3EEE0 15264 B 11025 Hz from 22050 Hz once */
-    {0x8550u, 0x0800u}, /* 0x1D: 0x42A80 8048 B 22050 Hz from 22050 Hz once */
-    {0x8550u, 0x0800u}, /* 0x1E: 0x42A80 8048 B 22050 Hz from 22050 Hz once */
-    {0x893Eu, 0x0800u}, /* 0x1F: 0x449F0 22400 B 22050 Hz from 22050 Hz once */
-    {0x942Eu, 0x0800u}, /* 0x20: 0x4A170 7456 B 22050 Hz from 22050 Hz once */
-    {0x97D2u, 0x0800u}, /* 0x21: 0x4BE90 18832 B 22050 Hz from 22050 Hz once */
-    {0xA104u, 0x0800u}, /* 0x22: 0x50820 21664 B 22050 Hz from 22050 Hz once */
-    {0xAB98u, 0x0400u}, /* 0x23: 0x55CC0 13120 B 11025 Hz from 22050 Hz once */
-    {0x6BC0u, 0x0800u}, /* 0x24: 0x35E00 15088 B 22050 Hz from 22050 Hz once */
+    {0x6F40u, 0x0800u}, /* 0x1A: 0x37A00 15088 B 22050 Hz from 22050 Hz once */
+    {0x769Eu, 0x0800u}, /* 0x1B: 0x3B4F0 22000 B 22050 Hz from 22050 Hz once */
+    {0x815Cu, 0x0400u}, /* 0x1C: 0x40AE0 15264 B 11025 Hz from 22050 Hz once */
+    {0x88D0u, 0x0800u}, /* 0x1D: 0x44680 8048 B 22050 Hz from 22050 Hz once */
+    {0x88D0u, 0x0800u}, /* 0x1E: 0x44680 8048 B 22050 Hz from 22050 Hz once */
+    {0x8CBEu, 0x0800u}, /* 0x1F: 0x465F0 22400 B 22050 Hz from 22050 Hz once */
+    {0x97AEu, 0x0800u}, /* 0x20: 0x4BD70 7456 B 22050 Hz from 22050 Hz once */
+    {0x9B52u, 0x0800u}, /* 0x21: 0x4DA90 18832 B 22050 Hz from 22050 Hz once */
+    {0xA484u, 0x0800u}, /* 0x22: 0x52420 21664 B 22050 Hz from 22050 Hz once */
+    {0xAF18u, 0x0400u}, /* 0x23: 0x578C0 13120 B 11025 Hz from 22050 Hz once */
+    {0x6F40u, 0x0800u}, /* 0x24: 0x37A00 15088 B 22050 Hz from 22050 Hz once */
     {0, 0}, /* 0x25 */
     {0, 0}, /* 0x26 */
-    {0xB200u, 0x0800u}, /* 0x27: 0x59000 19216 B 22050 Hz from 22050 Hz once */
+    {0xB580u, 0x0800u}, /* 0x27: 0x5AC00 19216 B 22050 Hz from 22050 Hz once */
     {0, 0}, /* 0x28 */
     {0, 0}, /* 0x29 */
     {0, 0}, /* 0x2A */
     {0, 0}, /* 0x2B */
     {0, 0}, /* 0x2C */
-    {0xBB62u, 0x0400u}, /* 0x2D: 0x5DB10 19264 B 11025 Hz from 22050 Hz once */
+    {0xBEE2u, 0x0400u}, /* 0x2D: 0x5F710 19264 B 11025 Hz from 22050 Hz once */
     {0, 0}, /* 0x2E */
     {0, 0}, /* 0x2F */
     {0, 0}, /* 0x30 */
     {0, 0}, /* 0x31 */
-    {0xC4CAu, 0x0800u}, /* 0x32: 0x62650 16464 B 22050 Hz from 22050 Hz once */
-    {0xCCD4u, 0x0800u}, /* 0x33: 0x666A0 7568 B 22050 Hz from 22050 Hz once */
-    {0xD086u, 0x0800u}, /* 0x34: 0x68430 8960 B 22050 Hz from 22050 Hz once */
-    {0xD4E6u, 0x0800u}, /* 0x35: 0x6A730 9248 B 22050 Hz from 22050 Hz once */
-    {0xD96Au, 0x0800u}, /* 0x36: 0x6CB50 8784 B 22050 Hz from 22050 Hz once */
-    {0xDDB4u, 0x0800u}, /* 0x37: 0x6EDA0 11888 B 22050 Hz from 22050 Hz once */
+    {0xC84Au, 0x0800u}, /* 0x32: 0x64250 16464 B 22050 Hz from 22050 Hz once */
+    {0xD054u, 0x0800u}, /* 0x33: 0x682A0 7568 B 22050 Hz from 22050 Hz once */
+    {0xD406u, 0x0800u}, /* 0x34: 0x6A030 8960 B 22050 Hz from 22050 Hz once */
+    {0xD866u, 0x0800u}, /* 0x35: 0x6C330 9248 B 22050 Hz from 22050 Hz once */
+    {0xDCEAu, 0x0800u}, /* 0x36: 0x6E750 8784 B 22050 Hz from 22050 Hz once */
+    {0xE134u, 0x0800u}, /* 0x37: 0x709A0 11888 B 22050 Hz from 22050 Hz once */
     {0, 0}, /* 0x38 */
     {0, 0}, /* 0x39 */
     {0, 0}, /* 0x3A */

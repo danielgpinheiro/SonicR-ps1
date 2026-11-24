@@ -28,8 +28,10 @@ MARGIN = 4096
 LOOP_SLOTS = (0x05, 0x06, 0x0B, 0x11)   # UpdateRaceSFX's aggregate sounds (PlaySoundWithParams)
 CLIP_RATE = 11025
 # docs/ps1/sfx-banks.md "Rate list": the six longest effects at 11.025 kHz, every other at its source rate
-RATES = {"TAILS.WAV": 11025, "THUNDER.WAV": 11025, "GETCHAOS.WAV": 11025, "SPIN.WAV": 11025, "GOTALL.WAV": 11025,
-         "SPINREV.WAV": 11025}
+# P12b WP4: the spin dash pair at 14 kHz (the SPU RAM's spare: +7.2 KB), their sound above 5.5 kHz was most of what
+# 11.025 kHz lost (console RMS against the PC's: -3.4 / -4.8 dB -> -1.9 / -3.5); the other four lose little (0.5 dB)
+RATES = {"TAILS.WAV": 11025, "THUNDER.WAV": 11025, "GETCHAOS.WAV": 11025, "SPIN.WAV": 14000, "GOTALL.WAV": 11025,
+         "SPINREV.WAV": 14000}
 
 
 def slot_table():
@@ -62,6 +64,151 @@ def encode(src, rate, loop):
     return data
 
 
+# ---- P12b WP4 (plan D40): pre-emphasis for the SPU's 4-point interpolation ----
+# The SPU interpolates every voice with psx-spx's 4-point table (a cosine window, "4-Point Gaussian Interpolation"),
+# a low-pass that depends only on f / stored rate: -1.7 dB at 0.18, -3.9 at 0.27, -7.0 at 0.36, -11.2 at 0.45
+# (tools/ps1/sfxspec.py measures it through the hardware's formula). On the PC the mixer resamples flat, so every effect
+# sounded dull on the console (P10's listening). Each effect is filtered at its source rate, before psxavenc, by a
+# symmetric FIR fitted to the inverse of that response up to EMPH_TOP of the stored band, at most EMPH_CAP dB. Same
+# rates, same sizes, same SPU RAM; deterministic (integer output, fixed design).
+EMPH_TAPS = 15
+EMPH_CAP = 9.0      # dB
+EMPH_TOP = 0.45     # of the stored rate: the boost is fitted up to here, flat (no boost) past the stored band
+PSXSPX = os.path.join(REPO, "../../third_party/psx-spx.github.io/docs/ps1/spu/soundprocessingunitspu.md")
+_gauss, _taps = None, {}
+
+
+def gauss_table():
+    """psx-spx's interpolation table, read from the document (the single definition)"""
+    global _gauss
+    if _gauss is None:
+        t = open(PSXSPX).read()
+        i = t.index("The Gauss table contains the following values")
+        a = t.index("```", i) + 3
+        vals = []
+        for line in t[a:t.index("```", a)].split("\n"):
+            for w in line.split(";")[0].split(","):
+                w = w.strip()
+                if w:
+                    v = int(w.lstrip("-").rstrip("h"), 16)
+                    vals.append(-v if w.startswith("-") else v)
+        assert len(vals) == 512
+        _gauss = vals
+    return _gauss
+
+
+def spu_gain(x, stored):
+    """the SPU voice's amplitude gain for a sine at x = f / stored rate, played at 44.1 kHz (pitch = stored / 44100
+    * 0x1000): the table's weights at every phase the pitch counter visits, averaged as the hardware outputs them"""
+    import cmath
+    import math
+    g = gauss_table()
+    pitch = stored * 4096 // 44100
+    phases = sorted({(k * pitch >> 4) & 0xFF for k in range(4096)})
+    acc = 0
+    w = 2 * math.pi * x
+    for i in phases:
+        h = (g[0x0FF - i] * cmath.exp(-3j * w) + g[0x1FF - i] * cmath.exp(-2j * w) + g[0x100 + i] * cmath.exp(-1j * w)
+             + g[i]) / 32768
+        acc += h * cmath.exp(1j * w * (2 - i / 256))  # against the ideal sample at the same instant
+    return abs(acc / len(phases))
+
+
+def emph_taps(src, stored):
+    """the FIR (EMPH_TAPS, symmetric) at the source rate for a sample stored at `stored`: least squares on a grid"""
+    import math
+    key = (src, stored)
+    if key in _taps:
+        return _taps[key]
+    r = src / stored
+    half = EMPH_TAPS // 2
+    rows, rhs, wts = [], [], []
+    for k in range(400):
+        y = 0.5 * k / 399                    # f / source rate
+        x = y * r                            # f / stored rate
+        if x <= EMPH_TOP:
+            t, wt = min(10 ** (EMPH_CAP / 20), 1 / spu_gain(x, stored)), 1.0
+        elif x < 0.5:
+            continue                         # the transition up to the stored Nyquist: free
+        else:
+            t, wt = 1.0, 0.3                 # past the stored band (cut by the resampler): no boost
+        rows.append([1.0] + [2 * math.cos(2 * math.pi * y * n) for n in range(1, half + 1)])
+        rhs.append(t)
+        wts.append(wt)
+    n = half + 1
+    a = [[sum(wts[i] * rows[i][p] * rows[i][q] for i in range(len(rows))) for q in range(n)] for p in range(n)]
+    b = [sum(wts[i] * rows[i][p] * rhs[i] for i in range(len(rows))) for p in range(n)]
+    for c in range(n):                       # Gaussian elimination, partial pivoting
+        m = max(range(c, n), key=lambda i: abs(a[i][c]))
+        a[c], a[m], b[c], b[m] = a[m], a[c], b[m], b[c]
+        for i in range(c + 1, n):
+            f = a[i][c] / a[c][c]
+            for j in range(c, n):
+                a[i][j] -= f * a[c][j]
+            b[i] -= f * b[c]
+    coef = [0.0] * n
+    for i in reversed(range(n)):
+        coef[i] = (b[i] - sum(a[i][j] * coef[j] for j in range(i + 1, n))) / a[i][i]
+    taps = [coef[abs(k)] for k in range(-half, half + 1)]
+    _taps[key] = taps
+    return taps
+
+
+def wav_pcm(path):
+    """-> (rate, 16-bit mono samples) of a PCM WAV (16-bit, or 8-bit unsigned)"""
+    b = open(path, "rb").read()
+    i, rate, bits, data = 12, 0, 16, b""
+    while i + 8 <= len(b):
+        cid, n = b[i:i + 4], struct.unpack("<I", b[i + 4:i + 8])[0]
+        if cid == b"fmt ":
+            rate, bits = struct.unpack("<I", b[i + 12:i + 16])[0], struct.unpack("<H", b[i + 22:i + 24])[0]
+        elif cid == b"data":
+            data = b[i + 8:i + 8 + n]
+        i += 8 + n + (n & 1)
+    if bits == 8:
+        return rate, [(v - 128) << 8 for v in data]
+    return rate, list(struct.unpack(f"<{len(data) // 2}h", data[:len(data) // 2 * 2]))
+
+
+EMPH_LIMIT_MS = 3   # the limiter's window: a peak's gain is held and faded over this much on each side
+emph_limited = {}   # file -> (samples turned down, deepest cut in dB): srconv's log
+
+
+def limit(x, rate):
+    """a peak the boost pushed past 16 bits is turned down, not clipped: the gain each sample needs, its minimum
+    over a window either side, then averaged over the same window (never above the gain any peak in reach needs)"""
+    need = [min(1.0, 32767 / abs(v)) if v else 1.0 for v in x]
+    if min(need) >= 1.0:
+        return [int(v) for v in x], 0, 0.0
+    w = max(1, rate * EMPH_LIMIT_MS // 1000 // 2)
+    n = len(x)
+    lo = [min(need[max(0, i - w):i + w + 1]) for i in range(n)]
+    pre = [0.0]
+    for v in lo:
+        pre.append(pre[-1] + v)
+    g = [(pre[min(n, i + w + 1)] - pre[max(0, i - w)]) / (min(n, i + w + 1) - max(0, i - w)) for i in range(n)]
+    out = [max(-32768, min(32767, int(round(v * gi)))) for v, gi in zip(x, g)]
+    import math
+    return out, sum(1 for gi in g if gi < 1.0), 20 * math.log10(min(g))
+
+
+def encode_emph(src, rate, loop):
+    """encode() with the pre-emphasis in front (at the source rate) and limit() on its peaks"""
+    srate, pcm = wav_pcm(src)
+    taps = emph_taps(srate, rate)
+    half = len(taps) // 2
+    pad_pcm = [0] * half + pcm + [0] * half
+    raw = [sum(t * pad_pcm[i + k] for k, t in enumerate(taps)) for i in range(len(pcm))]
+    out, n, db = limit(raw, srate)
+    emph_limited[os.path.basename(src)] = (n, db)
+    tmp = os.path.join(os.environ.get("TMPDIR", "/tmp"), f"srconv_{os.getpid()}_emph.wav")
+    wav_write(tmp, srate, out)
+    try:
+        return encode(tmp, rate, loop)
+    finally:
+        os.remove(tmp)
+
+
 def pad(b, n):
     return b + bytes(-len(b) % n)
 
@@ -79,10 +226,12 @@ def build(data):
         if key not in where:
             src_rate, n = wav_info(os.path.join(sfx, f))
             rate = RATES.get(f, src_rate)
-            enc = pad(encode(os.path.join(sfx, f), rate, loop), 16)
+            enc = pad(encode_emph(os.path.join(sfx, f), rate, loop), 16)
             where[key] = (off, len(enc), rate, src_rate)
             samples.append(enc)
-            log.append(f"  {f:13s} {'loop' if loop else 'once'} {src_rate:5d} -> {rate:5d} Hz  {len(enc):6d} B at 0x{off:05X}")
+            n_lim, db_lim = emph_limited.get(f, (0, 0.0))
+            log.append(f"  {f:13s} {'loop' if loop else 'once'} {src_rate:5d} -> {rate:5d} Hz  {len(enc):6d} B at 0x{off:05X}"
+                       + (f"  (peaks {db_lim:.1f} dB over {n_lim} samples)" if n_lim else ""))
             off += len(enc)
         rows[slot] = where[key] + (loop,)
     bank = pad(b"".join(samples), 64)
@@ -90,7 +239,7 @@ def build(data):
     for i in range(1, 7):
         p = os.path.join(sfx, f"REPLAY{i}.WAV")
         src_rate, n = wav_info(p)
-        enc = pad(encode(p, CLIP_RATE, False), 64)
+        enc = pad(encode_emph(p, CLIP_RATE, False), 64)
         clips.append((enc, n * CLIP_RATE // src_rate))
     # P11 WP7: every effect file's mixer length as the oracle's Mix_LoadWAV computes it (frames * 44100 / rate, 4
     # bytes a frame), so the console answers the game's 45 loads at boot without reading their headers (about 7 s)

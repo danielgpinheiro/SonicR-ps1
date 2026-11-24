@@ -1,6 +1,6 @@
 # P12b report: play-test fixes
 
-Status: in progress (2026-11-23, fully autonomous): WP0–WP3 done (reserve answered: the ghost cap, D43); WP4–WP5 next.
+Status: in progress (2026-11-23, fully autonomous): WP0–WP4 done (WP4 waits on the listening); WP5 next.
 Brief: `PS1/docs/ports/sonic-r/execution/p12b-play-test-fixes.md`. Plan decisions: D39, D40, D42.
 
 The user played the progress disc (port `8496f159`) and found five things: the start-line flag's green background,
@@ -202,3 +202,39 @@ oracle on DuckStation.
 |---|---:|---:|---:|
 | 1–3 | 206.0–210.9 KiB | 216.6 KiB | 10.6 % |
 | 4–5 | 249.8–254.7 KiB | 172.8 KiB | **8.4 %** |
+
+## WP4: the muffled sound effects (plan D40)
+
+**Where the high end went** (`tools/ps1/sfxspec.py`: each effect's bands at each stage against the PC's file, Hann
+FFTs on the host; the SPU's interpolation simulated with psx-spx's formula and table):
+
+| Stage | 0.1–2 kHz | 2–4 | 4–6 | 6–8 | 8–11 |
+|---|---:|---:|---:|---:|---:|
+| psxavenc ADPCM at the stored rate | +0.1 | +0.4 | +0.8 | (11 kHz effects: nothing above 5.5) | |
+| + the SPU's 4-point interpolation (P10 bank) | +0.3 | −1.0 | −2.5 | −5.5 | −7.1 |
+| + pre-emphasis (P12b bank) | +0.1 | +0.2 | +0.4 | −0.6 | −1.3 |
+
+The ADPCM encode is flat. The cause is the interpolation, a low-pass at every voice's own rate (−3.9 dB at 0.27 of
+it, −11.2 at 0.45), which the PC's flat resampler does not have. The six 11.025 kHz effects also lose everything above
+5.5 kHz. The volumes, ADSR and mix were not the cause: the sound logs and P10's captures already matched the game's.
+
+**Fix, cheapest in SPU RAM first** (`tools/ps1/srconv/sound.py`; `docs/ps1/sfx-banks.md` has the details):
+1. A build-time pre-emphasis: a 15-tap FIR at the source rate, fitted to the inverse response at the stored rate (at
+   most +9 dB), in front of psxavenc for every effect and commentary clip. A peak the boost pushes past 16 bits is
+   turned down over ±3 ms, never clipped. Sizes and SPU RAM do not change.
+2. SPIN and SPINREV, the spin dash pair, go from 11.025 to 14 kHz with the bank's spare (+7.2 KB; 4.3 KiB left
+   against the 4 KiB margin). Most of their sound was above 5.5 kHz: console RMS against the PC's −3.4 / −4.8 dB →
+   −1.9 / −3.5.
+3. 22.05 kHz for all six would need +103 KiB of SPU RAM, so an effect out of the resident bank. That is the brief's
+   stop, and it is not taken: the other four lose little (RMS within 0.5 dB), and the listening decides whether it is
+   needed.
+
+**Evidence.**
+- Every log's sound log is equal to the oracle's on DuckStation (20 PASS), so the key-ons are unchanged.
+- The `race_course1` capture passes `sndcheck.py`: the new bank's CRC read back, 834 / 834 key-ons, effects
+  correlation 0.87 at +9 ms, 0.93 with the music.
+- `srconv check` passes; two encodes give the same bytes.
+
+**Listening set** (outside the repositories: game audio): `~/Files/Sonic R PS1 SFX listening (P12b)/`. For each of the
+45 effects it has the PC file, the console before, the console after, and one DuckStation capture. The user's ear
+closes D40.

@@ -118,12 +118,38 @@ The six longest effects at 11.025 kHz, every other one at its source rate:
 | 0x0B | TAILS.WAV | Tails' rotor (loop, low hum) | 61.7 | 30.9 | 30.8 |
 | 0x2D | THUNDER.WAV | thunder (8-bit source) | 37.6 | 18.8 | 18.8 |
 | 0x1C | GETCHAOS.WAV | Chaos Emerald collected | 29.8 | 14.9 | 14.9 |
-| 0x08 | SPIN.WAV | spin dash charge | 26.6 | 13.3 | 13.3 |
+| 0x08 | SPIN.WAV | spin dash charge (14 kHz since P12b) | 26.6 | 13.3 | 13.3 |
 | 0x23 | GOTALL.WAV | all tokens / balloons fanfare | 25.6 | 12.8 | 12.8 |
-| 0x0A | SPINREV.WAV | spin dash rev | 25.3 | 12.7 | 12.7 |
+| 0x0A | SPINREV.WAV | spin dash rev (14 kHz since P12b) | 25.3 | 12.7 | 12.7 |
 | | | | | | **103.3** |
 
 - Effects 449.9 KiB + clip 45.5 KiB = 495.4 KiB of 508.0: **12.6 KiB spare**.
+
+**P12b WP4 (plan D40, 2026-11-24): the muffled effects.** `tools/ps1/sfxspec.py` measures each effect's bands at each
+stage against the PC's file. The ADPCM encode is flat. The loss is the SPU's 4-point interpolation (psx-spx's table,
+a low-pass at f / stored rate: −1.7 dB at 0.18, −3.9 at 0.27, −7.0 at 0.36, −11.2 at 0.45). The PC's mixer resamples
+flat.
+
+| Mean over the effects, dB against the PC | 0.1–2 kHz | 2–4 | 4–6 | 6–8 | 8–11 |
+|---|---:|---:|---:|---:|---:|
+| P10 bank through the SPU | +0.3 | −1.0 | −2.5 | −5.5 | −7.1 |
+| P12b bank through the SPU | +0.1 | +0.2 | +0.4 | −0.6 | −1.3 |
+
+The fixes:
+- **Pre-emphasis** (`srconv/sound.py` `encode_emph`). Before psxavenc, every effect and commentary clip is filtered at
+  its source rate by a 15-tap symmetric FIR. The FIR is fitted to the inverse of the SPU's response at its stored
+  rate, up to 0.45 of it, with at most +9 dB.
+- **A limiter for the boost.** The boost pushes some peaks past 16 bits. Those peaks are turned down by a gain held
+  and faded over 3 ms on each side, never clipped. The deepest cuts are RING1 −2.4 dB, SET −2.6 dB, and SPIN / SPINREV
+  −4.8 / −6.0 dB; the converter's log lists every one. Every effect's RMS stays within 0.6 dB of the PC's, except
+  SPIN −1.9 and SPINREV −3.5 (they were −3.4 / −4.8).
+- **SPIN.WAV and SPINREV.WAV at 14 kHz.** Most of what 11.025 kHz cut was their sound above 5.5 kHz. The other four
+  lose little (RMS within 0.5 dB). This uses the spare: the bank is now 458.1 KiB and the SPU RAM has 4.3 KiB spare,
+  against the 4 KiB margin. 22.05 kHz for all six would need +103 KiB: banks per context, a user choice (plan D40).
+- Same slots, same key-ons. All 20 logs' sound logs are equal on DuckStation, and the `race_course1` capture passes
+  `sndcheck.py` (bank CRC read back, 834 / 834 key-ons, effects correlation 0.87, 0.93 with the music).
+- The listening set is in `~/Files/Sonic R PS1 SFX listening (P12b)/`: per effect, the PC file and the console before
+  and after. The user's ear closes it.
 - AMY.WAV is 44.1 kHz at source; it stays as it is (5.2 KiB).
 - The commentary clips at 11.025 kHz (speech).
 - The SPU's pitch for a stored rate r: register = Hz × (r / source rate) × 4096 / 44100, so the game's
