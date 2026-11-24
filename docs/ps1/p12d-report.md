@@ -102,6 +102,18 @@ nothing of it is buried.
 - **Cost.** It was not measured on its own. A ribbon segment is an untextured quad (10 words, as the textured quad
   it replaces), and it covers the same pixels the P09 quad covered.
 
+## Release
+
+- `make dist` builds the release image (`4e770c94…`, stamp `c5615db9`).
+- The game kind boots through SCPH-101 to the attract demos' race (`ds_boot.sh --kind game`): 19 checks pass, 0 fail,
+  no CRC, stack or guard fault. At 24,000 frames the last check (the final frame's vertical blanks) sampled one of the
+  attract race's ~2,040 slow frames (3 vertical blanks; 30 fps is P16's, D32) and failed. At 24,030 it passes: the
+  sampling effect the P12c report records.
+- **The licensed disc** (game kind, port `c5615db9`): `~/Files/Sonic R PS1 (c5615db9)/` (`SonicR.bin` + `.cue`,
+  `SHA256SUMS`; image `f4933ec0…`).
+  - Sectors 0–11 carry `data/LICENSE.DAT` (user data and subheaders equal).
+  - It boots through SCPH-101 with the full BIOS intro to the attract race at 24,030 frames: 19 checks pass, 0 fail.
+
 ## Found with the same cause, left for P12 WP3
 
 Regal Ruin's two start-line flags are recoloured by the same strips (`InitAnimRuin`: the faces at obj+0xD3E4 and
