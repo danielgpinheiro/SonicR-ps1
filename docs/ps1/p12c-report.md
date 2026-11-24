@@ -16,6 +16,17 @@ its sound and let the racer through, but stayed drawn closed.
 - Every log (22, the new `race_course1_door` included) is equal to the oracle: the trace, the sound log and the menu log.
 - The twin passes on every log.
 - `srconv check` passes, and fails with the door tables off on all five courses.
+- `make dist` builds the release image (`14ea2aa2…`). The game kind boots through SCPH-101 to the attract demos' race
+  (`ds_boot.sh --kind game`, 24,000 frames, PASS).
+
+**The licensed disc** (game kind, port `58e854a1`): `~/Files/Sonic R PS1 (58e854a1)/` (`SonicR.bin` + `.cue`,
+`SHA256SUMS`; image `cf6dc55c…`).
+- Sectors 0–11 carry `data/LICENSE.DAT` (user data and subheaders equal).
+- It boots through SCPH-101 with the full BIOS intro to the attract race: 19 checks pass, 0 fail, no CRC, stack or
+  guard fault.
+- `ds_boot.sh`'s last check samples only the final frame's vertical blanks. The BIOS intro moves the run by about 5
+  frames, so at 24,000 and 24,090 frames that sample lands on one of the attract race's ~2,040 slow frames
+  (3 vertical blanks; 30 fps is P16's, D32), and at 24,030 it PASSes. The game disc passes at 24,000.
 
 ## WP1: character select's first move
 
