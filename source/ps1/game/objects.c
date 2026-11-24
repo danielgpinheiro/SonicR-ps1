@@ -166,13 +166,16 @@ static void uvRect(struct SrQuad *o, int u, int v, int w, int h, int page, int b
 
 /* RenderAirWaterEffect: the speed gate's ribbon, segment by segment from the position history the gate logic keeps
  * (g_gateHistoryBuf, read only: the game writes its screen points back into it, the console keeps them local).
- * ADD_SIGNED white at alpha 0x80 on the PC = half of (texel + 1/2) over the background: here half blended, the texel
- * at 2x (modulation 255) */
+ * ADD_SIGNED white at alpha 0x80 on the PC = half of (texel + 1/2) over the background: here a half-blended Gouraud
+ * quad whose corners are the strip's colours + 1/2 (render/objects.cpp SR_BLEND_GRAD, P12d) */
 static int gateTrail(int pi, const Player *pl, int farDepth8, struct SrQuad *out, int max, struct SrObjStats *st)
 {
     const int cnt = pl->_unk_0x1E6 < 16 ? pl->_unk_0x1E6 : 15;
     if (cnt <= 0) return 0;
-    const int step = 100 / cnt, fog = (g_farClipDepth << 3) * 9;
+    /* the PC's per-vertex fog alpha (render_char_sprites.c): a quad's first corner (pt0) is 0x80 up to 0.9 of far, its
+     * other three are 0x80 up to 0.7 and 0 beyond. The GPU's blend has no per-vertex alpha: a segment is drawn when at
+     * least two corners keep 0x80, so a far one (a faint wedge on the PC) is not left as a solid quad (P12d) */
+    const int step = 100 / cnt, far8 = g_farClipDepth << 3;
     const char *h = g_gateHistoryBuf + pi * 0x800;
     /* per history entry: the point (a) and the point raised by remaining + 1 (b), screen and depth; ok when in view */
     int sx[17][2], sy[17][2], cz[17][2], ok[17][2];
@@ -183,7 +186,7 @@ static int gateTrail(int pi, const Player *pl, int farDepth8, struct SrQuad *out
         for (int b = 0; b < 2; b++) {
             const int y = b ? dy + remaining + 1 : dy;
             const int z = fixmul12(g_viewMtx02 * dx + g_viewMtx12 * y + g_viewMtx22 * dz);
-            ok[k][b] = z >= 1 && z <= farDepth8 && z * 10 <= fog;
+            ok[k][b] = z >= 1 && z <= farDepth8;
             if (!ok[k][b]) continue;
             const int x = fixmul12(g_viewMtx00 * dx + g_viewMtx10 * y + g_viewMtx20 * dz);
             const int w = fixmul12(g_viewMtx01 * dx + g_viewMtx11 * y + g_viewMtx21 * dz);
@@ -195,6 +198,9 @@ static int gateTrail(int pi, const Player *pl, int farDepth8, struct SrQuad *out
     int n = 0;
     for (int k = 0; k < cnt && n < max; k++) {
         if (!ok[k][0] || !ok[k][1] || !ok[k + 1][0] || !ok[k + 1][1]) continue;
+        const int lit = (cz[k][0] * 10 <= far8 * 9) + (cz[k][1] * 10 <= far8 * 7) + (cz[k + 1][1] * 10 <= far8 * 7) +
+                        (cz[k + 1][0] * 10 <= far8 * 7);
+        if (lit < 2) continue;
         const int px[4] = {sx[k][0], sx[k][1], sx[k + 1][1], sx[k + 1][0]};
         const int py[4] = {sy[k][0], sy[k][1], sy[k + 1][1], sy[k + 1][0]};
         int l = 0, r = 0, t = 0, bo = 0, x0 = px[0], x1 = px[0], y0 = py[0], y1 = py[0];
@@ -208,8 +214,19 @@ static int gateTrail(int pi, const Player *pl, int farDepth8, struct SrQuad *out
         /* u runs pt0 -> pt3, v pt0 -> pt1: the GPU's order TL TR BL BR = pt0 pt3 pt1 pt2 */
         static const int8_t gpu[4] = {0, 3, 1, 2};
         for (int c = 0; c < 4; c++) o->x[c] = (int16_t)px[gpu[c]], o->y[c] = (int16_t)py[gpu[c]];
-        o->depth = (cz[k][0] + cz[k][1] + cz[k + 1][0] + cz[k + 1][1]) >> 2;
-        uvRect(o, (k & 7) << 4, 240, 16, 16, SR_PAGE_MISC00, SR_BLEND_HALF2X);
+        /* the sort depth: half the nearest corner's. The ribbon stands on the road and the PC's depth buffer keeps it in
+         * front of the road it crosses; in the ordering table, a road face reaching nearer than the ribbon sorted in
+         * front of it and cut it into steps (by the mean depth, and still by the nearest corner minus 64 units). Half
+         * the nearest depth draws it whole in every pad picture (P12d); a wall nearer than that still hides it */
+        int zn = cz[k][0];
+        for (int c = 1; c < 4; c++) {
+            const int zc = cz[k + (c >> 1)][c & 1];
+            zn = zc < zn ? zc : zn;
+        }
+        o->depth = zn / 2 + 1;
+        /* the PC samples strip k & 7 of the cell GenerateSkyGradientTpage paints at v 240 (not in MISC00.RAW: its rows
+         * 240-255 are key green); the console draws that strip's colours directly (P12d, plan D45) */
+        uvRect(o, k & 7, 0, 1, 1, SR_PAGE_MISC00, SR_BLEND_GRAD);
         n++;
         st->trails++;
     }

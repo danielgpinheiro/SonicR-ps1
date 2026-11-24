@@ -261,18 +261,22 @@ camera maths, culls, depth biases and fog cut-off (none past 0.9 of the far dist
 | `SubmitCharacterSprite` | the curled ball (Sonic, Tails, Knuckles, Super Sonic; animId 1) | 48 × 48 by character | opaque; sorted 16 units further back (below) |
 | `RenderItemSprite` | the held item above the head | 64 × 32 by item | opaque |
 | `RenderPlayerItemEffect` | the water shield / the attractor's gold shield (MISC01, animated) | 64 × 64 | half (the PC's alpha 0x80), the game's flicker under 60 frames |
-| `RenderAirWaterEffect` | the speed gate's ribbon, up to 15 segments from the gate history | 16 × 16 strips | `SR_BLEND_HALF2X`: half, texel × 2 (below) |
+| `RenderAirWaterEffect` | the speed gate's ribbon, up to 15 segments from the gate history | 16 × 16 strips painted at load (not in the file) | P12d (D45): half-blended Gouraud quads in the strips' colours (below) |
 
 - Seen in the logs (test totals `g_srAttachTotals`): balls in `basic_jump` and the attract demos; items, shields
-  and ribbons in races 1–5 and the attract demos.
+  and ribbons in races 1–5 and the attract demos (the ribbon was built but drawn invisible until P12d).
 - Pictures beside the reference: the water shield on the lake (`race_course1` row 1,864) and the item over it (row
-  1,792) are the same in place, size and blend; Tails' ribbon (attract row 5,434) is the same brown streak.
+  1,792) are the same in place, size and blend. P09 also took Tails' brown streak (attract row 5,434) for his ribbon: it was
+  Tails himself, and the ribbon drew nothing (P12d).
 - **The ball.** The PC's depth buffer lets the curled model's near parts (spikes, gloves, shoes) show through the
   sprite; the console sorts whole faces, which sit behind the sprite's plane. Sorted 16 units further back, the
   console shows the same parts (`basic_jump` row 340).
-- **The ribbon's blend.** ADD_SIGNED white at alpha 0x80 is B / 2 + (T + 1/2) / 2. The GPU's half mode with the texel
-  modulated by 255 gives B / 2 + min(2T, 1) / 2: the same for bright texels, darker for dark ones. An additive
-  constant cannot be limited to the texture's opaque texels, so this is the closest primitive.
+- **The ribbon (P12d, plan D45).** The PC samples a cell that `GenerateSkyGradientTpage` paints at every course
+  load: 8 strips, each bilinear between four random corner colours. Under `SR_NODRAW` the console keeps those
+  colours (`g_srTrailGrad`) and draws each segment as a half-blended Gouraud quad, corners 128 + c·127/31: the GPU
+  gives B / 2 + (T + 1/2) / 2, the PC's ADD_SIGNED at alpha 0x80. A segment is drawn when two of its corners are opaque
+  on the PC, and sorts at half its nearest corner's depth so the road never cuts it
+  (`ports/SonicR-ps1/docs/ps1/p12d-report.md`).
 - **Cost** (`race_course1`, DuckStation): objects 54 / 68 lines median / 95th (WP2: 53 / 68).
 
 **Blend list.** Every blended thing of a race, its PC blend, its console mode and where it sits in the frame
@@ -288,7 +292,7 @@ camera maths, culls, depth biases and fog cut-off (none past 0.9 of the far dist
 | precipitation | additive | additive (WP2) | world buckets |
 | ball, held item | alpha = fog | opaque, cut at 0.9 far | world buckets |
 | water / gold shield | alpha 0x80 | half | world buckets, in front of the racer |
-| gate ribbon | ADD_SIGNED, alpha 0x80 | half, texel × 2 | world buckets |
+| gate ribbon | ADD_SIGNED, alpha 0x80 | half, Gouraud in the strips' colours (P12d) | world buckets, at half the nearest corner's depth |
 | lightning flash | added to every track and racer vertex | one additive rectangle, mask bit 1 for the HUD (WP2) | front |
 | demo "R" | ADD_SIGNED | modulated + additive triangle (WP4) | front, under the HUD |
 | HUD, iris | opaque (the iris black) | opaque | HUD bucket, iris last |

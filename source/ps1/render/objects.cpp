@@ -10,9 +10,13 @@
 #include "gen/srhud.h"
 #include "srbuild.h"
 
+extern "C" unsigned char g_srTrailGrad[2][9][3]; /* sky_gradient.c (P12d, plan D45) */
+
 volatile uint32_t g_srObjStats[10]; /* rings, chasers, effects, effects on another page, footprints, pickup shadows,
                                      drawn, buffer full, racer shadows, ground splashes */
 #if SR_TEST
+/* P12d: speed-pad ribbon quads drawn from the strips' colours (SR_BLEND_GRAD), over a run */
+volatile uint32_t g_srTrailGradQuads;
 /* P09 WP5: the racers' attached sprites over a run (character sprites, items, shields, ribbon segments), and the
  * trace row of the last one of each (testmode.c g_srTrace[3] = rows written) */
 volatile uint32_t g_srAttachTotals[8];
@@ -25,6 +29,12 @@ namespace {
 constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7), (704 / 64) | (1 << 4), SR_HUD_ATLAS_TPAGE};
 constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6, 0};
 inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y << 16); }
+/* SR_BLEND_GRAD: a corner's colour = the strip's 5-bit entry + 1/2 (the PC's ADD_SIGNED white), 0 -> 128, 31 -> 255 */
+inline uint32_t gradColour(const unsigned char *c) {
+    uint32_t w = 0;
+    for (int k = 0; k < 3; k++) w |= (uint32_t)(128 + (c[k] * 127 + 15) / 31) << (8 * k);
+    return w;
+}
 }  // namespace
 
 unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragments::ChainEntry *ot, unsigned buckets,
@@ -38,20 +48,41 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
         }
         const SrQuad &o = b[i];
         uint32_t *q = prims + used;
-        const uint32_t semi = o.blend != SR_BLEND_NONE ? 2u : 0u;
-        const uint32_t abr = o.blend == SR_BLEND_ADD ? 1u : 0u;
-        q[1] = ((0x2cu | semi) << 24) | (o.blend == SR_BLEND_HALF2X ? 0xffffffu : 0x808080u);
-        q[2] = xy(o.x[0], o.y[0]);
-        const uint32_t clut = o.page == SR_PAGE_MISC01 ? kClut[o.page] | ((o.v0 >> 6) * 4 + (o.u0 >> 6))
-                              : o.page == SR_PAGE_HUD  ? o.clut
-                                                       : kClut[o.page];
-        q[3] = o.u0 | (uint32_t)o.v0 << 8 | clut << 16;
-        q[4] = xy(o.x[1], o.y[1]);
-        q[5] = o.u1 | (uint32_t)o.v0 << 8 | (kTpage[o.page] | abr << 5) << 16;
-        q[6] = xy(o.x[2], o.y[2]);
-        q[7] = o.u0 | (uint32_t)o.v1 << 8;
-        q[8] = xy(o.x[3], o.y[3]);
-        q[9] = o.u1 | (uint32_t)o.v1 << 8;
+        if (o.blend == SR_BLEND_GRAD) {
+            /* P12d (plan D45): the speed-pad ribbon. The PC samples strip u0 of the cell GenerateSkyGradientTpage paints
+             * (bilinear between four corner colours); an untextured Gouraud quad draws the same strip. A flat or
+             * Gouraud polygon's blend is the draw mode's: E1h first (MISC00's page, ABR 0 = B/2 + F/2, drawing to the
+             * display area allowed, as the HUD's words), then GP0 3Ah. Corners in the GPU's order TL TR BL BR =
+             * (u0, v0) (u1, v0) (u0, v1) (u1, v1): top[s], top[s + 1], bottom[s], bottom[s + 1]. */
+            const int s = o.u0 & 7;
+            q[1] = 0xe1000400u | (kTpage[SR_PAGE_MISC00] & 0x1ffu);
+            q[2] = (0x3au << 24) | gradColour(g_srTrailGrad[0][s]);
+            q[3] = xy(o.x[0], o.y[0]);
+            q[4] = gradColour(g_srTrailGrad[0][s + 1]);
+            q[5] = xy(o.x[1], o.y[1]);
+            q[6] = gradColour(g_srTrailGrad[1][s]);
+            q[7] = xy(o.x[2], o.y[2]);
+            q[8] = gradColour(g_srTrailGrad[1][s + 1]);
+            q[9] = xy(o.x[3], o.y[3]);
+#if SR_TEST
+            g_srTrailGradQuads = g_srTrailGradQuads + 1;
+#endif
+        } else {
+            const uint32_t semi = o.blend != SR_BLEND_NONE ? 2u : 0u;
+            const uint32_t abr = o.blend == SR_BLEND_ADD ? 1u : 0u;
+            q[1] = ((0x2cu | semi) << 24) | (o.blend == SR_BLEND_HALF2X ? 0xffffffu : 0x808080u);
+            q[2] = xy(o.x[0], o.y[0]);
+            const uint32_t clut = o.page == SR_PAGE_MISC01 ? kClut[o.page] | ((o.v0 >> 6) * 4 + (o.u0 >> 6))
+                                  : o.page == SR_PAGE_HUD  ? o.clut
+                                                           : kClut[o.page];
+            q[3] = o.u0 | (uint32_t)o.v0 << 8 | clut << 16;
+            q[4] = xy(o.x[1], o.y[1]);
+            q[5] = o.u1 | (uint32_t)o.v0 << 8 | (kTpage[o.page] | abr << 5) << 16;
+            q[6] = xy(o.x[2], o.y[2]);
+            q[7] = o.u0 | (uint32_t)o.v1 << 8;
+            q[8] = xy(o.x[3], o.y[3]);
+            q[9] = o.u1 | (uint32_t)o.v1 << 8;
+        }
         /* the bucket of a face whose four corners are at this depth (sum of four SZ, quarter units, >> 6) */
         int32_t z = (16 * o.depth) >> 6;
         z = z < 1 ? 1 : z > last ? last : z;

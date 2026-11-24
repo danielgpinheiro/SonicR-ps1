@@ -37,6 +37,12 @@ extern void R_MarkTextureDirty(int tpage);
  *
  * No parameters. Uses g_tpageCharBase (0x8F6C28) for surface selection.
  * ===================================================================== */
+#ifdef SONICR_PS1
+/* P12d (plan D45): the strips' corner colours, kept for the console's ribbon (below) */
+unsigned char g_srTrailGrad[2][9][3];
+unsigned g_srTrailGradSet;
+#endif
+
 #ifndef SONICR_DC
 void GenerateSkyGradientTpage(void)
 {
@@ -74,6 +80,22 @@ void GenerateSkyGradientTpage(void)
     botR[8] = botR[0];
     botG[8] = botG[0];
     botB[8] = botB[0];
+#ifdef SONICR_PS1
+    /* P12d (plan D45): the console draws the speed-pad ribbon (RenderAirWaterEffect, the strips at v 240) as Gouraud
+     * quads from these corner colours (game/objects.c, render/objects.cpp): strip i is bilinear between top[i],
+     * top[i + 1] (along u) and bot[i], bot[i + 1] (along v). Entries are 5-bit (0 or 31). */
+    {
+        for (int i = 0; i < 9; i++) {
+            g_srTrailGrad[0][i][0] = (unsigned char)(topR[i] >> 16);
+            g_srTrailGrad[0][i][1] = (unsigned char)(topG[i] >> 16);
+            g_srTrailGrad[0][i][2] = (unsigned char)(topB[i] >> 16);
+            g_srTrailGrad[1][i][0] = (unsigned char)(botR[i] >> 16);
+            g_srTrailGrad[1][i][1] = (unsigned char)(botG[i] >> 16);
+            g_srTrailGrad[1][i][2] = (unsigned char)(botB[i] >> 16);
+        }
+        g_srTrailGradSet++;
+    }
+#endif
 #ifdef SR_NODRAW
     return; /* P07 D27: the random colours are drawn (the game's random stream); the texels are draw-only (P09) */
 #endif

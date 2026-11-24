@@ -65,7 +65,7 @@ weather:
 - **The water's reflection rows**: 8, as P05 (6 measured, kept as a P16 option).
 - **The "R"'s env map** at half size (64 × 64, 16 colours) in the HUD atlas; the depth buffer becomes 128 depth
   buckets; its square roots are integer ones (drawing only, within a texel).
-- **The gate ribbon** (ADD_SIGNED at alpha 0x80): half blend with the texel × 2, darker for dark texels.
+- **The gate ribbon** (ADD_SIGNED at alpha 0x80): half blend with the texel × 2, darker for dark texels. (P12d: the ribbon's texels were key green on the console, so it drew nothing; now Gouraud quads in the strips' colours, `p12d-report.md`.)
 - **The ball sprite** sorted 16 units further back so the model's near parts show through as with the PC's depth
   buffer.
 - **Sprite fog**: the PC fades the attached sprites between 0.7 and 0.9 of far; the console cuts them at 0.9.

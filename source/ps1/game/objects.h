@@ -7,7 +7,9 @@ extern "C" {
 #endif
 
 enum { SR_PAGE_MISC00 = 0, SR_PAGE_MISC01, SR_PAGE_HUD, SR_PAGE_COUNT }; /* HUD: the HUD atlas (4-bit, clut) */
-enum { SR_BLEND_NONE = 0, SR_BLEND_HALF = 1, SR_BLEND_ADD = 2, SR_BLEND_HALF2X = 3 }; /* HALF2X: half, texel x 2 */
+enum { SR_BLEND_NONE = 0, SR_BLEND_HALF = 1, SR_BLEND_ADD = 2, SR_BLEND_HALF2X = 3, SR_BLEND_GRAD = 4 };
+/* HALF2X: half, texel x 2. GRAD (P12d, plan D45): the speed-pad ribbon, an untextured half-blended Gouraud quad from
+ * the strips' corner colours (sky_gradient.c g_srTrailGrad); u0 = the strip (0-7), the other UV fields unused */
 
 /* A textured quad in screen space (320 x 240): corners in the GPU's order (top left, top right, bottom left,
  * bottom right of the texel rectangle u0..u1 x v0..v1, inclusive) of a shared page */

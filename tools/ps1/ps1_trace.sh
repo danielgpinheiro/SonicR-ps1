@@ -204,6 +204,23 @@ if "g_srDoor" in syms:  # P12c WP2 (plan D44): the ring doors (game/sr_course.c 
           f"race frames with a door open {dr[1]}, step TexRefs written {dr[2]}; the oracle's door SFX {opened}")
     if opened and not dr[2]:  # the game opened a door: its faces must have switched
         bad.append(f"the game opened a ring door ({opened} door SFX) but no door face switched to an open step")
+if "g_srTrailGradQuads" in syms:  # P12d (plan D45): the speed-pad ribbon drawn from the strips' colours
+    gq, = words("g_srTrailGradQuads", 1)
+    gset, = words("g_srTrailGradSet", 1)
+    seg = words("g_srAttachTotals", 8)[3]  # ribbon segments game/objects.c built (P09 WP5)
+    snd = open(reftrace[:-4] + ".sound").read().split("\n")
+    gates = sum(1 for l in snd if " sfx slot=0x1F " in l)  # the type-4 ring pad's SFX (camera_per_track.c)
+    print(f"  speed-pad ribbon: {seg} segments built, {gq} drawn from the strips' colours, colours set {gset} time(s); "
+          f"the oracle's pad SFX {gates}")
+    gw = words("g_srTrailGrad", 14)
+    gb = b"".join(w.to_bytes(4, "little") for w in gw)[:54]
+    print("    strips (top / bottom RGB, 5-bit): " + " ".join(
+        f"{''.join('%x' % (gb[i * 3 + c] >> 1) for c in range(3))}/{''.join('%x' % (gb[27 + i * 3 + c] >> 1) for c in range(3))}"
+        for i in range(9)))
+    if (gates or seg) and not gq:  # a racer took a pad: its ribbon must be drawn (P12d: it sampled key texels)
+        bad.append(f"a racer took a speed pad ({gates} pad SFX, {seg} segments) but no ribbon quad was drawn")
+    if gq and not gset:
+        bad.append("the ribbon was drawn before the strips' colours were set")
 if "g_srLoadIcon" in syms:  # P12b WP3: the loading icon (ui/loading.cpp); high halves = load frames past 250 ms
     li = words("g_srLoadIcon", 4)
     print(f"  load icon: {(li[1] & 0xffff) + (li[2] & 0xffff)} frames shown "
