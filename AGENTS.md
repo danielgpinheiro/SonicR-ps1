@@ -193,4 +193,11 @@ python3 tools/ps1/menu_script.py tour|roundtrip N   # P11: the menu logs tests/p
 python3 -I tools/ps1/ovlgraph.py [build/ps1/game] [--edges] [--check] [--ld OUT]   # P11: the front end's size and every resident -> front reference; --ld writes the overlay's sections (the build runs it); --check on an overlay build: jumps into .front only from the stubs (the build runs it)
 python3 tools/ps1/loadicon.py [--check]  # P12b WP3: the loading icon's frames -> source/ps1/gen/srloadicon.h (committed; fan art, data/media)
 python3 tools/ps1/sfxspec.py [--only A.WAV,B.WAV] [--emph]   # P12b WP4: each effect's bands per stage (ADPCM, the SPU's interpolation, pre-emphasis) against the PC's file
+[UNLOCKED=1] [CHAR=K] [SUB=0-3] [REVERSE=1] tools/ps1/record_race.sh 1 OUT.txt [targets=I,J] [jump=P:a-b] [balloons=1] [chase=1]   # P13: a log with the autopilot modes (docs/ps1/oracle-fields.md)
+python3 tools/ps1/route.py --course N --targets I,J --idle IDLE.bin --menu MENU.txt --out PREFIX.txt   # P13: a detour from the AI lines that collects objects (oracle runs)
+tools/ps1/oracle.sh -- ... warp=T:OBJ[,T:@R]   # P13 WP2 (plan D50): test aid, player 0 on an object for two steps / in racer R's place (gp_tokens only)
 ```
+
+P13 (`docs/ps1/modes.md`): every log run also compares the save block (`g_saveBlock`) with the oracle's `save.bin`, and
+fails on a HUD miss, a missing menu-pack frame or a dropped balloon face. Character select reads the menu racer packs
+`CHMn.PAK` (format 14).
