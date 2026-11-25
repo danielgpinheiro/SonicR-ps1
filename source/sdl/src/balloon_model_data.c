@@ -23,7 +23,7 @@ const int s_balloonModelNormal[52] = {
 };
 
 /* s_balloonModelVtx — 0x508940 — 52 vertices × 16 ints (read-write) */
-#ifndef SONICR_PS1 /* read only by the desktop renderer; the console draws the balloon from its pack (P09) */
+#ifndef SONICR_PS1 /* read only by the desktop renderer; the console draws from s_balloonModelPos below (P13) */
 int s_balloonModelVtx[52 * 16] = {
     0, 0, 106496, 106496, 79872, -1, -36, -1, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 139264, 139264, 104448, -9, -24, -15, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -77,6 +77,18 @@ int s_balloonModelVtx[52 * 16] = {
     0, 0, 677205, 679936, 522240, 5, -44, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 693589, 696320, 534528, 1, -36, 0, 0, 0, 0, 0, 0, 0, 0, 0,
     0, 0, 693589, 696320, 534528, -1, -36, 0, 0, 0, 0, 0, 0, 0, 0, 0,
+};
+#else
+/* P13 WP4 (plan D34): the console's copy of the positions (s_balloonModelVtx[5..7], the only part its drawer,
+ * source/ps1/game/objects.c, reads) */
+const short s_balloonModelPos[52 * 3] = {
+    -1, -36, -1, -9, -24, -15, -18, -24, 0, -1, -36, 0, 34, -4, 0, 17, -4, 30, 19, 18, 33, 38, 18, 0,
+    18, -24, 0, 9, -24, 16, 14, 36, 24, 27, 36, 0, 1, 45, 1, -14, 36, 24, -1, 45, 1, -9, -24, 16,
+    -1, -36, 1, -17, -4, 30, -19, 18, 33, 1, 45, 0, 1, -36, 1, -35, -4, 0, -38, 18, 0, -27, 36, 0,
+    1, 45, -1, 14, 36, -24, 1, -36, 0, -17, -4, -30, -19, 18, -33, -14, 36, -24, -1, 45, -1, 9, -24, -15,
+    1, -36, -1, 17, -4, -30, 19, 18, -33, -1, 45, 0, -1, -36, 0, 1, -36, 0, 5, -44, 0, -5, -44, 0,
+    0, -36, -1, 0, -36, 2, 0, -44, 5, 0, -44, -5, 0, -44, -5, 0, -44, 5, 0, -36, 2, 0, -36, -1,
+    -5, -44, 0, 5, -44, 0, 1, -36, 0, -1, -36, 0,
 };
 #endif
 

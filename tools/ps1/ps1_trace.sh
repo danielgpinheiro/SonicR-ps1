@@ -202,6 +202,17 @@ if "g_srRacerReads" in syms:  # P12b WP2: the racers' block reads (game/racers.c
           f"character select: opening read longest {rr[9]}, reads on a move {rr[8]}")
     if rr[8]:  # P12c WP1 (ledger SR-xx): character select reads its roster when it opens, never on a move
         bad.append(f"character select read the racers on {rr[8]} move(s)")
+if "g_srBalloon" in syms:  # P13 WP4 (plan D34): the Balloon mode's balloons (game/objects.c balloons)
+    bl = words("g_srBalloon", 6)
+    if bl[0] or bl[3]:
+        print(f"  balloons: {bl[0]} drawn over the run ({bl[1]} faces, at most {bl[5]} in a frame, {bl[2]} ground "
+              f"shadows), faces dropped {bl[3]}, last at row {bl[4]}")
+    if bl[3]:
+        bad.append(f"{bl[3]} balloon face(s) dropped (SR_LIT_QUADS or the primitive buffer)")
+if "g_srHudMiss" in syms:  # P13 WP4: every HUD piece the game asked for had its page or atlas region (game/hud.c)
+    hm, = words("g_srHudMiss", 1)
+    if hm:
+        bad.append(f"{hm} HUD piece(s) without a page or an ICON01 atlas region (g_srHudMiss)")
 if "g_srMenuFrameMiss" in syms:  # P13 WP1: character select's menu packs hold every frame it shows
     mf, = words("g_srMenuFrameMiss", 1)
     if mf:

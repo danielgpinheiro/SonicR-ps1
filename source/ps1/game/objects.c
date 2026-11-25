@@ -42,6 +42,11 @@ extern int g_renderStateBlock[];         /* globals_extra.c: slot in use (SrFram
 extern int g_footShadowCtrl[];
 extern int g_footShadowVerts[];
 extern int g_pickupShadowVerts[];
+extern const short s_balloonModelPos[];   /* balloon_model_data.c (P13 WP4) */
+extern const int s_balloonModelNormal[];
+extern int s_balloonModelPoly[];
+extern int *g_collectVertexPtrs[];         /* track_anim_init.c: each balloon's ground quad */
+uint32_t g_srLitRgb[SR_LIT_QUADS][4];
 /* P12 WP2: the game's terrain query (ground_collision.c) with the
  * globals it writes, which the emerald shadows save and restore */
 extern int QueryTerrainHeight(int worldX, int worldZ, int minY);
@@ -585,12 +590,144 @@ static int splash(const GroundParticle *gp, int age, int farDepth8, struct SrQua
     return 1;
 }
 
+/* P13 WP4 (plan D34): render_track_d3d.c RenderBalloonModelForRace in the game's integer maths: the culls of the
+ * centre (radius 0x5F), the Euler matrix composed with the view, 52 vertices projected on the 320 x 240 screen (the
+ * world's H 256) and lit from the normals' scale with the balloon's colour (+ the course tint), 34 quads with the game's
+ * corner culls (depth bias 0x20, far + 32), back faces (flag 2 tests the second half; mirror flips) and all corners
+ * off one edge. Each is an opaque textured Gouraud quad of PLAYER00's (128..135, 192..199) (RemapBalloonTpages);
+ * its colour bytes are the GPU's as the racers' (ADD_SIGNED: 128 = the texel). -> quads written */
+static int balloonModel(int posX, int posY, int posZ, int pitch, int yaw, int roll, int lx, int ly, int lz,
+                        int farDepth8, struct SrQuad *out, int max, int *lit, struct SrObjStats *st)
+{
+    const int dx = posX - g_camIntX, dy = posY - g_camIntY, dz = posZ - g_camIntZ;
+    int cz = (dx * g_viewMtx02 + dy * g_viewMtx12 + dz * g_viewMtx22) / 4096;
+    if (cz - 0x5F > farDepth8 || cz < -0x5F) return 0;
+    if (cz < 1) cz = 1;
+    const int cx = (dx * g_viewMtx00 + dy * g_viewMtx10 + dz * g_viewMtx20) / 4096;
+    const int scx = 160 + (256 * cx) / cz, rad = (0x5F * 256) / cz;
+    if (scx - rad > 319 || scx + rad < 0) return 0;
+    const int cy = (dx * g_viewMtx01 + dy * g_viewMtx11 + dz * g_viewMtx21) / 4096;
+    const int scy = 120 - (256 * cy) / cz;
+    if (scy - rad > 239 || scy + rad < 0) return 0;
+    const int sinY = g_sinTable[yaw] >> 2, cosY = g_cosTable[yaw] >> 2, sinR = g_sinTable[roll] >> 2;
+    const int cosR = g_cosTable[roll] >> 2, sinP = g_sinTable[pitch] >> 2, cosP = g_cosTable[pitch] >> 2;
+    const int L00 = (cosY * cosR) >> 12, L01 = (cosY * sinR) >> 12, L02 = -(sinR << 12) >> 12, L10 = (cosR << 12) >> 12;
+    const int L20 = (cosR * sinY) >> 12, L21 = (sinR * sinY) >> 12;
+    const int R10 = (L01 * cosP - (-sinY) * sinP) >> 12, R11 = (L01 * sinP + (-sinY) * cosP) >> 12;
+    const int R20 = (L10 * cosP) >> 12, R21 = (L10 * sinP) >> 12;
+    const int R30 = (L21 * cosP - cosY * sinP) >> 12, R31 = (sinP * L21 + cosP * cosY) >> 12;
+    const int f00 = (L00 * g_viewMtx00 + R10 * g_viewMtx10 + R11 * g_viewMtx20) >> 12;
+    const int f01 = (L00 * g_viewMtx01 + R10 * g_viewMtx11 + R11 * g_viewMtx21) >> 12;
+    const int f02 = (L00 * g_viewMtx02 + R10 * g_viewMtx12 + R11 * g_viewMtx22) >> 12;
+    const int f10 = (L02 * g_viewMtx00 + R20 * g_viewMtx10 + R21 * g_viewMtx20) >> 12;
+    const int f11 = (L02 * g_viewMtx01 + R20 * g_viewMtx11 + R21 * g_viewMtx21) >> 12;
+    const int f12 = (L02 * g_viewMtx02 + R20 * g_viewMtx12 + R21 * g_viewMtx22) >> 12;
+    const int f20 = (L20 * g_viewMtx00 + R30 * g_viewMtx10 + R31 * g_viewMtx20) >> 12;
+    const int f21 = (L20 * g_viewMtx01 + R30 * g_viewMtx11 + R31 * g_viewMtx21) >> 12;
+    const int f22 = (L20 * g_viewMtx02 + R30 * g_viewMtx12 + R31 * g_viewMtx22) >> 12;
+    const int tx = ((dx * g_viewMtx00 + dy * g_viewMtx10 + dz * g_viewMtx20) >> 12) << 12;
+    const int ty = ((dx * g_viewMtx01 + dy * g_viewMtx11 + dz * g_viewMtx21) >> 12) << 12;
+    const int tz = ((dx * g_viewMtx02 + dy * g_viewMtx12 + dz * g_viewMtx22) >> 12) << 12;
+    static int16_t vx[52], vy[52];
+    static int32_t vz[52];
+    static uint32_t vc[52];
+    const int light[3] = {lx, ly, lz};
+    for (int i = 0; i < 52; i++) {
+        const int x = s_balloonModelPos[i * 3], y = s_balloonModelPos[i * 3 + 1], z = s_balloonModelPos[i * 3 + 2];
+        const int depth = (x * f02 + y * f12 + z * f22 + tz) / 4096;
+        vz[i] = depth;
+        if (depth <= 0) continue;
+        vx[i] = (int16_t)(160 + ((x * f00 + y * f10 + z * f20 + tx) / 4096 * 256) / depth);
+        vy[i] = (int16_t)(120 - ((x * f01 + y * f11 + z * f21 + ty) / 4096 * 256) / depth);
+        uint32_t c = 0;
+        for (int k = 0; k < 3; k++) { /* (light * n) / 256 + 0x80000, at most 0x1FFFFF, >> 13 (32-bit as the PC's) */
+            int v = (int)((uint32_t)light[k] * (uint32_t)s_balloonModelNormal[i]) / 256 + 0x80000;
+            if (v > 0x1FFFFF) v = 0x1FFFFF;
+            v >>= 13;
+            if (g_colorTintEnable) {
+                v += k == 0 ? g_gridTintR : k == 1 ? g_gridTintG : g_gridTintB;
+                if (v > 255) v = 255;
+            }
+            c |= (uint32_t)(v < 0 ? 0 : v) << (8 * k);
+        }
+        vc[i] = c;
+        vz[i] = depth - 0x20;
+    }
+    const int far = farDepth8 + 32;
+    int n = 0;
+    for (int pi = 0; pi < 34; pi++) {
+        const unsigned char *poly = (const unsigned char *)&s_balloonModelPoly[pi * 12];
+        const int a = *(const unsigned short *)(poly + 0x20), b = *(const unsigned short *)(poly + 0x22);
+        const int c = *(const unsigned short *)(poly + 0x24), d = *(const unsigned short *)(poly + 0x26);
+        if (vz[a] < 1 || vz[a] > far || vz[b] < 1 || vz[b] > far || vz[c] < 1 || vz[c] > far || vz[d] < 1 || vz[d] > far)
+            continue;
+        const unsigned flags = poly[0x2E];
+        if (!(flags & 4)) {
+            int cr = (vy[a] - vy[b]) * (vx[c] - vx[b]) - (vy[c] - vy[b]) * (vx[a] - vx[b]);
+            if (g_mirrorMode) cr = -cr;
+            if (cr < 0) {
+                if (!(flags & 2)) continue;
+                int c2 = (vy[a] - vy[c]) * (vx[d] - vx[c]) - (vy[d] - vy[c]) * (vx[a] - vx[c]);
+                if (g_mirrorMode) c2 = -c2;
+                if (c2 < 0) continue;
+            }
+        }
+        if ((vx[a] < 0 && vx[b] < 0 && vx[c] < 0 && vx[d] < 0) || (vy[a] < 0 && vy[b] < 0 && vy[c] < 0 && vy[d] < 0) ||
+            (vx[a] > 319 && vx[b] > 319 && vx[c] > 319 && vx[d] > 319) ||
+            (vy[a] > 239 && vy[b] > 239 && vy[c] > 239 && vy[d] > 239))
+            continue;
+        if (n >= max || *lit >= SR_LIT_QUADS) {
+            st->balloonDropped++;
+            continue;
+        }
+        /* corners A B C D carry (128,192) (128,199) (135,199) (135,192): the GPU's TL TR BL BR = A D B C */
+        const int g[4] = {a, d, b, c};
+        struct SrQuad *o = &out[n];
+        int x0 = 4096, x1 = -4096, y0 = 4096, y1 = -4096;
+        for (int k = 0; k < 4; k++) {
+            o->x[k] = vx[g[k]], o->y[k] = vy[g[k]];
+            g_srLitRgb[*lit][k] = vc[g[k]];
+            x0 = vx[g[k]] < x0 ? vx[g[k]] : x0, x1 = vx[g[k]] > x1 ? vx[g[k]] : x1;
+            y0 = vy[g[k]] < y0 ? vy[g[k]] : y0, y1 = vy[g[k]] > y1 ? vy[g[k]] : y1;
+        }
+        if (x1 - x0 > 1023 || y1 - y0 > 511) continue;
+        o->depth = (vz[a] + vz[b] + vz[c] + vz[d]) >> 2;
+        o->u0 = 0x80, o->u1 = 0x87, o->v0 = 0xC0, o->v1 = 0xC7;
+        o->page = SR_PAGE_PLAYER00, o->blend = SR_BLEND_LIT, o->clut = (uint16_t)*lit, o->tpage = 0;
+        (*lit)++, n++;
+    }
+    return n;
+}
+
+/* P13 WP4: camera_per_track.c AnimateBalloons (Balloon submode): each balloon still up bobs and turns with the frame
+ * counter, then its model and its ground shadow (SubmitGroundShadow: the pickup shadows' disc) */
+static int balloons(int farDepth8, struct SrQuad *out, int max, struct SrObjStats *st)
+{
+    if (g_raceSubMode != SUBMODE_BALLOON) return 0;
+    const int phase1 = (g_totalFrames & 0x7F) << 5, phase2 = (g_totalFrames & 0xFF) << 4, phase3 = (g_totalFrames & 0x3F) << 6;
+    const int *items = (const int *)g_balloonArray;
+    int n = 0, lit = 0;
+    for (int i = 0; i < 17; i++, items = (const int *)((const char *)items + 0x2C)) {
+        if (items[6] <= -1) continue;
+        const int rot1 = (g_sinTable[phase2] >> 6) & 0xFFF, rot2 = (g_sinTable[phase1] >> 6) & 0xFFF;
+        const int bob = g_sinTable[phase3] >> 10;
+        const int k = balloonModel(items[0], items[1] + bob, items[2], rot2, rot1, 0, items[7], items[8], items[9],
+                                   farDepth8, out + n, max - n, &lit, st);
+        if (k) st->balloons++, st->balloonQuads += (uint32_t)k;
+        n += k;
+        if (g_collectVertexPtrs[i] && n < max && groundQuad(g_collectVertexPtrs[i], 3, 20, farDepth8, &out[n]))
+            n++, st->balloonShadows++;
+    }
+    return n;
+}
+
 int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st)
 {
     int n = 0;
     st->rings = st->chasers = st->effects = st->effectsOtherPage = st->footprints = st->pickupShadows = st->racerShadows = 0;
     st->splashes = st->precip = st->charSprites = st->items = st->shields = st->trails = 0;
     st->coursePage = st->movingShadows = st->movingShadowSize = st->gradPieces = 0;
+    st->balloons = st->balloonQuads = st->balloonShadows = st->balloonDropped = 0;
     s_sprtGen = 0; /* the course pack's SPRT / TREF: looked up again on the first course-page particle this frame */
     /* rings */
     if (g_objectStructArray && g_ringSpawnArray && g_raceType != RACE_TIMEATTACK && g_raceSubMode != SUBMODE_TAG) {
@@ -742,6 +879,7 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
             n++, st->shields++;
         }
     }
+    n += balloons(farDepth8, out + n, max - n, st); /* RenderHUD: after RenderAllCharacterModels (P13 WP4) */
     /* the racers' shadows */
     for (int i = 0; i < g_numPlayers && n < max; i++) {
         const Player *pl = &g_playerBase[i];

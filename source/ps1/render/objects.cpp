@@ -19,6 +19,9 @@ volatile uint32_t g_srObjStats[10]; /* rings, chasers, effects, effects on anoth
 volatile uint32_t g_srTrailGradQuads;
 /* P12 WP3: pieces of the gradient faces drawn (Regal Ruin's start-line flags, SR_BLEND_GOURAUD), over a run */
 volatile uint32_t g_srGradPieces;
+/* P13 WP4 (plan D34): over a run, balloons drawn, their faces, their ground shadows, faces dropped (SR_LIT_QUADS or the
+ * buffer); then the trace row of the last frame with a balloon, and the most faces in one frame */
+volatile uint32_t g_srBalloon[6];
 /* P12 WP2: over a run, particles drawn from a course page (Reactive Factory's smoke), the moving emerald shadows, and
  * particles / effects on a page the console has not got (g_srObjStats[3] is the same count); then the trace row of the
  * last frame with each of the first two */
@@ -33,9 +36,10 @@ extern "C" volatile uint32_t g_srTrace[];
 namespace sr {
 
 namespace {
+/* MISC00, MISC01, the HUD atlas, a course page (given per quad), PLAYER00 8-bit at (320, 256), CLUT (0, 509) (P13) */
 constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7), (704 / 64) | (1 << 4), SR_HUD_ATLAS_TPAGE,
-                                            0};
-constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6, 0, 0};
+                                            0, (320 / 64) | (1 << 4) | (1 << 7)};
+constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6, 0, 0, 509u << 6};
 inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y << 16); }
 /* SR_BLEND_GRAD: a corner's colour = the strip's 5-bit entry + 1/2 (the PC's ADD_SIGNED white), 0 -> 128, 31 -> 255 */
 inline uint32_t gradColour(const unsigned char *c) {
@@ -50,13 +54,30 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
     unsigned used = 0, full = 0;
     const int32_t last = (int32_t)buckets - 1;
     for (int i = 0; i < n; i++) {
-        if (used + 10 > words) {
+        const SrQuad &o = b[i];
+        const unsigned size = o.blend == SR_BLEND_LIT ? 13 : 10;
+        if (used + size > words) {
             full++;
             continue;
         }
-        const SrQuad &o = b[i];
         uint32_t *q = prims + used;
-        if (o.blend == SR_BLEND_GRAD) {
+        if (o.blend == SR_BLEND_LIT) {
+            /* P13 WP4 (plan D34): a balloon face, opaque textured Gouraud GP0 3Ch, PLAYER00's page and CLUT, the
+             * corners' colours from g_srLitRgb (GPU order) */
+            const uint32_t *c = g_srLitRgb[o.clut % SR_LIT_QUADS];
+            q[1] = (0x3cu << 24) | c[0];
+            q[2] = xy(o.x[0], o.y[0]);
+            q[3] = o.u0 | (uint32_t)o.v0 << 8 | kClut[SR_PAGE_PLAYER00] << 16;
+            q[4] = c[1];
+            q[5] = xy(o.x[1], o.y[1]);
+            q[6] = o.u1 | (uint32_t)o.v0 << 8 | kTpage[SR_PAGE_PLAYER00] << 16;
+            q[7] = c[2];
+            q[8] = xy(o.x[2], o.y[2]);
+            q[9] = o.u0 | (uint32_t)o.v1 << 8;
+            q[10] = c[3];
+            q[11] = xy(o.x[3], o.y[3]);
+            q[12] = o.u1 | (uint32_t)o.v1 << 8;
+        } else if (o.blend == SR_BLEND_GRAD) {
             /* P12d (plan D45): the speed-pad ribbon. The PC samples strip u0 of the cell GenerateSkyGradientTpage paints
              * (bilinear between four corner colours); an untextured Gouraud quad draws the same strip. A flat or
              * Gouraud polygon's blend is the draw mode's: E1h first (MISC00's page, ABR 0 = B/2 + F/2, drawing to the
@@ -112,9 +133,9 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
         /* the bucket of a face whose four corners are at this depth (sum of four SZ, quarter units, >> 6) */
         int32_t z = (16 * o.depth) >> 6;
         z = z < 1 ? 1 : z > last ? last : z;
-        q[0] = (9u << 24) | (ot[z].head & 0xffffff);
+        q[0] = ((size - 1) << 24) | (ot[z].head & 0xffffff);
         ot[z].head = (uint32_t)q & 0xffffff;
-        used += 10;
+        used += size;
     }
     g_srObjStats[0] = st.rings, g_srObjStats[1] = st.chasers, g_srObjStats[2] = st.effects;
     g_srObjStats[3] = g_srObjStats[3] + st.effectsOtherPage;
@@ -128,6 +149,10 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
     g_srCoursePage[2] = g_srCoursePage[2] + st.effectsOtherPage;
     if (st.coursePage) g_srCoursePage[3] = g_srTrace[3];
     if (st.movingShadows) g_srCoursePage[4] = g_srTrace[3];
+    g_srBalloon[0] = g_srBalloon[0] + st.balloons, g_srBalloon[1] = g_srBalloon[1] + st.balloonQuads;
+    g_srBalloon[2] = g_srBalloon[2] + st.balloonShadows, g_srBalloon[3] = g_srBalloon[3] + st.balloonDropped;
+    if (st.balloons) g_srBalloon[4] = g_srTrace[3];
+    if (st.balloonQuads > g_srBalloon[5]) g_srBalloon[5] = st.balloonQuads;
     if (st.movingShadowSize > g_srCoursePage[5]) g_srCoursePage[5] = st.movingShadowSize, g_srCoursePage[6] = g_srTrace[3];
     const uint32_t a[4] = {st.charSprites, st.items, st.shields, st.trails};
     for (int k = 0; k < 4; k++)
