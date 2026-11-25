@@ -17,7 +17,7 @@ stays P16's (D33), and each course's cost is recorded for it.
 | 1 | Radical City | dark, grey colours (the PC adds, the GPU multiplies): colours baked for the GPU per vertex, TXMT; racers on the start grid get the HUD's unused prim share | D41 | `8144287` |
 | 2 | Reactive Factory | the smoke (course page 3) and the moving emerald shadows; a renderer stop on moved rotating decorations | D47 | `e073b44` |
 | 3 | Regal Ruin | start-line flags textured with the random gradient strips: Gouraud pieces from pack section GRDF | D48 | `9046808` |
-| 4 | Radiant Emerald | per-vertex random noise instead of the game's moving sine colours: recoloured after each transform | D49 | WP4_COMMIT |
+| 4 | Radiant Emerald | per-vertex random noise instead of the game's moving sine colours: recoloured after each transform | D49 | `c99650a` |
 
 ## Numbers
 
@@ -29,7 +29,7 @@ Colour error: the frame's mean colour against the game's own frame (`ps1_shots.s
 | 2 Radical City | clear 0.107, rain 0.069, snow 0.029 | 655 / 903 / 1,086 | 209 / 293 | 557,056 | [2, 5, 3, 7, 4, 21] |
 | 3 Regal Ruin | clear 0.054–0.077, rain 0.062–0.097, snow 0.039–0.048 | 794 / 958 / 1,212 | 234 / 295 | 559,104 | [2, 5, 3, 8, 4, 21] |
 | 4 Reactive Factory | clear 0.040–0.136, rain 0.021–0.045, snow 0.012–0.046 | 695 / 828 / 1,107 | 212 / 285 | 546,816 | [2, 5, 3, 9, 4, 21] |
-| 5 Radiant Emerald | 0.532 → 0.199 (one condition) | 620 / 803 / 1,480 | 143 / 194 | 409,600 | MUSIC5 |
+| 5 Radiant Emerald | 0.532 → 0.199 (one condition) | 620 / 803 / 1,480 | 143 / 194 | 409,600 | [2, 5, 3, 11, 4, 21] |
 
 CPU and GPU are from `SR_LOOK="far flat imp water" ps1_perf.sh race_courseN` on DuckStation SCPH-101 (the timing of
 record; a frame of two vertical blanks = 526 lines). Every course passes 526 lines at the median: P16's work (D33).
@@ -39,13 +39,22 @@ No racer face or world object is dropped on any course's log.
 
 | Check | Evidence |
 |---|---|
-| Converts, deterministic | CONVERT_TBD |
-| Fits | every course and variant: `srconv vram --map` clean; packs above; heap free at the lowest point of each course's log on the tightest build (`gametestdbg`): HEAP_TBD |
+| Converts, deterministic | `srconv.py all --twice` (96 packs and banks, 100 s): every course and texture pack hashes the same before and after; `srconv check` PASS (logic data byte for byte, texels, mask bits, limits) |
+| Fits | every course and variant: `srconv vram --map` clean; packs above; heap free at the lowest point of each course's log on the tightest build (`gametestdbg`): race_course1 101.6 KiB, race_course2 96.8, race_course3 99.4, race_course4 29.4, race_course5 24.4, menu_credits 8.3 (the front end's lowest); every log runs to its end |
 | Looks right | each course's rows beside the game's own frame (`courses.md`), described there; pictures deleted after the numbers were taken |
 | 30 fps | **not met** (D33, P16): the CSVs' medians above |
-| Parity | every log equal to the oracle (trace, sound log, menu log) on DuckStation SCPH-101 after each WP: PARITY_TBD; the twin (`twin_suite.sh`) PASS; each course's log on PCSX-Redux PCSX_TBD |
+| Parity | every log equal to the oracle (trace, sound log, menu log) on DuckStation SCPH-101 after each WP: all 22 logs PASS after WP3 and again after WP4; the twin (`twin_suite.sh`) PASS; each course's log on PCSX-Redux PASS (race_course2 and race_course5 run at the end, when the emulator was free; 3 and 4 in their WPs) |
 | Conditions | Radical City, Reactive Factory and Regal Ruin at all 12 weather × time combinations, three rows each (tables in `courses.md`); Emerald has one |
 | No regressions | Resort Island's logs (`race_course1`, `_door`, `_rain`, `_snow`, `replay_course1`, `attract`) in every all-log run |
+
+**Licensed disc** (the `gamedbg` kind, with the debug overlay; port `c99650ab`): `~/Files/Sonic R PS1 DEV (c99650ab)/`
+(`SonicR.bin` + `.cue`, `SHA256SUMS`; image `8fc5f58a…`).
+- Sectors 0–11 carry `data/LICENSE.DAT` (subheaders and user data equal). Beyond them it differs from the
+  unlicensed master only in the directories' recording seconds (mkpsxiso stamps the time).
+- It boots through SCPH-101 with the full BIOS intro to the attract race: 19 checks pass, 0 fail, no CRC, stack or
+  guard fault.
+- `ds_boot.sh` PASSes at 24,060 frames. At 24,000 and 24,030 its last-frame sample falls on one of the attract race's
+  slow frames (3 vertical blanks), as noted in P12c.
 
 ## Known gaps (for P16 and later)
 

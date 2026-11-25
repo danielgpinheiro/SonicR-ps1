@@ -1,6 +1,6 @@
 # The five courses on the console (P12)
 
-Status: P12 in progress: WP0 census and WP1 Radical City done (2026-11-23), WP2 Reactive Factory, WP3 Regal Ruin and WP4 Radiant Emerald done (2026-11-25); WP5 report next. Brief: `PS1/docs/ports/sonic-r/execution/p12-remaining-courses.md`.
+Status: P12 done 2026-11-25 (`p12-report.md`): WP0 census and WP1 Radical City (2026-11-23), WP2 Reactive Factory, WP3 Regal Ruin, WP4 Radiant Emerald (2026-11-25). Brief: `PS1/docs/ports/sonic-r/execution/p12-remaining-courses.md`.
 
 This document lists every per-course rule of the game (`g_trackId` / `TRACK_*` branches in `source/sdl/src`) and
 where the console stands on each, then each course's data, memory and music. The course reports fill the rows
@@ -127,8 +127,7 @@ pages (above).
 
 **Parity.** race_course2 on DuckStation SCPH-101 plain and at @1-0, @1-2, @2-0, @2-2; race_course1 again; the twin
 over every log and Radical City's 12 conditions; then every log and the attract demos on DuckStation with the final build (`--ds`, 21 + 1 PASS) and the twin
-(`twin_suite.sh` PASS). race_course2 on PCSX-Redux is still to run: another session held the emulator at the end of
-WP1 (the change is drawing only; DuckStation SCPH-101 is the timing of record). `make dist` passes.
+(`twin_suite.sh` PASS). race_course2 on PCSX-Redux: PASS at the end of P12 (2026-11-25; another session held the emulator at the end of WP1). `make dist` passes.
 
 **Music.** `cdacheck.py` PASS on race_course2: tracks [2, 5, 3, 7, 4, 21], no read cut the music, longest start
 68 vertical blanks (median 8).
@@ -294,7 +293,7 @@ measured and not taken: recolouring alternate vertices on alternate frames (a co
 
 **Parity.** All 22 logs on DuckStation SCPH-101 (`--ds`) and the twin PASS; `make dist` passes. Drawing only: the logs
 saw nothing. Debug test kind (`gametestdbg`), heap free at the lowest point: race_course5 24.4 KiB, menu_credits 8.3.
-race_course5 on PCSX-Redux is still to run: two other sessions held the emulator.
+race_course5 PASS on PCSX-Redux too.
 
 **Music.** `cdacheck.py` PASS on race_course5: tracks [2, 5, 3, 11, 4, 21], no read cut the music, longest start
 68 vertical blanks (median 8).
