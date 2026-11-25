@@ -184,6 +184,7 @@ enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
 extern "C" int g_sinTable[5120]; /* the game's (globals.c): the same table, never written (P08: -10 KiB) */
 extern "C" int g_isPaused, g_weatherType; /* the game's: the water stands still while paused or in snow (P09) */
 extern "C" void *g_objectStructArray; /* the game's track objects, 68 bytes each (P08: live visibility and angles) */
+extern "C" int g_emeraldSineOffX, g_emeraldSineOffY, g_emeraldSineOffZ; /* the game's (screen_misc.c): +0x4D / +0xB6 / +0x73 a frame */
 namespace sr {
 namespace {
 #define kSin g_sinTable
@@ -191,6 +192,35 @@ namespace {
 const int16_t kSin[5120] =
 #include "../../sdl/src/sin_table_data.h"
     ;
+#endif
+
+#if SR_GAME
+/* P12 WP4 (plan D49): Radiant Emerald's vertex colours, each frame. The game overwrites the colour of every vertex of
+ * every object it draws (TrackEmeraldRecolourObject, render_track_internal.h): channel byte
+ * c = ((sin[(pos + phase) & 0xFFF] << 6) + 0x100020) >> 13 = 128 + sin / 128 (0..255) on the vertex's own axis, the
+ * phases moving each frame; drawn ADD_SIGNED (texel + c - 128). The GPU modulates: c itself (exact for a mid-grey
+ * texel), 5 bits. s_emSin holds the 5-bit colour of 256 steps of the table (sin[16 k + 8]: a step moves the colour by
+ * at most 3 of 255, under one 5-bit step). The index is the game's vertex position plus the phase: a part's vertex in
+ * the pack is in world axes already; a decoration's is relative to its pivot, and the game made its own world
+ * positions at load (InitTrackObjectModes, local + pivot, rotating ones too), so (ax, ay, az) = the pack's pivot. Like the game, only vertices in front of
+ * the camera (the transform's depth > 0) are recoloured: the game near-clips faces, so one crossing the camera's
+ * plane shows the colours its vertices behind had when they were last in front (the game's random load colours if
+ * never). */
+uint8_t s_emSin[256];
+bool s_emOn;
+int32_t s_emOff[3];
+
+void emeraldColours(const SrVertex *cv, unsigned n, const int32_t *sz, int32_t ax = 0, int32_t ay = 0, int32_t az = 0) {
+    auto *v = const_cast<SrVertex *>(cv); /* the pack lives in the course arena (RAM) */
+    const uint8_t *t = s_emSin;
+    const int ox = s_emOff[0] + ax, oy = s_emOff[1] + ay, oz = s_emOff[2] + az;
+    for (; n; n--, v++) {
+        if (*sz++ <= 0) continue; /* the game's 0x453B7B: a vertex behind the camera keeps its last colour */
+        const uint32_t xy = *reinterpret_cast<const uint32_t *>(v); /* x | y << 16 */
+        const int x = (int16_t)xy, y = (int32_t)xy >> 16, z = v->z;
+        v->rgb = (uint16_t)(t[((x + ox) >> 4) & 255] | t[((y + oy) >> 4) & 255] << 5 | t[((z + oz) >> 4) & 255] << 10);
+    }
+}
 #endif
 
 /* The current object's projected vertices (SXY) and depths (SZ). On the 1 KiB scratchpad (one-cycle loads; main RAM
@@ -1585,10 +1615,17 @@ bool World::bind(const uint8_t *pack) {
 #endif
     for (unsigned k = 0; k < kMaxCellObjects / 32; k++) m_impOn[k] = 0;
 #if SR_GAME
-    /* Radiant Emerald (INFO flags bit 0): the game gives every vertex three Random() draws (0..255 a channel) at
-     * load and the pack carries none; the renderer makes its own the same way, from its own generator (never the
-     * game's Random()), into the pack in the course arena (P08). Flat faces are drawn Gouraud there. */
-    if (m_info && (m_info->flags & 1) && m_pv) {
+    /* Radiant Emerald (INFO flags bit 0): the game's load colours (three Random() draws a vertex, track_geometry.c) are
+     * overwritten each frame for every vertex in front of the camera (P12 WP4, emeraldColours); the console makes its own
+     * load colours the same way, and the table. Flat faces are drawn Gouraud there. */
+    s_emOn = m_info && (m_info->flags & 1) && m_pv;
+    if (s_emOn) {
+        for (unsigned k = 0; k < 256; k++) {
+            int c = ((g_sinTable[16 * k + 8] << 6) + 0x100020) >> 13;
+            c = c < 0 ? 0 : c > 255 ? 255 : c;
+            s_emSin[k] = (uint8_t)(c >> 3);
+        }
+        /* the load colours: three draws a vertex from the renderer's own generator (never the game's Random()) */
         uint32_t seed = 0x5352u;
         auto colour = [&seed]() {
             uint16_t c = 0;
@@ -2371,6 +2408,9 @@ void World::drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const
         const int32_t cx = d.kx + cl->cx, cy = d.ky + cl->cy, cz = d.kz + cl->cz;
         if (!cullVisible(cull, cx, cy, cz, cl->radius)) continue;
         transform(dv + cl->vfirst, cl->vcount);
+#if SR_GAME
+        if (s_emOn) emeraldColours(dv + cl->vfirst, cl->vcount, s_z, d.kx, d.ky, d.kz); /* P12 WP4 */
+#endif
         s_xy -= cl->vfirst;
         s_z -= cl->vfirst;
         if (easyObject(cam, x, cx, cy, cz, cl->radius)) {
@@ -2608,6 +2648,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         return end;
     };
     objects = m_objects;
+#if SR_GAME
+    if (s_emOn) s_emOff[0] = g_emeraldSineOffX, s_emOff[1] = g_emeraldSineOffY, s_emOff[2] = g_emeraldSineOffZ;
+#endif
     for (unsigned i = next(0, nparts); i < nparts; i = next(i + 1, nparts)) {
         const SrPart &p = m_parts[i];
         if (x.used + p.fcount * 13u > words) {
@@ -2618,6 +2661,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         x.verts = m_pv + p.vfirst;
         SR_LAP(0);
         transform(x.verts, p.vcount);
+#if SR_GAME
+        if (s_emOn) emeraldColours(x.verts, p.vcount, s_z); /* P12 WP4 */
+#endif
         SR_LAP(1);
         const SrStripFace *sf = m_pf + p.ffirst;
         if (easy[i >> 5] >> (i & 31) & 1) {
@@ -2695,6 +2741,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         x.verts = m_dv + d.vfirst;
         SR_LAP(0);
         transform(x.verts, d.vcount);
+#if SR_GAME
+        if (s_emOn) emeraldColours(x.verts, d.vcount, s_z, d.kx, d.ky, d.kz); /* P12 WP4 */
+#endif
         SR_LAP(1);
         const SrDecoFace *df = m_df + d.ffirst;
         /* the lean test with 2.5 x the radius: a few decorations reach past theirs (2.26 x on course 3) */

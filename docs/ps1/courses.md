@@ -1,6 +1,6 @@
 # The five courses on the console (P12)
 
-Status: P12 in progress: WP0 census and WP1 Radical City done (2026-11-23), WP2 Reactive Factory and WP3 Regal Ruin done (2026-11-25); WP4 next. Brief: `PS1/docs/ports/sonic-r/execution/p12-remaining-courses.md`.
+Status: P12 in progress: WP0 census and WP1 Radical City done (2026-11-23), WP2 Reactive Factory, WP3 Regal Ruin and WP4 Radiant Emerald done (2026-11-25); WP5 report next. Brief: `PS1/docs/ports/sonic-r/execution/p12-remaining-courses.md`.
 
 This document lists every per-course rule of the game (`g_trackId` / `TRACK_*` branches in `source/sdl/src`) and
 where the console stands on each, then each course's data, memory and music. The course reports fill the rows
@@ -27,7 +27,9 @@ checkpoint and timing gates), `save.c`, `ghost.c`, `track_load.c` / `track_per_l
 |---|---|---|
 | Track and decoration colours: texel + colour − 128 (`ADD_SIGNED`) | `render_track_d3d.c` | modulate by colours baked for the GPU from each vertex's own texels (D41, `tools/ps1/srconv/txm.py`; `sr_course.c` `sr_courseTint` moves them by the weather through TXMT) |
 | Weather tint of the course and racers (not on Emerald) | `render_helpers.c:917`, `model_load.c` | `sr_course.c`, `racers.c:141`, `render/weather.cpp:26` |
-| Emerald: random vertex colours at load, the Random() draws kept | `track_geometry.c:189 / 421 / 582` | `track_geometry.c` (draws), `render/world.cpp:1582` (colours) |
+| Emerald: random vertex colours at load, the Random() draws kept | `track_geometry.c:189 / 421 / 582` | `track_geometry.c` (draws), `render/world.cpp` `bind` (colours) |
+| Emerald: every vertex in front of the camera recoloured each frame from the sine table and three moving phases | `render_track_internal.h` `TrackEmeraldRecolourObject`, `screen_misc.c` (phases) | `render/world.cpp` `emeraldColours` after each transform (P12 WP4, D49) |
+| Emerald: sparkles at the racers | `weather.c` `TickEmeraldParticles` | the general particle loop (`game/objects.c`): every one on a page the console holds (WP4 census) |
 | Emerald: horizon shifted by `g_parallaxExtraX / 2` | `sky_render.c` | `render/world.cpp:1981` |
 | Emerald: no ground grid, no key mask, one sky | `track_load.c`, `sky_render.c:142` | `sr_course.c:262`, converter (no GRID) |
 | Rain-day rainbow on the parallax (courses 1–4) | `track_load.c` `CompositeRainbowOnParallax` | build time, `srconv/tex.py` `RAINBOW_ANGLE` |
@@ -40,12 +42,8 @@ checkpoint and timing gates), `save.c`, `ghost.c`, `track_load.c` / `track_per_l
 | Rotating decorations the game moves (Factory's emeralds, the bobbing boxes) | `camera_per_track.c` `AnimateTrackObjects_*`, obj[8..10] | culled and lean-tested at the live pivot (`render/world.cpp`, after `cullBits`; D47) |
 | Per-course minimap centre and scale | `hud_full.c:1800` | not drawn (the PC's minimap is off by default; P13 if wanted) |
 
-**Drawing the console lacks** (the course work packages):
-
-| Course | Rule | Game | Plan |
-|---|---|---|---|
-| 5 Emerald | per-frame sine colours of every visible vertex | `render_helpers.c:505`, `TrackEmeraldRecolourObject` | WP4 |
-| 5 Emerald | particles | `weather.c` `TickEmeraldParticles` | WP4: census |
+**Drawing the console lacks:** nothing left from the census (WP4 closed the last two rows). The minimap stays a P13
+choice, and the known look gaps are in each course's section (water tone, the ribbon behind a bank).
 
 ## Per course
 
@@ -249,3 +247,54 @@ at its lowest: race_course3 99.7 KiB, race_course4 29.7, race_course5 24.7; all 
 
 **Music.** `cdacheck.py` PASS on race_course3: tracks [2, 5, 3, 8, 4, 21], no read cut the music, longest start
 67 vertical blanks (median 9).
+
+## Radiant Emerald (WP4, 2026-11-25)
+
+**Colours (D49).** The game overwrites the colour of every vertex of every object it draws, each frame
+(`TrackEmeraldRecolourObject`, inline in `RenderTrackD3D` between an object's transform and its faces). Each channel's
+byte is c = ((sin[(pos + phase) & 0xFFF] << 6) + 0x100020) >> 13 = 128 + sin / 128, with sin up to ±16,383, so c
+covers the full 0–255 range. Red uses x, green y and blue z. The three phases move by 0x4D, 0xB6 and 0x73 a frame
+(`screen_misc.c`), and the result is drawn ADD_SIGNED. On screen this is large, smooth fields of colour drifting
+along the course. The console drew its own random load colours instead: per-vertex rainbow noise, a colour error of
+0.532 against the game's frame.
+
+`render/world.cpp` `emeraldColours` now recolours each drawn part, decoration and decoration piece right after its
+transform:
+- **Table.** A 256-step table of the game's sine (256 B, built at bind) gives the 5-bit colour c >> 3. The GPU
+  modulates, which is exact for a mid-grey texel; a table step moves the colour by at most 3 of 255.
+- **Index.** The game's vertex position plus the phase. Part vertices are in world axes in the pack. Decoration
+  vertices are relative to their pivot, while the game made them world positions at load (`InitTrackObjectModes`,
+  local + pivot); the first build forgot the pivot, and a ribbon came out green where the game's is red.
+- **Only vertices in front of the camera** (the transform's depth > 0), as the game does. The game near-clips faces,
+  so a face crossing the camera's plane shows the colours its vertices behind had when last in front. Vertices never
+  yet seen keep load colours, three draws each from the renderer's own generator, as before.
+
+Colour error at rows 500, 2,000 and 4,000 (the course has one condition): 0.327 / 0.699 / 0.571 → 0.102 / 0.329 /
+0.166 (mean 0.532 → 0.199). In the pictures, the road, the bowl and the ribbons take the game's colours. Most of
+row 2,000's remainder is the far arch, which shows dimmer on the console.
+
+**Particles.** `TickEmeraldParticles` seeds one sparkle a frame at a racer (64 live, 14 frames each). The general
+particle loop draws them from MISC00 / MISC01, with 0 particles on a page the console lacks over the log.
+
+**Fit.** CRS5.PAK is unchanged (409,600 B), and the table takes 256 B of `.bss`. For the debug test kind, see Parity.
+
+**Cost (for P16, D33; no gate).** `SR_LOOK="far flat imp water" ps1_perf.sh race_course5`, lines per frame
+(median / 95th / worst):
+
+| | Before | With D49 |
+|---|---|---|
+| World | 263 / 323 / 361 | 322 / 401 / 452 |
+| CPU | 559 / 733 / 1,415 | 620 / 803 / 1,480 |
+| GPU | 143 / 194 / 237 | 143 / 194 / 237 |
+
+Prim words reach 14,720 at most, and nothing is dropped. The double-sided strips do not make this the worst course:
+Regal Ruin's CPU is 794 / 958. The recolour loop is about 33 instructions and six loads a vertex. A P16 lever was
+measured and not taken: recolouring alternate vertices on alternate frames (a colour lag of one frame, under one
+5-bit step) gives world 295 / 365 (−27 / −36 lines).
+
+**Parity.** All 22 logs on DuckStation SCPH-101 (`--ds`) and the twin PASS; `make dist` passes. Drawing only: the logs
+saw nothing. Debug test kind (`gametestdbg`), heap free at the lowest point: race_course5 24.4 KiB, menu_credits 8.3.
+race_course5 on PCSX-Redux is still to run: two other sessions held the emulator.
+
+**Music.** `cdacheck.py` PASS on race_course5: tracks [2, 5, 3, 11, 4, 21], no read cut the music, longest start
+68 vertical blanks (median 8).
