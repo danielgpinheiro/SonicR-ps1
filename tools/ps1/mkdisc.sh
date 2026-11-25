@@ -106,11 +106,11 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
     done
     PACKXML="$PACKXML			</dir>
 "
-    # P08: the racer packs and the shared pages in CHR/ (srconv.py chars)
+    # P08: the racer packs and the shared pages in CHR/ (srconv.py chars); P13: the menu packs CHM0-9 first, in a row (character select reads its roster in disc order)
     [ -f "$PACKDIR/SHR.PAK" ] || { echo "mkdisc.sh: $KIND needs the racer packs (srconv.py chars)" >&2; exit 1; }
     PACKXML="$PACKXML			<dir name=\"CHR\">
 "
-    for p in $(cd "$PACKDIR" && ls CHR?.PAK SHR.PAK ICN?.PAK); do
+    for p in $(cd "$PACKDIR" && ls CHM?.PAK CHR?.PAK SHR.PAK ICN?.PAK); do
         PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
 "
     done

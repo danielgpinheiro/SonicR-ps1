@@ -202,6 +202,10 @@ if "g_srRacerReads" in syms:  # P12b WP2: the racers' block reads (game/racers.c
           f"character select: opening read longest {rr[9]}, reads on a move {rr[8]}")
     if rr[8]:  # P12c WP1 (ledger SR-xx): character select reads its roster when it opens, never on a move
         bad.append(f"character select read the racers on {rr[8]} move(s)")
+if "g_srMenuFrameMiss" in syms:  # P13 WP1: character select's menu packs hold every frame it shows
+    mf, = words("g_srMenuFrameMiss", 1)
+    if mf:
+        bad.append(f"the podium asked {mf} time(s) for a frame its menu pack lacks")
 if "g_srDoor" in syms:  # P12c WP2 (plan D44): the ring doors (game/sr_course.c sr_courseDoors)
     dr = words("g_srDoor", 4)
     snd = open(reftrace[:-4] + ".sound").read().split("\n")

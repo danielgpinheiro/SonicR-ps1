@@ -1,6 +1,6 @@
-# Asset format — the packs `srconv` writes (format version 11)
+# Asset format — the packs `srconv` writes (format version 14)
 
-Date: 2026-11-15 (P04-A); kind 5 (the UI packs) 2026-11-20, P11; format 6 (ground LOD page) 2026-11-16, P05b; 7 (impostors) P05d; 8 (`CourseInfo.nsrcdv`) 2026-11-16, P06; 9 (ground LOD page 4-bit, HUD atlas in the texture pack) 2026-11-19, P08. Single definition: `tools/ps1/srconv/formats.py`; the console's header
+Date: 2026-11-15 (P04-A); kind 5 (the UI packs) 2026-11-20, P11; format 6 (ground LOD page) 2026-11-16, P05b; 7 (impostors) P05d; 8 (`CourseInfo.nsrcdv`) 2026-11-16, P06; 9 (ground LOD page 4-bit, HUD atlas in the texture pack) 2026-11-19, P08; 10–13 P12b–P12 (texture animations, ring doors, particle frames, gradient-strip faces); 14 (menu racer packs `CHM<n>.PAK`, `FMAP`) 2026-11-25, P13. Single definition: `tools/ps1/srconv/formats.py`; the console's header
 `source/ps1/gen/srpack.h` and the tables below are generated from it (`srconv.py header`, `srconv.py doc`). A change
 to a record changes `VERSION` there, the header and this document in the same commit. The console's reader is
 `source/ps1/pack.{hh,cpp}`.
@@ -15,6 +15,7 @@ to a record changes `VERSION` there, the header and this document in the same co
 | `UI.PAK`, `UI_<LANG>.PAK` | 5 UI | the front end's pages (P11, `srconv.py ui`): a directory, then each page as a texture pack on its own sector; `UI_ENG/FRE/GER/ITA/SPA` the 15 localised pages, `UI` the 8 language-free pages and the 15 pictures (`docs/ps1/ui-layout.md`) | 1,015,808 B a language, 2,811,904 B |
 | `FRONT.PAK`, `FRTEX.PAK` | 1 course, 2 texture | the menu scene `OPTION3.BIN` (course 0: 24 decorations only) and its atlas (P11) | 110,592 B, 143,360 B |
 | `TITLE.PAK` | 1 course | the title scene `TITLES3.BIN` (course 0: the 6 decorations; its faces on the UI page TITLES00) (P11) | 14,336 B |
+| `CHRn.PAK`, `CHMn.PAK` | 4 racer | racer n (0 Sonic … 9 Super Sonic): the full pack the race and the menus read; the menu pack (P13, INFO flags bit1) character select's roster reads: lighting row 0 and only the frames of its two poses (`chars.py menu_frames`), checked against the full pack | 30,720–77,824 B; 10,240–20,480 B |
 
 All in `build/ps1data/` (ignored by git: game data). `hashes.txt` lists their SHA-256; two runs give the same list.
 
@@ -100,7 +101,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 
 ## Records and sections (generated)
 
-**CharInfo** (22 bytes) — flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more)
+**CharInfo** (22 bytes) — flags bit1 (P13): a menu pack CHM<n>.PAK: lighting row 0 only (nverts colours), no ANIM, only the frames FMAP names (character select's poses); flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more)
 
 | Field | Type |
 |---|---|
@@ -528,6 +529,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `LGHT` | bytes | lighting: 32 heading directions x nverts 15-bit colours (r | g << 5 | b << 10 of the GRD bytes >> 3), direction-major as the GRD file |
 | `ANIM` | CharAnim | animation files |
 | `FRAM` | bytes | nentries x (x, y, z, three angles): 9 bytes of 12-bit fields, or 6 x int32 when INFO flags bit0 |
+| `FMAP` | bytes | P13: a menu pack's (INFO flags bit1) frame map: one uint16 per frame of the full pack, the frame's place in FRAM here (0xFFFF = not kept); absent in a full pack |
 
 **Sections of a UI pack (kind 5)**
 

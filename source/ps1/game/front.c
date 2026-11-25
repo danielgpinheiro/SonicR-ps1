@@ -571,6 +571,10 @@ void sr_frontRacersMoving(void)
  * T = G o / 4096 + base, the X row scaled by psX / psY and the Y row negated, H = psY / 2 on the half-size screen.
  * DispatchFaceUVAnimation (face UVs, drawing only) is not done. The model comes from the racers' block
  * (sr_racersMenuModel, a CD read when not there). */
+#ifdef SONICR_ORACLE
+/* P13 WP1 (gametest): podium frames a menu pack did not keep (the gate is 0: srconv chars.py menu_frames) */
+volatile uint32_t g_srMenuFrameMiss;
+#endif
 void RenderCharacterOnPodium(int xOff, int yOff, int zOffset, int angleC, int angleD, int angleE, Player *player)
 {
     if (!player || !g_srFront || !g_srFrontPodium || g_srFrontPodiumBuilding == SR_FRONT_PODIUMS) return;
@@ -597,7 +601,18 @@ void RenderCharacterOnPodium(int xOff, int yOff, int zOffset, int angleC, int an
     const int nl = info->nlimbs < SR_RACER_LIMBS ? info->nlimbs : SR_RACER_LIMBS;
     const int wide = info->flags & 1;
     uint32_t e = (uint32_t)player->animFrameIdx * (uint32_t)info->nlimbs;
-    if (player->animFrameIdx < 0 || e + (uint32_t)info->nlimbs > info->nentries) e = 0;
+    if (m->fmap) { /* a menu pack (P13 WP1): the full pack's frame through the map; frame 0 for one out of range */
+        const uint32_t fr = player->animFrameIdx < 0 || (uint32_t)player->animFrameIdx >= m->nfmap
+                                ? 0u : (uint32_t)player->animFrameIdx;
+        uint32_t k = m->fmap[fr];
+        if (k == 0xFFFFu) {
+#ifdef SONICR_ORACLE
+            g_srMenuFrameMiss = g_srMenuFrameMiss + 1;
+#endif
+            k = m->fmap[0];
+        }
+        e = k * (uint32_t)info->nlimbs;
+    } else if (player->animFrameIdx < 0 || e + (uint32_t)info->nlimbs > info->nentries) e = 0;
     for (int l = 0; l < nl; l++) {
         int f[6];
         if (wide) {

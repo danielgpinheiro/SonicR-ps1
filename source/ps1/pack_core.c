@@ -164,12 +164,22 @@ static uint32_t checkChar(const uint8_t *pack)
     const uint8_t *lg = sr_packSection(pack, SRPK_ID('L', 'G', 'H', 'T'), &nl2);
     const struct SrCharAnim *an = (const struct SrCharAnim *)sr_packSection(pack, SRPK_ID('A', 'N', 'I', 'M'), &na);
     const uint8_t *fr = sr_packSection(pack, SRPK_ID('F', 'R', 'A', 'M'), &nfr);
-    if (!info || n != sizeof(*info) || !limb || !cv || !cf || !lg || !an || !fr) return SR_PK_COUNTS;
+    uint32_t nm = 0;
+    const uint16_t *fm = (const uint16_t *)sr_packSection(pack, SRPK_ID('F', 'M', 'A', 'P'), &nm);
+    if (!info || n != sizeof(*info) || !limb || !cv || !cf || !lg || !fr) return SR_PK_COUNTS;
+    /* P13 WP1: a menu pack (flags bit1) has lighting row 0, no ANIM and a frame map naming frames it holds */
+    const int menu = info->flags & 2;
+    if (menu ? (an || !fm || !info->nlimbs) : (!an || fm)) return SR_PK_COUNTS;
     const uint32_t entry = (info->flags & 1) ? 24 : 9;
     if (nl != info->nlimbs * sizeof(*limb) || nv != info->nverts * sizeof(struct SrCharVertex) ||
-        nf != info->nfaces * sizeof(*cf) || nl2 != info->nverts * 64u || na != info->nanims * sizeof(*an) ||
-        nfr != info->nentries * entry)
+        nf != info->nfaces * sizeof(*cf) || nl2 != info->nverts * (menu ? 2u : 64u) ||
+        na != info->nanims * sizeof(*an) || nfr != info->nentries * entry)
         return SR_PK_COUNTS;
+    if (menu) {
+        if (nm < 2 || (nm & 1) || fm[0] == 0xFFFFu) return SR_PK_COUNTS; /* frame 0 is the drawer's fallback */
+        for (uint32_t i = 0; i < nm / 2; i++)
+            if (fm[i] != 0xFFFFu && (uint32_t)(fm[i] + 1) * info->nlimbs > info->nentries) return SR_PK_COUNTS;
+    }
     for (uint32_t i = 0; i < info->nlimbs; i++)
         if (limb[i].vfirst + limb[i].vcount > info->nverts || limb[i].ffirst + limb[i].fcount > info->nfaces)
             return SR_PK_COUNTS;

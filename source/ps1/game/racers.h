@@ -22,6 +22,10 @@ struct SrRacerModel {
     const struct SrCharFace *faces;
     uint16_t *light;       /* 32 rows x nverts, 15-bit, tinted at load */
     const uint8_t *frames;
+    /* P13 WP1: a menu pack's (CHM<n>.PAK, INFO flags bit1) frame map: per frame of the full pack, its place in
+     * frames (0xFFFF = not kept); NULL for a full pack */
+    const uint16_t *fmap;
+    uint32_t nfmap;
 };
 
 struct SrRacerLimb {

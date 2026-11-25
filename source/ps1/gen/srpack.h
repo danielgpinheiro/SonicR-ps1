@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 13
+#define SRPK_VERSION 14
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -13,7 +13,7 @@
 
 #define SRPK_ID(a, b, c, d) ((uint32_t)(a) | (uint32_t)(b) << 8 | (uint32_t)(c) << 16 | (uint32_t)(d) << 24)
 
-/* flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more) */
+/* flags bit1 (P13): a menu pack CHM<n>.PAK: lighting row 0 only (nverts colours), no ANIM, only the frames FMAP names (character select's poses); flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more) */
 struct SrCharInfo {
     uint8_t chr;
     uint8_t flags;
@@ -391,8 +391,8 @@ static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 static const uint32_t srpkSectionsCourse[28] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('T', 'X', 'M', 'T'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X'), SRPK_ID('D', 'O', 'O', 'R'), SRPK_ID('D', 'O', 'R', 'F'), SRPK_ID('S', 'P', 'R', 'T'), SRPK_ID('G', 'R', 'D', 'F'), SRPK_ID('E', 'N', 'V', 'M')};
 #define SRPK_NSEC_TEX 6
 static const uint32_t srpkSectionsTex[6] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M'), SRPK_ID('T', 'A', 'N', 'M'), SRPK_ID('T', 'A', 'N', 'S')};
-#define SRPK_NSEC_CHAR 7
-static const uint32_t srpkSectionsChar[7] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('L', 'I', 'M', 'B'), SRPK_ID('C', 'V', 'T', 'X'), SRPK_ID('C', 'F', 'A', 'C'), SRPK_ID('L', 'G', 'H', 'T'), SRPK_ID('A', 'N', 'I', 'M'), SRPK_ID('F', 'R', 'A', 'M')};
+#define SRPK_NSEC_CHAR 8
+static const uint32_t srpkSectionsChar[8] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('L', 'I', 'M', 'B'), SRPK_ID('C', 'V', 'T', 'X'), SRPK_ID('C', 'F', 'A', 'C'), SRPK_ID('L', 'G', 'H', 'T'), SRPK_ID('A', 'N', 'I', 'M'), SRPK_ID('F', 'R', 'A', 'M'), SRPK_ID('F', 'M', 'A', 'P')};
 #define SRPK_NSEC_UI 2
 static const uint32_t srpkSectionsUi[2] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('U', 'D', 'I', 'R')};
 #define SRPK_NSEC_SKY 2

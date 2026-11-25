@@ -38,7 +38,7 @@ static uint32_t s_blockBytes;
 static void stopWith(const char *what, int c, unsigned code)
 {
     static char msg[96];
-    snprintf(msg, sizeof(msg), "racers: %s CHR%d (%u)", what, c, code);
+    snprintf(msg, sizeof(msg), "racers: %s CHR%d (%u)", what, c, code); /* the pack of racer c (CHR or CHM) */
     sr_consoleStop(msg);
 }
 
@@ -76,10 +76,14 @@ static uint32_t usedOf(const uint8_t *head, uint32_t n, int c)
     return 4u * info->usedw;
 }
 
-static uint32_t fileBytes(int c)
+/* P13 WP1: character select's roster comes from the menu packs CHM<n>.PAK (lighting row 0, its two poses: srconv
+ * chars.py menu_frames), the other screens and the race from the full CHR<n>.PAK */
+static void packPath(char *path, unsigned n, int c, int menu) { snprintf(path, n, menu ? "CHR/CHM%d.PAK" : "CHR/CHR%d.PAK", c); }
+
+static uint32_t fileBytes(int c, int menu)
 {
     char path[20];
-    snprintf(path, sizeof(path), "CHR/CHR%d.PAK", c);
+    packPath(path, sizeof(path), c, menu);
     FILE *fp = fopen(path, "rb");
     if (!fp) stopWith("no", c, SR_PK_ABSENT);
     fseek(fp, 0, SEEK_END);
@@ -139,6 +143,7 @@ static void racersReadTimed(int key, int menu, int whole);
 static void racersRead(int key) { racersReadTimed(key, 0, 0); }
 
 static void racersReadOnce(int key, int whole);
+/* whole = the roster read (menu packs, read whole) */
 static void racersReadTimed(int key, int menu, int whole)
 {
 #ifdef SONICR_ORACLE
@@ -176,7 +181,7 @@ static void racersReadOnce(int key, int whole)
     for (int c = 0; c < SR_RACER_MODELS; c++) {
         if (!(key >> c & 1)) continue;
         if (whole) {
-            size[c] = fileBytes(c);
+            size[c] = fileBytes(c, 1);
             total += size[c];
         } else {
             size[c] = packSizes(c, &used[c]);
@@ -191,7 +196,7 @@ static void racersReadOnce(int key, int whole)
     char path[20];
     for (int c = 0; c < SR_RACER_MODELS; c++) {
         if (!(key >> c & 1)) continue;
-        snprintf(path, sizeof(path), "CHR/CHR%d.PAK", c);
+        packPath(path, sizeof(path), c, whole);
         FILE *fp = fopen(path, "rb");
         const uint32_t want = whole ? size[c] : used[c];
         if (!fp || fread(at, 1, want, fp) != want) stopWith("read failed:", c, SR_PK_READ);
@@ -208,8 +213,13 @@ static void racersReadOnce(int key, int whole)
         m->faces = (const struct SrCharFace *)sr_packSection(at, SRPK_ID('C', 'F', 'A', 'C'), &s);
         m->light = (uint16_t *)sr_packSection(at, SRPK_ID('L', 'G', 'H', 'T'), &s);
         m->frames = sr_packSection(at, SRPK_ID('F', 'R', 'A', 'M'), &s);
+        if (m->info->flags & 2) { /* a menu pack (P13 WP1) */
+            m->fmap = (const uint16_t *)sr_packSection(at, SRPK_ID('F', 'M', 'A', 'P'), &s);
+            m->nfmap = m->fmap ? s / 2u : 0;
+            if (!m->fmap || !whole) stopWith("menu pack out of place:", c, SR_PK_TABLE);
+        }
         /* Radiant Emerald tints with (0, 0, 0): the same + 0x1D (track_per_level.c LoadTrackData) */
-        tint(m->light, (uint32_t)m->info->nverts * 32u, g_trackId == 5 ? 0 : g_weatherR, g_trackId == 5 ? 0 : g_weatherG,
+        tint(m->light, (uint32_t)m->info->nverts * (m->fmap ? 1u : 32u), g_trackId == 5 ? 0 : g_weatherR, g_trackId == 5 ? 0 : g_weatherG,
              g_trackId == 5 ? 0 : g_weatherB);
         at += used[c];
     }
@@ -277,12 +287,12 @@ static int menuSet(int c, int want)
     memset(s_model, 0, sizeof(s_model));
     uint32_t total = 0;
     for (int n = 0; n < SR_RACER_MODELS; n++)
-        if (want >> n & 1) total += fileBytes(n);
+        if (want >> n & 1) total += fileBytes(n, 1);
     for (int d = 1; d < SR_RACER_MODELS; d++)
         for (int k = 0; k < 2; k++) {
             const int n = k ? c + d : c - d;
             if (n < 0 || n >= SR_RACER_MODELS || (want >> n & 1) || !selectable(n)) continue;
-            const uint32_t b = fileBytes(n);
+            const uint32_t b = fileBytes(n, 1);
             if (!heapFits(total + b)) continue;
             want |= 1 << n;
             total += b;
@@ -298,7 +308,8 @@ const struct SrRacerModel *sr_racersMenuModel(int c, int keep, int all)
 #ifdef SONICR_ORACLE
     if (!all) s_selShown = 0;
 #endif
-    if (s_model[c].info && (!all || s_roster)) {
+    /* the roster's menu packs serve character select only: another screen reads the full pack (P13 WP1) */
+    if (s_model[c].info && (all ? s_roster : !s_model[c].fmap)) {
 #ifdef SONICR_ORACLE
         s_selShown |= all;
 #endif
@@ -313,7 +324,9 @@ const struct SrRacerModel *sr_racersMenuModel(int c, int keep, int all)
 #ifdef SONICR_ORACLE
     const uint32_t t0 = g_srRacerReads[6];
 #endif
-    racersReadTimed(key, 1, key != want); /* whole files for the roster read only (measured: docs/ps1/p12b-report.md) */
+    /* the roster: menu packs read whole (P13 WP1; whole files measured in docs/ps1/p12b-report.md); else the
+     * missing racers' full packs, exact size */
+    racersReadTimed(key, 1, all);
 #ifdef SONICR_ORACLE
     if (all && s_selShown) g_srRacerReads[8] = g_srRacerReads[8] + 1;
     if (all && !s_selShown && g_srRacerReads[6] - t0 > g_srRacerReads[9]) g_srRacerReads[9] = g_srRacerReads[6] - t0;

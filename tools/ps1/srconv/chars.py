@@ -144,7 +144,33 @@ def unpack12(b, base):
     return (v[0] + base[0], v[1] + base[1], v[2] + base[2], v[3], v[4], v[5])
 
 
-def char_pack(ch):
+MENU_ANIMS = (2, 6)  # character select's poses: ANIM_STILL and WIN_POSE (screen_charsel.c)
+
+
+def menu_frames(c, nframes):
+    """P13 WP1: the frames character select can show for racer c: every value of its ANIM_STILL and WIN_POSE frame
+    streams (anim_data.c, the game's table) up to the loop marker, as the screen reads them (frame & 0xFFF, less 1),
+    plus frame 0 (the drawer's fallback for a value out of range). -> sorted frame numbers."""
+    src = open(os.path.join(SRC, "anim_data.c")).read()
+    fs = {m.group(1): [int(x) for x in m.group(2).split(",")]
+          for m in re.finditer(r"static short (s_fs_\w+)\[\] = \{(.*?)\};", src)}
+    tables = re.findall(r"\(uintptr_t\)(s_ap_\w+), 18,", src)
+    assert len(tables) == NCHARS, tables
+    body = re.search(r"static uintptr_t " + tables[c] + r"\[\] = \{(.*?)\};", src, re.S).group(1)
+    ents = [a or None for a, _ in re.findall(r"\(uintptr_t\)(s_fs_\w+)|(\b0),", body)]
+    keep = {0}
+    for k in MENU_ANIMS:
+        for v in fs[ents[k]] if ents[k] else []:
+            if v == -1:
+                break
+            f = (v & 0xFFF) - 1
+            if 0 <= f < nframes:
+                keep.add(f)
+    return sorted(keep)
+
+
+def char_pack(ch, menu=None):
+    """-> (pack, section sizes); menu = the frames to keep (P13: the menu pack CHM<n>.PAK, lighting row 0)."""
     n = len(ch["verts"])
     fr = ch["frames"]
     base = [min(e[k] for e in fr) for k in range(3)] if fr else [0, 0, 0]
@@ -163,14 +189,22 @@ def char_pack(ch):
         rows.append(r)
     cfac = F.pack_many("CharFace", rows)
     g = ch["grd"]
-    lght = b"".join(struct.pack("<H", rgb15(g[3 * i], g[3 * i + 1], g[3 * i + 2])) for i in range(n * 32))
+    lght = b"".join(struct.pack("<H", rgb15(g[3 * i], g[3 * i + 1], g[3 * i + 2])) for i in range(n * (1 if menu else 32)))
     anim = F.pack_many("CharAnim", [dict(first=a, count=b) for a, b in ch["files"]])
+    nl = len(ch["limbs"])
+    if menu is not None:  # the kept frames' entries, in frame order, and each full frame's place among them
+        place = {f: k for k, f in enumerate(menu)}
+        fmap = b"".join(struct.pack("<H", place.get(f, 0xFFFF)) for f in range(len(fr) // nl))
+        fr = [e for f in menu for e in fr[f * nl:(f + 1) * nl]]
     fram = b"".join(struct.pack("<6i", *e) for e in fr) if wide else b"".join(pack12(e, base) for e in fr)
 
     def secs(used):
-        info = F.pack_rec("CharInfo", chr=ch["char"], flags=1 if wide else 0, nlimbs=len(ch["limbs"]), nverts=n,
-                          nfaces=len(ch["faces"]), nentries=len(fr), nanims=len(ch["files"]), usedw=(used + 3) // 4,
-                          bx=base[0], by=base[1], bz=base[2], reserved=0)
+        info = F.pack_rec("CharInfo", chr=ch["char"], flags=(1 if wide else 0) | (2 if menu else 0), nlimbs=nl,
+                          nverts=n, nfaces=len(ch["faces"]), nentries=len(fr), nanims=0 if menu else len(ch["files"]),
+                          usedw=(used + 3) // 4, bx=base[0], by=base[1], bz=base[2], reserved=0)
+        if menu:
+            return [("INFO", info), ("LIMB", limb), ("CVTX", cvtx), ("CFAC", cfac), ("LGHT", lght), ("FRAM", fram),
+                    ("FMAP", fmap)]
         return [("INFO", info), ("LIMB", limb), ("CVTX", cvtx), ("CFAC", cfac), ("LGHT", lght), ("ANIM", anim),
                 ("FRAM", fram)]
     blob = F.build(F.KIND_CHAR, secs(0))
@@ -212,6 +246,37 @@ def check_pack(ch, blob):
         c5 = (w >> (5 * (i % 3))) & 31
         errs.append(abs(g[i] - (c5 << 3 | c5 >> 2)))
     return bad, sum(errs) / len(errs), max(errs)
+
+
+def check_menu_pack(ch, full, blob, keep):
+    """P13 WP1: the menu pack against the full one: everything but the lighting rows 1-31, the animation files and
+    the frames not kept is the full pack's, byte for byte; FMAP names each kept frame. -> list of problems."""
+    bad = []
+    _h, f = F.parse(full)
+    _h, m = F.parse(blob)
+    fi, mi = F.unpack_many("CharInfo", f["INFO"])[0], F.unpack_many("CharInfo", m["INFO"])[0]
+    for k in ("chr", "nlimbs", "nverts", "nfaces", "bx", "by", "bz"):
+        if fi[k] != mi[k]:
+            bad.append("info " + k)
+    if mi["flags"] != fi["flags"] | 2 or mi["nanims"] or "ANIM" in m:
+        bad.append("flags")
+    for sid in ("LIMB", "CVTX", "CFAC"):
+        if f[sid] != m[sid]:
+            bad.append(sid)
+    if m["LGHT"] != f["LGHT"][:2 * fi["nverts"]]:
+        bad.append("LGHT")
+    nl, per = fi["nlimbs"], 24 if fi["flags"] & 1 else 9
+    fmap = struct.unpack(f"<{len(m['FMAP']) // 2}H", m["FMAP"])
+    if len(fmap) != fi["nentries"] // nl or [i for i, v in enumerate(fmap) if v != 0xFFFF] != keep or \
+            mi["nentries"] != len(keep) * nl:
+        bad.append("FMAP")
+    for i, fn in enumerate(keep):
+        if m["FRAM"][i * nl * per:(i + 1) * nl * per] != f["FRAM"][fn * nl * per:(fn + 1) * nl * per]:
+            bad.append(f"frame {fn}")
+            break
+    if any(blob[4 * mi["usedw"]:]):
+        bad.append("used")
+    return bad
 
 
 # ---------------------------------------------------------------- shared pages
@@ -272,6 +337,15 @@ def convert(data, out, log, write):
         bad, mean, worst = check_pack(ch, blob)
         fails += bool(bad)
         write(out, f"CHR{ch['char']}.PAK", blob)
+        nl = len(ch["limbs"])
+        keep = menu_frames(ch["char"], len(ch["frames"]) // nl)
+        mblob, _ = char_pack(ch, keep)
+        mbad = check_menu_pack(ch, blob, mblob, keep)
+        fails += bool(mbad)
+        write(out, f"CHM{ch['char']}.PAK", mblob)
+        mused = 4 * F.unpack_many("CharInfo", F.parse(mblob)[1]["INFO"])[0]["usedw"]
+        log(f"== CHM{ch['char']}.PAK menu pack: {len(mblob):,} B ({mused:,} read); {len(keep)} of "
+            f"{len(ch['frames']) // nl} frames, lighting row 0; {'EXACT' if not mbad else 'MISMATCH ' + ','.join(mbad)}")
         used = 4 * F.unpack_many("CharInfo", F.parse(blob)[1]["INFO"])[0]["usedw"]
         if ch["char"] in DEFAULT5:
             tot5 += used

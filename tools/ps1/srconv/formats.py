@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 13  # 13: gradient-strip faces GRDF in the course pack (P12 WP3); 12: course-page particle frames SPRT in the course pack (P12 WP2); 11: ring doors DOOR / DORF in the course pack (P12c, plan D44); 10: texture animations TANM / TANS in the texture pack (P12b, plan D42); 9: ground LOD page 4-bit, HUD atlas in the texture pack (P08); 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
+VERSION = 14  # 14: the menu racer packs CHM<n>.PAK, frame map FMAP (P13 WP1); 13: gradient-strip faces GRDF in the course pack (P12 WP3); 12: course-page particle frames SPRT in the course pack (P12 WP2); 11: ring doors DOOR / DORF in the course pack (P12c, plan D44); 10: texture animations TANM / TANS in the texture pack (P12b, plan D42); 9: ground LOD page 4-bit, HUD atlas in the texture pack (P08); 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -31,7 +31,7 @@ RECORDS = {
     # --- racer pack (P08) ---
     "CharInfo": ("<BBHHHHHHhhhH", ["chr", "flags", "nlimbs", "nverts", "nfaces", "nentries", "nanims", "usedw",
                                    "bx", "by", "bz", "reserved"],
-                 "flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more)"),
+                 "flags bit1 (P13): a menu pack CHM<n>.PAK: lighting row 0 only (nverts colours), no ANIM, only the frames FMAP names (character select's poses); flags bit0: frames are int32, 24 bytes an entry (a source file the game reads as little-endian garbage: Egg Robo's MRAN13/14); else 9 bytes an entry, six 12-bit fields from bit 0: x - bx, y - by, z - bz, then the three angles; nentries = animation entries (one per limb per frame, the game's g_animFrameData rows); usedw = 4-byte words up to the end of the last section (the console reads no more)"),
     "CharLimb": ("<HHHH", ["vfirst", "vcount", "ffirst", "fcount"],
                  "the limb's vertices and faces (triangles, then quads, as the game stores them), in the racer's own index space"),
     "CharVertex": ("<hhhH", ["x", "y", "z", "reserved"], "model position (the file's shorts)"),
@@ -186,6 +186,7 @@ SECTIONS = {
         ("LGHT", None, "lighting: 32 heading directions x nverts 15-bit colours (r | g << 5 | b << 10 of the GRD bytes >> 3), direction-major as the GRD file"),
         ("ANIM", "CharAnim", "animation files"),
         ("FRAM", None, "nentries x (x, y, z, three angles): 9 bytes of 12-bit fields, or 6 x int32 when INFO flags bit0"),
+        ("FMAP", None, "P13: a menu pack's (INFO flags bit1) frame map: one uint16 per frame of the full pack, the frame's place in FRAM here (0xFFFF = not kept); absent in a full pack"),
     ],
     KIND_UI: [
         ("INFO", "UiInfo", "language and page count"),
