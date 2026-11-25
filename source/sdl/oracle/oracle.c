@@ -209,6 +209,7 @@ const OracleCfg *oracle_cfg(void)
 #ifndef SONICR_PS1_CONSOLE
         else if (!strcmp(k, "targets")) copy_str(s_cfg.targets, sizeof(s_cfg.targets), v);
         else if (!strcmp(k, "detour")) s_cfg.detour = atoi(v);
+        else if (!strcmp(k, "tjump")) s_cfg.tjump = atoi(v);
         else if (!strcmp(k, "reach")) s_cfg.reach = atoi(v);
         else if (!strcmp(k, "balloons")) s_cfg.balloons = atoi(v);
         else if (!strcmp(k, "chase")) s_cfg.chase = atoi(v);

@@ -124,7 +124,7 @@ static int line_index(int x, int z)
  * a target not collected after 600 frames, or with the player stopped for 60, is left until the line has moved
  * 100 points past it. */
 static int s_skipAt[MAX_TARGETS + 17];
-static int s_lastX, s_lastZ, s_still, s_listed, s_ret, s_retX, s_retZ, s_retFrames;
+static int s_lastX, s_lastZ, s_still, s_listed, s_ret, s_retX, s_retY, s_retZ, s_retFrames;
 static int pick_target(const Player *p, double *tx, double *tz)
 {
     const OracleCfg *c = oracle_cfg();
@@ -196,24 +196,26 @@ static int pick_target(const Player *p, double *tx, double *tz)
                 continue;
             }
             if (c->approach) continue;
-            if (getenv("BOTDBG") && k == atoi(getenv("BOTDBG")) && (s_raceFrame % 15) == 0)
-                oracle_log("dbg: f%ld s_at %d off %d d %.0f\n", s_raceFrame, s_at, off, sqrt(dist2w(p, x, z)) / 4096.0);
             if (off > 6 && off < s_points - 30) continue; /* at its line point, or up to 30 points past it */
             double d = dist2w(p, x, z);
             if (d < rad * rad && (best < 0 || d < best)) best = d, s_cur = k;
         }
         if (s_cur >= 0) {
             s_curFrames = 0, s_still = 0;
-            if (!s_ret) s_retX = p->posX, s_retZ = p->posZ; /* chained targets return to the first one's start */
+            if (!s_ret) s_retX = p->posX, s_retY = p->posY, s_retZ = p->posZ; /* chained targets: the first one's start */
             oracle_log("bot: target %d at %.0f units\n", s_cur, sqrt(best) / 4096.0);
         }
     }
     if (s_cur < 0 && s_ret) {
         double dx = (double)s_retX - p->posX, dz = (double)s_retZ - p->posZ;
-        if (dx * dx + dz * dz < 150.0 * 150.0 * 4096.0 * 4096.0 || ++s_retFrames > 400) {
+        /* back: near the detour's start in plan and at its height (a lower level under it is not back) */
+        const int back = dx * dx + dz * dz < 150.0 * 150.0 * 4096.0 * 4096.0 && abs((s_retY - p->posY) >> 12) < 100;
+        if (back || ++s_retFrames > 400) {
             s_ret = 0;
             s_rejoin = 1;
-            oracle_log("bot: back on the line at frame %ld\n", oracle_frame());
+            if (back) oracle_log("bot: back on the line at frame %ld\n", oracle_frame());
+            else oracle_log("bot: not back after 400 frames at frame %ld (%.0f units away, height %d)\n", oracle_frame(),
+                            sqrt(dx * dx + dz * dz) / 4096.0, -p->posY >> 12);
             return 0;
         }
         *tx = s_retX, *tz = s_retZ;
@@ -280,5 +282,10 @@ unsigned short oracle_bot_pad(void)
         long m = s_raceFrame % s_jumpP;
         if ((m >= s_jumpR[0] && m < s_jumpR[1]) || (m >= s_jumpR[2] && m < s_jumpR[3])) pad |= PAD_JUMP;
     }
+    /* tjump: the objects' triggers sit about a jump above the ground (3D, radius 128): jump on the way in */
+    int ox, oz;
+    if (c->tjump > 0 && s_cur >= 0 && !s_ret && point(s_cur, &ox, &oz) &&
+        dist2w(p, ox, oz) < (double)c->tjump * c->tjump * 4096.0 * 4096.0 && s_raceFrame % 16 < 8)
+        pad |= PAD_JUMP;
     return pad;
 }

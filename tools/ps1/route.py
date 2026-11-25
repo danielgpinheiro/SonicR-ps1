@@ -4,7 +4,8 @@
   route.py --course N --targets I,J,... --idle IDLE.bin --menu MENU.txt --out PREFIX.txt [--racer R] [--unlock]
            [--keys "k=v ..."]
 
-IDLE.bin is the trace of an idle race (the player stands still): racer R's first lap is the line, with its heights.
+IDLE.bin is the trace of an idle race (the player stands still): each AI racer's first lap is a line, with its
+heights (--racer R puts R's first; the last line the route used drives the rest of the race).
 
 The autopilot (source/sdl/oracle/bot.c) cannot find a way to an object off the racing line by itself: they sit on
 ledges, under bridges, behind walls. This tool searches for one with the deterministic oracle instead. For each
@@ -24,7 +25,7 @@ import subprocess
 import sys
 
 ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", ".."))
-JUMPS = [None, "120:0-4,6-16"]
+JUMPS = ["tjump=300", "tjump=150", None]  # the triggers sit about a jump above the ground: jump on the way in
 CANDIDATES = 10                      # line points tried per object and jump pattern
 CHAR_HEIGHT = 64                     # the trigger compares the object with the player's height + about this (units)
 
@@ -51,11 +52,11 @@ def line_from_trace(path, racer, every=5):
 
 
 def candidates(line, x, z, h):
-    """Line indices at about height h (the object's), nearest in plan first, at least 4 points apart."""
+    """Line indices at about height h (the object's) or above it (a drop), nearest in plan first, 4 points apart."""
     scored = []
     for i, (lx, lz, lh) in enumerate(line):
         dh = h - CHAR_HEIGHT - lh
-        if -150 < dh < 250:
+        if -2000 < dh < 250:
             scored.append((((lx / 4096 - x) ** 2 + (lz / 4096 - z) ** 2) ** 0.5, i))
     out = []
     for _, i in sorted(scored):
@@ -103,9 +104,12 @@ def main(argv):
     unlock, extra = "--unlock" in args, (opt(args, "--keys", "") or "").split()
     work = os.path.join(os.path.dirname(os.path.abspath(out)), f"route-c{course}")
     os.makedirs(work, exist_ok=True)
-    line = line_from_trace(idle, int(opt(args, "--racer", 2)))
-    path = os.path.join(work, "path.txt")
-    open(path, "w").write("".join(f"{x} {z}\n" for x, z, _ in line))
+    first = int(opt(args, "--racer", 2))
+    lines = {}
+    for r in [first] + [r for r in (1, 2, 3, 4) if r != first]:
+        lines[r] = line_from_trace(idle, r)
+        open(os.path.join(work, f"path{r}.txt"), "w").write("".join(f"{x} {z}\n" for x, z, _ in lines[r]))
+    path = os.path.join(work, f"path{first}.txt")
 
     # line index of each object: the bot's own listing (first run)
     _, log = run("route-scan", unlock, [f"input={menu}", "autopilot=1", f"path={path}", f"targets={','.join(targets)}",
@@ -120,25 +124,29 @@ def main(argv):
         if k not in pts:
             print(f"route.py: {t}: not listed by the bot (hidden?)", flush=True)
             continue
-        cands = candidates(line, *pts[k][:3])
-        print(f"route.py: {t} at {pts[k][:3]}: line points {cands}", flush=True)
+        x, z = pts[k][0], pts[k][1]
+        tries = sorted(((r, ap) for r in lines for ap in candidates(lines[r], *pts[k][:3])),
+                       key=lambda q: (lines[q[0]][q[1]][0] / 4096 - x) ** 2 + (lines[q[0]][q[1]][1] / 4096 - z) ** 2)
+        tries = tries[:2 * CANDIDATES]
+        print(f"route.py: {t} at {pts[k][:3]}: line points {tries}", flush=True)
         for jump in JUMPS:
-            for ap in cands:
+            for r, ap in tries:
+                rpath = os.path.join(work, f"path{r}.txt")
                 pre = os.path.join(work, "prefix.txt")
                 open(pre, "w").write("\n".join(prefix) + "\n")
-                keys = [f"input={pre}", "autopilot=1", f"autopilot_from={start}", f"path={path}", f"targets={t}",
+                keys = [f"input={pre}", "autopilot=1", f"autopilot_from={start}", f"path={rpath}", f"targets={t}",
                         f"approach={ap}", "record=r.txt", f"frames={start + 4500}"] + extra
                 if jump:
-                    keys.append(f"jump={jump}")
+                    keys.append(jump)
                 d_, log = run("route-try", unlock, keys)
                 got = re.search(r"target 0 collected after \d+ frames at frame (\d+)", log)
                 back = re.search(r"target 0 collected.*\n(?:.*\n)*?bot: back on the line at frame (\d+)", log)
                 if got and back:
                     rec = read_lines(os.path.join(d_, "r.txt"))
                     end = int(back.group(1))
-                    prefix, start = truncate(rec, end), end
-                    found.append((t, ap, jump, int(got.group(1))))
-                    print(f"route.py: {t} collected at frame {got.group(1)} (leaving the line at {ap}, jump {jump}),"
+                    prefix, start, path = truncate(rec, end), end, rpath
+                    found.append((t, f"{r}:{ap}", jump, int(got.group(1))))
+                    print(f"route.py: {t} collected at frame {got.group(1)} (racer {r}'s line, leaving it at {ap}, jump {jump}),"
                           f" back on the line at {end}", flush=True)
                     ok = True
                     break
@@ -146,13 +154,14 @@ def main(argv):
                 break
         if not ok:
             print(f"route.py: {t}: no approach collects it", flush=True)
+    subprocess.run(["cp", path, out[:-4] + ".path.txt"])  # the line the rest of the race drives (record_race.sh)
     subprocess.run(["rm", "-rf", os.path.join(ROOT, "build/oracle/runs/route-scan"),
                     os.path.join(ROOT, "build/oracle/runs/route-try"), work])
     with open(out, "w") as f:
         f.write(f"# route.py --course {course} --targets {','.join(targets)}: {len(found)} of {len(targets)} collected\n")
         for t, ap, jump, fr in found:
             f.write(f"#   {t} at frame {fr} (line index {ap}, jump {jump})\n")
-        f.write(f"# route: autopilot_from={start}\n")
+        f.write(f"# route: autopilot_from={start} path=racer {os.path.basename(path)[4:-4]}\n")
         f.write("\n".join(prefix) + "\n")
     return 0 if len(found) == len(targets) else 1
 

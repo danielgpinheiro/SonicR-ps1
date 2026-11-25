@@ -36,6 +36,7 @@ typedef struct {
     char jump[64];          /* ability presses: "P:a-b[,c-d]" = jump held at those race frames mod P */
     long from;              /* the autopilot starts at this frame (an input prefix drives before it) */
     int approach;           /* 1 + the line index where the first target is driven to directly (0 = unset) */
+    int tjump;              /* jump (8 frames on, 8 off) while within this distance of the target (world units) */
 #endif
 } OracleCfg;
 
