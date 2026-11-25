@@ -2644,6 +2644,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
          i = next(nparts + i + 1, nall) - nparts) {
         const SrDeco &d = m_decos[i];
         if (d.radius == 0xffff) continue;
+        if (d.flags & 2) continue; /* P12 WP3: a gradient face, drawn from GRDF by the objects (game/objects.c) */
         /* the game culls a static decoration at its position (obj[0..2]), a rotating one at its pivot (obj[8..10]) */
         const bool rotating = d.flags & 1;
         int32_t kx = d.kx, ky = d.ky, kz = d.kz;

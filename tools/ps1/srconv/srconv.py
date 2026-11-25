@@ -178,6 +178,8 @@ def course_pack(c, lay, extra=()):
     decs, dv, df, dcl = [], [], [], []
     dfi = {}  # (decoration, file face index) -> DFAC index
     mode2 = set(C.MODE2.get(c["id"], ()))
+    gradf = C.GRAD_FACES.get(c["id"], {})
+    grdf = []
     for di, d in enumerate(c["decs"]):
         px, py, pz = d["origin"]
         kx, ky, kz = d["pivot"]
@@ -193,8 +195,15 @@ def course_pack(c, lay, extra=()):
         decs.append({"px": px, "py": py, "pz": -pz, "radius": d["flags"] & 0xFFFF, "kx": kx, "ky": ky, "kz": -kz,
                      "rx": rx, "ry": ry, "rz": rz, "vfirst": len(dv),
                      "vcount": len(verts), "ffirst": len(df), "ntris": ntri, "nquads": len(faces) - ntri,
-                     "flags": (1 if gi in mode2 else 0) | ((txm["didx"][di] << 8) if txm else 0), "cfirst": len(dcl) if clus else 0, "ccount": len(clus)})
+                     "flags": (1 if gi in mode2 else 0) | (2 if gi in gradf else 0) | ((txm["didx"][di] << 8) if txm else 0), "cfirst": len(dcl) if clus else 0, "ccount": len(clus)})
         dcl += clus
+        if gi in gradf:  # P12 WP3: one triangle, not clustered: the slots' vertices index the decoration's own
+            (f,) = d["faces"]
+            if f["quad"] or clus:
+                raise ValueError(f"gradient face {gi:#x}: one unclustered triangle expected")
+            for k, (u, v) in enumerate(gradf[gi]):
+                r, g, b = d["verts"][f["vi"][k]][3:]
+                grdf.append({"deco": di, "vert": f["vi"][k], "u": u, "v": v, "r": r, "g": g, "b": b, "pad": 0})
         drgb = {tuple(v): w for v, w in zip(d["verts"], txm["drgb"][di])} if txm else None  # clusters copy vertices
         for v in verts:
             x, y, z, r, g, b = v
@@ -266,6 +275,7 @@ def course_pack(c, lay, extra=()):
         secs.append(("TXMT", n.to_bytes(4, "little") + b"".join(bytes(e) for t in txm["tables"] for e in t)))
     door = [("DOOR", F.pack_many("DoorGroup", dgroups)), ("DORF", F.pack_many("DoorFace", dfaces))] if dgroups else []
     door += [("SPRT", F.pack_many("Sprite", sprt))] if sprt else []
+    door += [("GRDF", F.pack_many("GradVert", grdf))] if grdf else []
     secs += [e for e in extra if e[0] != "ENVM"] + door + [e for e in extra if e[0] == "ENVM"]
     blob = F.build(F.KIND_COURSE, secs)
     stats = {"size": len(blob), "sections": {s: len(b) for s, b in secs}, "flat_faces": flat,

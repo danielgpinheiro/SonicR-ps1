@@ -234,7 +234,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `txm` | `uint8_t` |
 | `flat` | `uint16_t` |
 
-**Deco** (48 bytes) — decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order)
+**Deco** (48 bytes) — decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit1 = drawn from GRDF, not by the world (P12 WP3); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order)
 
 | Field | Type |
 |---|---|
@@ -417,6 +417,19 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `t2` | `uint16_t` |
 | `t3` | `uint16_t` |
 
+**GradVert** (12 bytes) — P12 WP3: one slot of a face the game textures with the gradient strips (Regal Ruin's start-line flags): decoration index, the slot's vertex in it, the UV the game writes (texels of the character page, strips at v 240-254, u 16 a strip), the file's vertex colour (before the weather's add); three records a triangle, in slot order
+
+| Field | Type |
+|---|---|
+| `deco` | `uint16_t` |
+| `vert` | `uint16_t` |
+| `u` | `uint16_t` |
+| `v` | `uint16_t` |
+| `r` | `uint8_t` |
+| `g` | `uint8_t` |
+| `b` | `uint8_t` |
+| `pad` | `uint8_t` |
+
 **Sprite** (6 bytes) — P12 WP2: one frame of a particle on a course page (course.SPRITES): the game's page and the frame's top-left texel (u, v), size x size texels; tref indexes TREF (its UVs and VRAM place)
 
 | Field | Type |
@@ -490,6 +503,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `DOOR` | DoorGroup | P12c: the ring doors' groups (absent when the course has none) |
 | `DORF` | DoorFace | P12c: their faces, in group order |
 | `SPRT` | Sprite | P12 WP2: the particles' frames on course pages (absent when the course has none) |
+| `GRDF` | GradVert | P12 WP3: the faces drawn from the gradient strips (absent when the course has none) |
 | `ENVM` | bytes | P11: the results' trophies (env models 1-6, srconv envmap.trophies_section): only in the results packs RES<n>.PAK |
 
 **Sections of a texture pack (kind 2)**

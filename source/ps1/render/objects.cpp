@@ -17,6 +17,8 @@ volatile uint32_t g_srObjStats[10]; /* rings, chasers, effects, effects on anoth
 #if SR_TEST
 /* P12d: speed-pad ribbon quads drawn from the strips' colours (SR_BLEND_GRAD), over a run */
 volatile uint32_t g_srTrailGradQuads;
+/* P12 WP3: pieces of the gradient faces drawn (Regal Ruin's start-line flags, SR_BLEND_GOURAUD), over a run */
+volatile uint32_t g_srGradPieces;
 /* P12 WP2: over a run, particles drawn from a course page (Reactive Factory's smoke), the moving emerald shadows, and
  * particles / effects on a page the console has not got (g_srObjStats[3] is the same count); then the trace row of the
  * last frame with each of the first two */
@@ -72,6 +74,22 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
             q[9] = xy(o.x[3], o.y[3]);
 #if SR_TEST
             g_srTrailGradQuads = g_srTrailGradQuads + 1;
+#endif
+        } else if (o.blend == SR_BLEND_GOURAUD) {
+            /* P12 WP3: a piece of a gradient face (Regal Ruin's start-line flags, game/objects.c gradPieces): opaque
+             * GP0 38h, the corners' colours from g_srGradRgb (GPU order); E1h as the ribbon's (no blend is asked) */
+            const uint32_t *c = g_srGradRgb[o.u0 % SR_GRAD_PIECES];
+            q[1] = 0xe1000400u | (kTpage[SR_PAGE_MISC00] & 0x1ffu);
+            q[2] = (0x38u << 24) | c[0];
+            q[3] = xy(o.x[0], o.y[0]);
+            q[4] = c[1];
+            q[5] = xy(o.x[1], o.y[1]);
+            q[6] = c[2];
+            q[7] = xy(o.x[2], o.y[2]);
+            q[8] = c[3];
+            q[9] = xy(o.x[3], o.y[3]);
+#if SR_TEST
+            g_srGradPieces = g_srGradPieces + 1;
 #endif
         } else {
             const uint32_t semi = o.blend != SR_BLEND_NONE ? 2u : 0u;

@@ -152,6 +152,19 @@ def run(data, out):
                     bad.append(f"part vertex {k}")
                     break
         mode2 = set(C.MODE2.get(cid, ()))
+        # P12 WP3: the gradient faces (GRDF, course.GRAD_FACES): per face its three slots in order, each the slot's
+        # vertex, the UV the game writes and the file's colour of that vertex
+        gradf = C.GRAD_FACES.get(cid, {})
+        want_g = []
+        for gi in sorted(gradf):
+            di = gi - len(c["parts"])
+            (f,) = c["decs"][di]["faces"]
+            for k, (u, v) in enumerate(gradf[gi]):
+                r, g, b = c["decs"][di]["verts"][f["vi"][k]][3:]
+                want_g.append({"deco": di, "vert": f["vi"][k], "u": u, "v": v, "r": r, "g": g, "b": b, "pad": 0})
+        got_g = F.unpack_many("GradVert", s["GRDF"]) if "GRDF" in s else []
+        if got_g != want_g:
+            bad.append(f"GRDF: {len(got_g)} slots, the game's {len(want_g)} differ")
         for di, (d, q) in enumerate(zip(c["decs"], decs)):
             gi = len(c["parts"]) + di
             rot = d["rot"]
@@ -159,7 +172,8 @@ def run(data, out):
                 rot = (rot[0], ((rot[1] & 0xFFFF) - 0x200) & 0x0FFF, rot[2])
             if (q["px"], q["py"], -q["pz"], q["kx"], q["ky"], -q["kz"]) != d["origin"] + d["pivot"] or \
                     (q["rx"], q["ry"], q["rz"]) != rot or (q["vcount"] != len(d["verts"]) and not q["ccount"]) or \
-                    q["ntris"] + q["nquads"] != len(d["faces"]) or q["flags"] & 0xFF != (1 if gi in mode2 else 0) or \
+                    q["ntris"] + q["nquads"] != len(d["faces"]) or \
+                    q["flags"] & 0xFF != (1 if gi in mode2 else 0) | (2 if gi in C.GRAD_FACES.get(cid, {}) else 0) or \
                     (q["ccount"] and q["flags"] & 1):
                 bad.append(f"decoration header {q}")
                 break

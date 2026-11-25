@@ -36,6 +36,11 @@ MODE2 = {
     5: [0x33E],
 }
 RUIN_PITCH = (0x31D, 0x3EE)
+# P12 WP3: faces the game textures with the gradient strips GenerateSkyGradientTpage paints at load (random colours,
+# v 240-254 of the character page; not in any file): Regal Ruin's start-line flags (InitAnimRuin: objects 0x31D and
+# 0x3EE, one triangle each, its three slots' UVs as the game writes them, 16.16 rounded up). The world skips these
+# decorations (Deco.flags bit 1) and the console draws them from the strips' colours (pack section GRDF)
+GRAD_FACES = {3: {0x31D: ((0, 256), (32, 248), (0, 240)), 0x3EE: ((80, 256), (48, 248), (80, 240))}}
 # P12 WP2: course-page sprites the game's particles draw (weather.c), per course: (page, u, v, columns, rows, size).
 # Reactive Factory's smoke (TickFactoryParticles: tpage 3, frame f at u 64 + 32 (f % 6), v 128 + 32 (f / 6), 12
 # frames of 32 x 32): no track face samples those cells, so they join the texture blocks as faces of their own (one

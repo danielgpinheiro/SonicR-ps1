@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 12  # 12: course-page particle frames SPRT in the course pack (P12 WP2); 11: ring doors DOOR / DORF in the course pack (P12c, plan D44); 10: texture animations TANM / TANS in the texture pack (P12b, plan D42); 9: ground LOD page 4-bit, HUD atlas in the texture pack (P08); 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
+VERSION = 13  # 13: gradient-strip faces GRDF in the course pack (P12 WP3); 12: course-page particle frames SPRT in the course pack (P12 WP2); 11: ring doors DOOR / DORF in the course pack (P12c, plan D44); 10: texture animations TANM / TANS in the texture pack (P12b, plan D42); 9: ground LOD page 4-bit, HUD atlas in the texture pack (P08); 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -60,7 +60,7 @@ RECORDS = {
     "Deco": ("<iiiiiihhhHHHHHHHHH", ["px", "py", "pz", "kx", "ky", "kz", "rx", "ry", "rz", "radius",
                                      "vfirst", "vcount", "ffirst", "ntris", "nquads", "flags", "cfirst", "ccount"],
              "decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the "
-             "game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) "
+             "game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit1 = drawn from GRDF, not by the world (P12 WP3); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) "
              "local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from "
              "DCLU[cfirst] (0: none; then faces and vertices are in the file's order)"),
     "DecoCluster": ("<hhhHHHHH", ["cx", "cy", "cz", "radius", "vfirst", "vcount", "ffirst", "nfaces"],
@@ -116,6 +116,11 @@ RECORDS = {
                  "P12c: one face of a ring door: its index in PFAC (deco 0) or DFAC (deco 1); kind 0 = a quadrant "
                  "(t0 closed, t1-t3 the opening's steps 1-3 by the counter), 1 = the ring sign (t0 closed, t1 / t2 "
                  "the blink's two phases by g_animFrameCounter / 4, t3 = t0); t* index TREF"),
+    "GradVert": ("<HHHHBBBB", ["deco", "vert", "u", "v", "r", "g", "b", "pad"],
+                 "P12 WP3: one slot of a face the game textures with the gradient strips (Regal Ruin's start-line "
+                 "flags): decoration index, the slot's vertex in it, the UV the game writes (texels of the character "
+                 "page, strips at v 240-254, u 16 a strip), the file's vertex colour (before the weather's add); three "
+                 "records a triangle, in slot order"),
     "Sprite": ("<BBBBH", ["page", "u", "v", "size", "tref"],
                "P12 WP2: one frame of a particle on a course page (course.SPRITES): the game's page and the frame's "
                "top-left texel (u, v), size x size texels; tref indexes TREF (its UVs and VRAM place)"),
@@ -161,6 +166,7 @@ SECTIONS = {
         ("DOOR", "DoorGroup", "P12c: the ring doors' groups (absent when the course has none)"),
         ("DORF", "DoorFace", "P12c: their faces, in group order"),
         ("SPRT", "Sprite", "P12 WP2: the particles' frames on course pages (absent when the course has none)"),
+        ("GRDF", "GradVert", "P12 WP3: the faces drawn from the gradient strips (absent when the course has none)"),
         ("ENVM", None, "P11: the results' trophies (env models 1-6, srconv envmap.trophies_section): only in the "
                        "results packs RES<n>.PAK"),
     ],

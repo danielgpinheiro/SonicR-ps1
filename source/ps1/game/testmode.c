@@ -309,15 +309,18 @@ int sr_testMain(int argc, char *argv[])
     }
     if (readSmall("SRTEST/PACED.TXT", ring, sizeof(ring)) >= 0) g_srPaced = 1; /* P08 WP7: tools/ps1/ps1_perf.sh */
     {
-        /* P08 WP7 (ps1_perf.sh SR_LOOK="far flat imp [water]"): the world's look switches for a measurement run
-         * (docs/ps1/renderer.md; 0 keeps a switch's default; water = the water's rows, P09 WP3) */
-        extern volatile uint32_t g_srFarPct, g_srFlatPct, g_srImpPct, g_srWaterRows;
+        /* P08 WP7 (ps1_perf.sh SR_LOOK="far flat imp [water [lod]]"): the world's look switches for a measurement run
+         * (docs/ps1/renderer.md; 0 keeps a switch's default; water = the water's rows, P09 WP3; lod = the share of the
+         * far distance past which ground blocks come from the LOD page, 100 = off, P12 WP3) */
+        extern volatile uint32_t g_srFarPct, g_srFlatPct, g_srImpPct, g_srWaterRows, g_srLodPct;
         static char look[32];
         if (readSmall("SRTEST/LOOK.TXT", look, sizeof(look)) > 0) {
             char *t = look;
             const uint32_t far = (uint32_t)strtoul(t, &t, 10), flat = (uint32_t)strtoul(t, &t, 10),
-                           imp = (uint32_t)strtoul(t, &t, 10), water = (uint32_t)strtoul(t, &t, 10);
+                           imp = (uint32_t)strtoul(t, &t, 10), water = (uint32_t)strtoul(t, &t, 10),
+                           lod = (uint32_t)strtoul(t, &t, 10);
             if (water) g_srWaterRows = water;
+            if (lod) g_srLodPct = lod;
             if (far) g_srFarPct = far;
             if (flat) g_srFlatPct = flat;
             if (imp) g_srImpPct = imp;

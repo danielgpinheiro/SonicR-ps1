@@ -214,6 +214,11 @@ if "g_srCoursePage" in syms:  # P12 WP2: particles from a course page (Factory's
     cp = words("g_srCoursePage", 7)
     print(f"  course-page particles: {cp[0]} drawn (last at row {cp[3]}), {cp[2]} particles / effects on a page the "
           f"console has not got; moving emerald shadows {cp[1]} (last at row {cp[4]}, widest {cp[5]} px at row {cp[6]})")
+if "g_srGradPieces" in syms:  # P12 WP3: Regal Ruin's start-line flags drawn from the strips' colours
+    gp, = words("g_srGradPieces", 1)
+    print(f"  gradient faces (start-line flags): {gp} pieces drawn")
+    if name.startswith("race_course3") and not gp:
+        bad.append("Regal Ruin's start-line flags were never drawn")
 if "g_srTrailGradQuads" in syms:  # P12d (plan D45): the speed-pad ribbon drawn from the strips' colours
     gq, = words("g_srTrailGradQuads", 1)
     gset, = words("g_srTrailGradSet", 1)

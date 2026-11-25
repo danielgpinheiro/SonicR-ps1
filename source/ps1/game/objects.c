@@ -223,7 +223,9 @@ static int gateTrail(int pi, const Player *pl, int farDepth8, struct SrQuad *out
         /* the sort depth: half the nearest corner's. The ribbon stands on the road and the PC's depth buffer keeps it in
          * front of the road it crosses; in the ordering table, a road face reaching nearer than the ribbon sorted in
          * front of it and cut it into steps (by the mean depth, and still by the nearest corner minus 64 units). Half
-         * the nearest depth draws it whole in every pad picture (P12d); a wall nearer than that still hides it */
+         * the nearest depth draws it whole in every pad picture (P12d); a wall nearer than that still hides it. P12 WP3
+         * (known gap, P16): a ribbon right behind a bank shows through it (race_course3 rows 3000, 4385: the bank sorts
+         * under 100 units in front; a pull capped at 64 hides it but cuts Radical City's ribbons into steps again) */
         int zn = cz[k][0];
         for (int c = 1; c < 4; c++) {
             const int zc = cz[k + (c >> 1)][c & 1];
@@ -347,6 +349,138 @@ static const struct SrTexRef *courseSprite(unsigned page, unsigned u, unsigned v
     return 0;
 }
 
+/* P12 WP3: the faces the game textures with the gradient strips GenerateSkyGradientTpage paints at load (Regal
+ * Ruin's start-line flags, InitAnimRuin; the course pack's GRDF, tools/ps1/srconv/course.py GRAD_FACES). The strips
+ * are random each race and not in any file: the console keeps their corner colours (g_srTrailGrad, P12d D45). Each
+ * triangle is cut at the strips' edges (u = 16 k) in texture space; every piece's corner takes the strip's colour at its
+ * UV (bilinear: along u between the strip's top / bottom entries, along v over rows 240-254) plus the PC's
+ * ADD_SIGNED with the vertex colour (the file's + the weather's add, sr_courseTintAdd) - 128, and the piece is drawn as
+ * an opaque Gouraud polygon. The world skips these decorations (Deco.flags bit 1). Double sided, as the file's face. */
+extern unsigned char g_srTrailGrad[2][9][3]; /* sky_gradient.c */
+extern unsigned g_srTrailGradSet;           /* sky_gradient.c: the strips were made (a course load) */
+extern void sr_courseTintAdd(int add[3]);   /* sr_course.c */
+uint32_t g_srGradRgb[SR_GRAD_PIECES][4];
+
+struct GradPt { int u, v, w[3], c[3]; }; /* u, v in 1/16 texels; world position; colour (8-bit, file + add) */
+
+static int gradChannel(int u16, int v16, int ch)
+{
+    int s = u16 >> 8; /* strip: 16 texels = 256 */
+    if (s > 7) s = 7;
+    if (s < 0) s = 0;
+    const int cu = u16 - (s << 8); /* 0..256 */
+    const int t0 = g_srTrailGrad[0][s][ch], t1 = g_srTrailGrad[0][s + 1][ch];
+    const int b0 = g_srTrailGrad[1][s][ch], b1 = g_srTrailGrad[1][s + 1][ch];
+    const int top = t0 * 256 + (t1 - t0) * cu, bot = b0 * 256 + (b1 - b0) * cu; /* x 256 */
+    int r = v16 - 240 * 16; /* rows 240..254 written; 255 is not */
+    r = r < 0 ? 0 : r > 14 * 16 ? 14 * 16 : r;
+    const int c5 = (top * 15 * 16 + (bot - top) * r) / (15 * 16 * 256); /* 0..31 */
+    return (c5 << 3) | (c5 >> 2);
+}
+
+static void gradLerp(const struct GradPt *a, const struct GradPt *b, int u16, struct GradPt *o)
+{
+    const int du = b->u - a->u, t = u16 - a->u;
+    o->u = u16;
+    o->v = a->v + (int)((long long)(b->v - a->v) * t / du);
+    for (int k = 0; k < 3; k++) {
+        o->w[k] = a->w[k] + (int)((long long)(b->w[k] - a->w[k]) * t / du);
+        o->c[k] = a->c[k] + (int)((long long)(b->c[k] - a->c[k]) * t / du);
+    }
+}
+
+/* the polygon p (n corners) clipped to u >= lo (keep = 1) or u <= lo (keep = 0) -> corners in q */
+static int gradClip(const struct GradPt *p, int n, int lo, int keepAbove, struct GradPt *q)
+{
+    int m = 0;
+    for (int i = 0; i < n; i++) {
+        const struct GradPt *a = &p[i], *b = &p[(i + 1) % n];
+        const int ina = keepAbove ? a->u >= lo : a->u <= lo, inb = keepAbove ? b->u >= lo : b->u <= lo;
+        if (ina) q[m++] = *a;
+        if (ina != inb) gradLerp(a, b, lo, &q[m++]);
+    }
+    return m;
+}
+
+static int gradPieces(int farDepth8, struct SrQuad *out, int max, struct SrObjStats *st)
+{
+    uint32_t ng = 0, nd = 0, nv = 0;
+    const struct SrGradVert *g = (const struct SrGradVert *)sr_courseSection(SRPK_ID('G', 'R', 'D', 'F'), &ng);
+    const struct SrDeco *dd = (const struct SrDeco *)sr_courseSection(SRPK_ID('D', 'E', 'C', 'O'), &nd);
+    const struct SrVertex *dv = (const struct SrVertex *)sr_courseSection(SRPK_ID('D', 'V', 'T', 'X'), &nv);
+    if (!g || !dd || !dv || !g_srTrailGradSet) return 0;
+    ng /= sizeof(*g), nd /= sizeof(*dd), nv /= sizeof(*dv);
+    int add[3];
+    sr_courseTintAdd(add);
+    int n = 0, piece = 0;
+    for (uint32_t f = 0; f + 3 <= ng; f += 3) {
+        if (g[f].deco >= nd) continue;
+        const struct SrDeco *d = &dd[g[f].deco];
+        struct GradPt tri[3];
+        int ok = 1;
+        for (int k = 0; k < 3; k++) {
+            const struct SrGradVert *e = &g[f + k];
+            if (e->deco != g[f].deco || e->vert >= d->vcount || (uint32_t)d->vfirst + e->vert >= nv) ok = 0;
+            if (!ok) break;
+            const struct SrVertex *vx = &dv[d->vfirst + e->vert];
+            tri[k].u = e->u * 16, tri[k].v = e->v * 16;
+            tri[k].w[0] = d->kx + vx->x, tri[k].w[1] = d->ky + vx->y, tri[k].w[2] = d->kz + vx->z;
+            const int fc[3] = {e->r, e->g, e->b};
+            for (int c = 0; c < 3; c++) {
+                const int v = fc[c] + add[c];
+                tri[k].c[c] = v > 255 ? 255 : v < 0 ? 0 : v;
+            }
+        }
+        if (!ok) continue;
+        int umin = tri[0].u, umax = tri[0].u;
+        for (int k = 1; k < 3; k++) umin = tri[k].u < umin ? tri[k].u : umin, umax = tri[k].u > umax ? tri[k].u : umax;
+        for (int a = umin & ~255; a < umax && n < max && piece < SR_GRAD_PIECES; a += 256) {
+            struct GradPt p1[6], p2[8];
+            int m = gradClip(tri, 3, a, 1, p1);
+            m = gradClip(p1, m, a + 256, 0, p2);
+            if (m < 3) continue;
+            /* a fan of quads (p0, k, k + 1, k + 2) / triangles: at most 5 corners here */
+            for (int k = 1; k + 1 < m && n < max && piece < SR_GRAD_PIECES; k += 2) {
+                const int idx[4] = {0, k, k + 1, k + 2 < m ? k + 2 : k + 1};
+                int sx[4], sy[4], cz[4], sum = 0, l = 0, r = 0, t = 0, b = 0, cull = 0;
+                for (int c = 0; c < 4; c++) {
+                    const struct GradPt *q = &p2[idx[c]];
+                    if (!corner(q->w[0], q->w[1], q->w[2], farDepth8, &sx[c], &sy[c], &cz[c])) cull = 1;
+                    if (cull) break;
+                    sum += cz[c];
+                    l += sx[c] < 0, r += sx[c] > 319, t += sy[c] < 0, b += sy[c] > 239;
+                }
+                if (cull || l == 4 || r == 4 || t == 4 || b == 4) continue;
+                int x0 = sx[0], x1 = sx[0], y0 = sy[0], y1 = sy[0];
+                for (int c = 1; c < 4; c++)
+                    x0 = sx[c] < x0 ? sx[c] : x0, x1 = sx[c] > x1 ? sx[c] : x1, y0 = sy[c] < y0 ? sy[c] : y0,
+                    y1 = sy[c] > y1 ? sy[c] : y1;
+                if (x1 - x0 > 1023 || y1 - y0 > 511) continue;
+                /* corners around the polygon 0 1 2 3 -> the GPU's order TL TR BL BR = 0 1 3 2 */
+                static const int8_t gpu[4] = {0, 1, 3, 2};
+                struct SrQuad *o = &out[n];
+                for (int c = 0; c < 4; c++) {
+                    const struct GradPt *q = &p2[idx[gpu[c]]];
+                    o->x[c] = (int16_t)sx[gpu[c]], o->y[c] = (int16_t)sy[gpu[c]];
+                    uint32_t w = 0;
+                    for (int ch = 0; ch < 3; ch++) {
+                        int v = gradChannel(q->u, q->v, ch) + q->c[ch] - 128;
+                        v = v < 0 ? 0 : v > 255 ? 255 : v;
+                        w |= (uint32_t)v << (8 * ch);
+                    }
+                    g_srGradRgb[piece][c] = w;
+                }
+                o->depth = sum >> 2;
+                o->u0 = (uint8_t)piece, o->v0 = o->u1 = o->v1 = 0;
+                o->page = SR_PAGE_MISC00, o->blend = SR_BLEND_GOURAUD, o->clut = o->tpage = 0;
+                piece++, n++;
+                st->gradPieces++;
+            }
+        }
+    }
+    return n;
+}
+
 /* P12 WP2: hud_full.c DrawMovingPickupShadow (Reactive Factory's two moving emeralds): the disc laid on the ground
  * under (x, z): the game's terrain query (its height and the face's normal), two angles from the normal (the C
  * spelling, sr_atan2Steps), the game's integer matrices, depths, culls (behind, its far test, all corners off one
@@ -456,7 +590,7 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
     int n = 0;
     st->rings = st->chasers = st->effects = st->effectsOtherPage = st->footprints = st->pickupShadows = st->racerShadows = 0;
     st->splashes = st->precip = st->charSprites = st->items = st->shields = st->trails = 0;
-    st->coursePage = st->movingShadows = st->movingShadowSize = 0;
+    st->coursePage = st->movingShadows = st->movingShadowSize = st->gradPieces = 0;
     s_sprtGen = 0; /* the course pack's SPRT / TREF: looked up again on the first course-page particle this frame */
     /* rings */
     if (g_objectStructArray && g_ringSpawnArray && g_raceType != RACE_TIMEATTACK && g_raceSubMode != SUBMODE_TAG) {
@@ -616,6 +750,7 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
     /* pickup shadows (Resort Island .. Reactive Factory), then footprints (outside the post-race camera). Reactive
      * Factory's two emeralds move (a scripted arc): DrawPickupShadows lays their shadows on the ground every frame,
      * before the baked ones (objects 777 and 781: X / Y / Z / visibility at 0xCE84.. and 0xCF94..) */
+    n += gradPieces(farDepth8, out + n, max - n, st); /* P12 WP3: Regal Ruin's start-line flags */
     if (g_objectStructArray && g_trackId == TRACK_REACTIVE_FACTORY) {
         static const int at[2] = {0xCE84, 0xCF94};
         for (int k = 0; k < 2 && n < max; k++) {

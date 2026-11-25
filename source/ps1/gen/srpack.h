@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 12
+#define SRPK_VERSION 13
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -147,7 +147,7 @@ struct SrStripFace {
 };
 static_assert(sizeof(struct SrStripFace) == 6, "SrStripFace");
 
-/* decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order) */
+/* decoration: position and pivot in game axes (z negated), rotation rx yaw / ry pitch / rz roll as the game holds it (4096 a turn); flags bits 8-15 = its entry in TXMT (P12, D41); flags bit1 = drawn from GRDF, not by the world (P12 WP3); flags bit0 = rotating (the game's mode 2: vertices = L(yaw, pitch, roll) local + pivot, culled at the pivot; else pivot + local, culled at the position); ccount clusters from DCLU[cfirst] (0: none; then faces and vertices are in the file's order) */
 struct SrDeco {
     int32_t px;
     int32_t py;
@@ -330,6 +330,19 @@ struct SrDoorFace {
 };
 static_assert(sizeof(struct SrDoorFace) == 12, "SrDoorFace");
 
+/* P12 WP3: one slot of a face the game textures with the gradient strips (Regal Ruin's start-line flags): decoration index, the slot's vertex in it, the UV the game writes (texels of the character page, strips at v 240-254, u 16 a strip), the file's vertex colour (before the weather's add); three records a triangle, in slot order */
+struct SrGradVert {
+    uint16_t deco;
+    uint16_t vert;
+    uint16_t u;
+    uint16_t v;
+    uint8_t r;
+    uint8_t g;
+    uint8_t b;
+    uint8_t pad;
+};
+static_assert(sizeof(struct SrGradVert) == 12, "SrGradVert");
+
 /* P12 WP2: one frame of a particle on a course page (course.SPRITES): the game's page and the frame's top-left texel (u, v), size x size texels; tref indexes TREF (its UVs and VRAM place) */
 struct SrSprite {
     uint8_t page;
@@ -374,8 +387,8 @@ struct SrSkyInfo {
 static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 
 /* Section ids of each kind in file order (a pack may leave one out, never reorder them). */
-#define SRPK_NSEC_COURSE 27
-static const uint32_t srpkSectionsCourse[27] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('T', 'X', 'M', 'T'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X'), SRPK_ID('D', 'O', 'O', 'R'), SRPK_ID('D', 'O', 'R', 'F'), SRPK_ID('S', 'P', 'R', 'T'), SRPK_ID('E', 'N', 'V', 'M')};
+#define SRPK_NSEC_COURSE 28
+static const uint32_t srpkSectionsCourse[28] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('T', 'X', 'M', 'T'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X'), SRPK_ID('D', 'O', 'O', 'R'), SRPK_ID('D', 'O', 'R', 'F'), SRPK_ID('S', 'P', 'R', 'T'), SRPK_ID('G', 'R', 'D', 'F'), SRPK_ID('E', 'N', 'V', 'M')};
 #define SRPK_NSEC_TEX 6
 static const uint32_t srpkSectionsTex[6] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M'), SRPK_ID('T', 'A', 'N', 'M'), SRPK_ID('T', 'A', 'N', 'S')};
 #define SRPK_NSEC_CHAR 7

@@ -1,6 +1,6 @@
 # The five courses on the console (P12)
 
-Status: P12 in progress: WP0 census and WP1 Radical City done (2026-11-23), WP2 Reactive Factory done (2026-11-25); WP3–WP4 next. Brief: `PS1/docs/ports/sonic-r/execution/p12-remaining-courses.md`.
+Status: P12 in progress: WP0 census and WP1 Radical City done (2026-11-23), WP2 Reactive Factory and WP3 Regal Ruin done (2026-11-25); WP4 next. Brief: `PS1/docs/ports/sonic-r/execution/p12-remaining-courses.md`.
 
 This document lists every per-course rule of the game (`g_trackId` / `TRACK_*` branches in `source/sdl/src`) and
 where the console stands on each, then each course's data, memory and music. The course reports fill the rows
@@ -36,6 +36,7 @@ checkpoint and timing gates), `save.c`, `ghost.c`, `track_load.c` / `track_per_l
 | Texture animations (flags, water, screens, belts: every course) | `track_anim_init.c` `RegisterAnimPolygons`, `animation.c` `TickAnimation` / `ApplyAnimationOffsets` | frames copied over the cells in VRAM when a step changes (P12b, plan D42: `tools/ps1/srconv/texanim.py`, `game/sr_course.c` `sr_courseTexAnim`); frames cut to fit VRAM (Ruin 1 of 8, Factory 1 of 16 / 2 / 4 / 8) |
 | Factory smoke: particles drawn from course page 3 (FACT03 / FAC_S_03) | `weather.c` `TickFactoryParticles` | the frames on the course's atlas pages, found through the pack's SPRT section (P12 WP2, D47; `game/objects.c` `courseSprite`) |
 | Factory: two moving emerald shadows | `hud_full.c:2193` `DrawMovingPickupShadow` | an integer port that saves and restores the height query's globals (`game/objects.c` `movingShadow`) |
+| Ruin: start-line flags textured with the random gradient strips | `track_anim_init.c` `InitAnimRuin`, `sky_gradient.c` `GenerateSkyGradientTpage` | Gouraud pieces cut at the strips' edges from the pack's GRDF and the strips' corner colours (P12 WP3, D48; `game/objects.c` `gradPieces`) |
 | Rotating decorations the game moves (Factory's emeralds, the bobbing boxes) | `camera_per_track.c` `AnimateTrackObjects_*`, obj[8..10] | culled and lean-tested at the live pivot (`render/world.cpp`, after `cullBits`; D47) |
 | Per-course minimap centre and scale | `hud_full.c:1800` | not drawn (the PC's minimap is off by default; P13 if wanted) |
 
@@ -58,7 +59,7 @@ checkpoint and timing gates), `save.c`, `ghost.c`, `track_load.c` / `track_per_l
 
 Every variant (normal, snow) plans without overlap (`srconv vram --map`).
 
-Reserve column: P12 WP2's (the release heap room 423.4 KiB after the ghost cap, D43, the 546 KiB arena, D44, and WP2's code: the image grew one 2 KiB step).
+Reserve column: P12 WP2's (unchanged by WP3) (the release heap room 423.4 KiB after the ghost cap, D43, the 546 KiB arena, D44, and WP2's code: the image grew one 2 KiB step).
 
 ## Ring doors (P12c, plan D44)
 
@@ -190,4 +191,61 @@ DuckStation (`--ds`) and the twin (`twin_suite.sh`) PASS; `make dist` passes. Th
 lowest, race_course5 26.8; both run to their end. The game kinds have 51.6 KiB more.
 
 **Music.** `cdacheck.py` PASS on race_course4: tracks [2, 5, 3, 9, 4, 21], no read cut the music, longest start
+67 vertical blanks (median 9).
+
+## Regal Ruin (WP3, 2026-11-25)
+
+**Start-line flags (D48).** `InitAnimRuin` points two decorations (137 and 346: game objects 0x31D and 0x3EE, one
+double-sided triangle each) at the gradient strips `GenerateSkyGradientTpage` paints at load: the eight 16-texel
+strips at v 240–254 of a page the game fills with random colours each race (the speed-pad ribbon's, P12d D45). No
+file holds them, so the console drew the file's own UVs: a pale pennant. The converter now writes the faces' slot UVs
+in a new pack section, GRDF (format 13: decoration, vertex, u, v and the vertex's file colour; `Deco.flags` bit 1 =
+"drawn from GRDF", the world skips it), from `srconv/course.py` `GRAD_FACES` (A: (0,256) (32,248) (0,240); B: (80,256)
+(48,248) (80,240)); `srconv check` compares it with the file. Each frame `game/objects.c` `gradPieces` cuts each
+triangle at the strips' edges (u = 16 k) in texture space, gives every piece's corner the strip's colour at its UV
+(bilinear, from `g_srTrailGrad`, the corner colours P12d keeps) plus the PC's ADD_SIGNED with the vertex colour and
+the weather's add (`sr_courseTintAdd`) − 128, and draws the piece as an opaque Gouraud polygon (`SR_BLEND_GOURAUD`,
+GP0 38h; at most 8 pieces a frame, `SR_GRAD_PIECES`). The strip's colour now matches the game's flags on every
+condition; `ps1_trace.sh` fails race_course3 when no piece is drawn (proven by disabling the drawing).
+
+**Look.** Sweep over the 12 conditions at rows 150, 1,400 and 3,000 against the game's own frame, colour error as
+for Radical City:
+
+| Time of day | Clear | Rain | Snow |
+|---|---:|---:|---:|
+| 0 | 0.077 | 0.097 | 0.048 |
+| 1 | 0.054 | 0.062 | 0.039 |
+| 2 | 0.077 | 0.097 | 0.048 |
+| 3 | 0.075 | 0.087 | 0.041 |
+
+Two frames carry most of it:
+- Rain, row 1,400 (0.167): the water's tint, P09's rule (`look.md` §3), as on Factory; P16's look pass.
+- Clear, row 3,000 (0.157): the speed-pad ribbon shows through the bank in front of it. D45 sorts the ribbon at
+  half its nearest depth, and this bank sorts less than about 100 units in front of it. A bounded pull (256, 128,
+  64, 0) fixes this frame only by bringing back the ribbon's steps on Radical City (rows 1,750 and 3,175), which
+  the user rejected in P12d. D45 stays; the case is a known gap for P16 (`gateTrail`'s comment).
+
+**Fit.** CRS3.PAK is still 559,104 B: GRDF adds 72 B and the pack still fills the arena exactly.
+`srconv vram --map` is clean on both variants. The release image ends at 1,074.6 KiB with 423.4 KiB of heap room
+(unchanged).
+
+**Cost (for P16, D33; no gate).** `SR_LOOK="far flat imp water" ps1_perf.sh race_course3`, lines per frame
+(median / 95th / worst):
+
+| Part | Median / 95th / worst |
+|---|---|
+| CPU | 794 / 958 / 1,212 |
+| GPU | 234 / 295 / 362 |
+| World | 372 / 451 (median / 95th) |
+| Racers | 125 / 304 (median / 95th) |
+| Objects | 101 / 115 (median / 95th) |
+
+Prim words reach 21,456 at most, and no racer face or world object is dropped.
+
+**Parity.** race_course3 on DuckStation SCPH-101 at all 12 conditions and on PCSX-Redux (414 flag pieces drawn);
+all 22 logs on DuckStation (`--ds`, 392 pieces on race_course3) and the twin (`twin_suite.sh --build`: the twin reads
+the packs, so a format change needs it rebuilt) PASS; `make dist` passes. Debug test kind (`gametestdbg`), heap free
+at its lowest: race_course3 99.7 KiB, race_course4 29.7, race_course5 24.7; all run to their end.
+
+**Music.** `cdacheck.py` PASS on race_course3: tracks [2, 5, 3, 8, 4, 21], no read cut the music, longest start
 67 vertical blanks (median 9).
