@@ -10,6 +10,7 @@
 #include "sr_pack.h"
 #include "pack_core.h"
 #include "game/sr_console.h"
+#include "platform/debug_overlay.h"
 #include "game/front.h"
 #include "sonicr_types.h"
 
@@ -209,6 +210,7 @@ const uint8_t *sr_courseLoad(int course)
     s_pack = NULL;
     /* P08: the texture and sky packs first, through the same arena, into VRAM (loadTextures); then the course */
     s_doorGroups = 0;
+    SR_DBG(sr_dbgVramScene()); /* P12e: the debug overlay's VRAM map: a new scene */
     loadTextures(course, arena, room);
     snprintf(path, sizeof(path), "CRS%d.PAK", course);
     readPack(path, SRPK_KIND_COURSE, arena, room);
@@ -389,7 +391,11 @@ void sr_courseKeyLoad(int course, int snow)
 /* P08: the shared sets (racer pages, srconv chars) once: no course page or CLUT overlaps them (tex.py). P11: the
  * front end's pages and menu scene overwrite ICON00 and MISC00 / MISC01 (docs/ps1/ui-layout.md): then again. */
 static int s_shared;
-void sr_courseSharedLost(void) { s_shared = 0; }
+void sr_courseSharedLost(void)
+{
+    s_shared = 0;
+    SR_DBG(sr_dbgVramSharedLost());
+}
 extern int g_srUiLang; /* P11 WP6: game/front.c */
 
 static void loadTextures(int course, uint8_t *arena, uint32_t room)
@@ -398,6 +404,7 @@ static void loadTextures(int course, uint8_t *arena, uint32_t room)
     uint32_t size;
     s_keyValid = 0;
     if (!s_shared) {
+        SR_DBG(sr_dbgVramShared(1));
         readPack("CHR/SHR.PAK", SRPK_KIND_TEX, arena, room);
         const struct SrTexInfo *si = (const struct SrTexInfo *)sr_packSection(arena, SRPK_ID('I', 'N', 'F', 'O'), &size);
         const struct SrRect *sr = (const struct SrRect *)sr_packSection(arena, SRPK_ID('R', 'E', 'C', 'T'), &size);
@@ -412,6 +419,7 @@ static void loadTextures(int course, uint8_t *arena, uint32_t room)
             for (unsigned i = 0; i < si->nrects; i++) uploadRect(arena, sr[i].x, sr[i].y, sr[i].w, sr[i].h, sr[i].offset);
         }
         s_shared = 1;
+        SR_DBG(sr_dbgVramShared(0));
         sr_frontPlayersInVram();
     }
     snprintf(path, sizeof(path), "TEX%d%c.PAK", course, course != 5 && g_weatherType == WEATHER_SNOW ? 'S' : 'N');
@@ -455,3 +463,8 @@ void sr_poolOverflow(const char *pool, int need, int capacity)
     snprintf(msg, sizeof(msg), "store full: %s %d > %d", pool, need, capacity);
     sr_consoleStop(msg);
 }
+
+#if SR_DEBUG_OVERLAY
+/* P12e: the course pack's bytes in the arena (its header's size), 0 while none is loaded */
+uint32_t sr_dbgCourseBytes(void) { return s_pack ? ((const struct SrPackHeader *)s_pack)->size : 0; }
+#endif

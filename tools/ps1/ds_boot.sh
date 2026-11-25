@@ -1,7 +1,7 @@
 #!/bin/bash
 # Second opinion: boot the disc through the retail SCPH-101 BIOS in DuckStation, with no window.
 #
-#   tools/ps1/ds_boot.sh [--kind release|test|perf] [--frames N] [--no-build] [--fastboot] [--keep]
+#   tools/ps1/ds_boot.sh [--kind release|test|perf|game|gametest|gamedbg|gametestdbg] [--frames N] [--no-build] [--fastboot] [--keep]
 #
 # Runs the workspace's windowless DuckStation regression-test host (emu/duckstation-gh3-headless/
 # duckstation-regtest: stock emulation core, software renderer, null audio, no window; built for the GH3 port) —
@@ -70,7 +70,7 @@ for line in subprocess.check_output(['mipsel-none-elf-nm', sys.argv[2]], text=Tr
     if len(f) == 3: sym[f[2]] = int(f[0], 16)
 def u32(name, i=0):  # a symbol the kind does not have reads as 0
     return struct.unpack_from('<I', ram, (sym[name] & 0x1FFFFF) + 4 * i)[0] if name in sym else 0
-game = sys.argv[4] in ('game', 'gametest')  # P11 WP7: the game kinds skip the bench's CD and load tests (main.cpp)
+game = sys.argv[4] in ('game', 'gametest', 'gamedbg', 'gametestdbg')  # P11 WP7: the game kinds skip the bench's CD and load tests (main.cpp)
 perf = [u32('g_srPerf', i) for i in range(13)]
 frame, done, ok, fail, crc = (u32(n) for n in ('g_srFrame', 'g_srBootDone', 'g_srPass', 'g_srFail', 'g_srCrc'))
 print('ds_boot: frames %d, boot done %d, pass %02x fail %02x, crc %08x, vertical blanks a frame %d, slow %d, '

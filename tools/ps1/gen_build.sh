@@ -9,12 +9,14 @@ set -eu
 OUTDIR=${1:?outdir}
 KIND=${2:?kind}
 STAMP=${3:-nogit}
-case "$KIND" in release | test | perf | game | gametest) ;; *) echo "gen_build.sh: unknown kind $KIND" >&2; exit 4 ;; esac
-T=0; P=0; G=0
-[ "$KIND" = test ] && T=1
-[ "$KIND" = gametest ] && T=1 && G=1
-[ "$KIND" = game ] && G=1
-[ "$KIND" = perf ] && P=1
+case "$KIND" in release | test | perf | game | gametest | gamedbg | gametestdbg) ;; *) echo "gen_build.sh: unknown kind $KIND" >&2; exit 4 ;; esac
+T=0; P=0; G=0; D=0
+BASE=${KIND%dbg}
+[ "$BASE" != "$KIND" ] && D=1  # P12e (plan D46): gamedbg / gametestdbg = game / gametest + the debug overlay
+[ "$BASE" = test ] && T=1
+[ "$BASE" = gametest ] && T=1 && G=1
+[ "$BASE" = game ] && G=1
+[ "$BASE" = perf ] && P=1
 mkdir -p "$OUTDIR"
 OUT=$OUTDIR/srbuild.h
 NEW=$OUT.tmp
@@ -25,6 +27,7 @@ NEW=$OUT.tmp
     echo "#define SR_TEST $T"
     echo "#define SR_PERF $P"
     echo "#define SR_GAME $G /* P07: the shared game code on its fiber, without the P05 world bench */"
+    echo "#define SR_DEBUG_OVERLAY $D /* P12e: the debug overlay (platform/debug_overlay.cpp) */"
     # The build stamp the disc script checks against the EXE it masters (tools/ps1/mkdisc.sh).
     echo "#define SR_STAMP \"SONICR $KIND $STAMP\""
 } >"$NEW"

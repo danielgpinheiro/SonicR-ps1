@@ -170,6 +170,8 @@ python3 -I tools/ps1/srconv/impostor.py report 1 3   # P05d: far whole decoratio
 python3 -I tools/ps1/srconv/lod.py 1        # P05c: faces a vertex-clustering LOD keeps per grid size (the decorations are already coarse)
 tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb   # a GDB batch script, no window
 make -C source/ps1 GAME=1 [TEST=1]         # P07: the game on its fiber (NODRAW data set D27): build/ps1/game, gametest
+make -C source/ps1 GAME=1 [TEST=1] DEBUG_OVERLAY=1   # P12e (D46): + Mania's debug overlay (FPS / RAM / VRAM / SPU top right, L2 + R2 hides it, a [PERF] TTY line a second): build/ps1/gamedbg, gametestdbg; dist refuses it; licensed discs for the user are gamedbg (docs/ps1/debug-overlay.md)
+SR_TRACE_KIND=gametestdbg tools/ps1/ps1_trace.sh NAME --ds   # P12e: an input log on the overlay's build (ps1_shots.sh takes it too)
 tools/ps1/ps1_trace.sh NAME [--ds] [--prof|--prof-scene|--prof-fiber] [--ring ROW]   # an input log on the console = the oracle's trace + sound log (DuckStation: seconds); --prof-scene samples the drawing side, --prof-fiber the fiber outside race ticks (loads, menus)
 tools/ps1/ps1_shots.sh NAME ROW[,ROW...] [OUTDIR]   # P08: console race frames beside srconv preview at the same camera (pictures: scratch only, delete after)
 [SR_LOOK="far flat imp"] tools/ps1/ps1_perf.sh NAME   # P08 WP7: paced run, per race frame logic / world / racers / objects / HUD / GPU lines -> build/ps1/perf_NAME.csv (delete after)

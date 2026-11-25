@@ -12,7 +12,10 @@
 #                                         (NODRAW=1 twin, D27) and the integer maths (twin/mathcheck.sh)
 #   make -C source/ps1 GAME=1 [TEST=1]    P07: the game on its fiber, no world bench: build/ps1/game/ (gametest/:
 #                                         + the oracle's input script and trace, docs/ps1/harness.md)
-#   make -C source/ps1 clean [TEST=1|PERF=1|GAME=1]
+#   make -C source/ps1 GAME=1 [TEST=1] DEBUG_OVERLAY=1   P12e (plan D46): the same with Mania's debug overlay (FPS, RAM,
+#                                         VRAM, SPU top-right; L2 + R2 hides it; a [PERF] TTY line a second):
+#                                         build/ps1/gamedbg/ (gametestdbg/). A debug build: `make dist` refuses it
+#   make -C source/ps1 clean [TEST=1|PERF=1|GAME=1] [DEBUG_OVERLAY=1]
 #
 # Every kind builds in its own directory, so a test build can never be mistaken for the release one. psyqo's
 # makefile runs from that directory with VPATH pointing here (build.mk). Settings that change generated code go
@@ -38,6 +41,13 @@ ifeq ($(PERF),1)
 $(error GAME=1 PERF=1: not yet (P07 WP6))
 endif
 endif
+# P12e (plan D46, docs/ps1/debug-overlay.md): the debug overlay, game kinds only, in their own build directories
+ifeq ($(DEBUG_OVERLAY),1)
+ifneq ($(GAME),1)
+$(error DEBUG_OVERLAY=1 is a game kind's switch: GAME=1 [TEST=1] DEBUG_OVERLAY=1)
+endif
+KIND := $(KIND)dbg
+endif
 
 ROOT := $(abspath $(CURDIR)/../..)
 OUT := $(ROOT)/build/ps1/$(KIND)
@@ -54,11 +64,11 @@ endif
 disc:
 	@$(ROOT)/tools/ps1/mkdisc.sh $(KIND)
 
-# The release image only: refuses an EXE that carries a test or measurement symbol.
+# The release image only: refuses an EXE that carries a test, measurement or debug-overlay symbol.
 dist:
 	@$(ROOT)/tools/ps1/mkdisc.sh release
-	@if mipsel-none-elf-nm $(ROOT)/build/ps1/release/sonicr.elf | grep -q -e g_srTestBuild -e g_srPerfBuild -e vramBuf; then \
-		echo "dist: build/ps1/release/sonicr.ps-exe is a TEST or PERF build"; exit 1; fi
+	@if mipsel-none-elf-nm $(ROOT)/build/ps1/release/sonicr.elf | grep -q -e g_srTestBuild -e g_srPerfBuild -e vramBuf -e g_srDbgVisible; then \
+		echo "dist: build/ps1/release/sonicr.ps-exe is a TEST, PERF or DEBUG_OVERLAY build"; exit 1; fi
 	@mkdir -p $(ROOT)/build/ps1/dist
 	@cp $(ROOT)/build/ps1/release/game.bin $(ROOT)/build/ps1/release/game.cue $(ROOT)/build/ps1/dist/
 	@echo "dist: build/ps1/dist/game.bin sha256 $$(shasum -a 256 $(ROOT)/build/ps1/dist/game.bin | cut -c1-16)"

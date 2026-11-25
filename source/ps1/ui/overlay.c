@@ -10,6 +10,7 @@
 
 #include "common/syscalls/syscalls.h"
 #include "game/sr_console.h"
+#include "platform/debug_overlay.h"
 
 extern uint8_t __sr_front_start[], __sr_front_end[];
 extern void sr_courseDrop(void); /* sr_course.c */
@@ -84,3 +85,8 @@ int __wrap_ResultsScreen(int screenType)
     sr_frontOverlay();
     return __real_ResultsScreen(screenType);
 }
+
+#if SR_DEBUG_OVERLAY
+/* P12e: FRONT.OVL's code in the arena (192 KiB on) while it is loaded */
+uint32_t sr_dbgOverlayBytes(void) { return s_loaded ? (uint32_t)(__sr_front_end - __sr_front_start) : 0; }
+#endif

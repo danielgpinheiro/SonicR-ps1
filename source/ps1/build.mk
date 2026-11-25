@@ -6,6 +6,8 @@ $(error source/ps1/build.mk is run by source/ps1/Makefile)
 endif
 
 VPATH = $(ROOT)/source/ps1
+# P12e (plan D46): the debug kinds gamedbg / gametestdbg build what game / gametest build, plus the debug overlay
+BKIND := $(KIND:%dbg=%)
 TARGET = sonicr
 TYPE = ps-exe
 
@@ -22,7 +24,7 @@ platform/perf.cpp \
 platform/stack.cpp
 
 # Test-only files are not even compiled into the other kinds.
-ifneq ($(filter test gametest,$(KIND)),)
+ifneq ($(filter test gametest,$(BKIND)),)
 SRCS += platform/vramread.cpp
 endif
 
@@ -31,13 +33,13 @@ endif
 # its C library (libc/) and the console platform (game/). Each shared file is compiled through a one-line wrapper
 # in game_src/ here (main.c and main.cpp would otherwise both make main.o); the lists come from the twin's Makefile
 # so the console and the twin cannot drift.
-ifneq ($(filter game gametest,$(KIND)),)
+ifneq ($(filter game gametest,$(BKIND)),)
 SDL := $(ROOT)/source/sdl
 GAME_FILES := $(shell $(MAKE) -s -C $(SDL) PS1SIM=1 NODRAW=1 twin-files) \
               $(filter-out twin/null_oracle.c,$(shell $(MAKE) -s -C $(SDL) PS1SIM=1 NODRAW=1 twin-nulls)) \
               oracle/sdl_fake.c src/hud_full.c
 # TEST kind: the oracle's clock, input script, trace and platform, as the twin links them (P07 WP4)
-ifeq ($(KIND),gametest)
+ifeq ($(BKIND),gametest)
 GAME_FILES += oracle/oracle.c oracle/trace.c oracle/platform_oracle.c twin/null_oracle.c
 SRCS += game/bot_stub.c game/testmode.c game/pc_sampler.cpp
 endif
@@ -51,13 +53,21 @@ SRCS += $(GAME_WRAPS) \
         audio/spu.cpp audio/sound.cpp audio/cdda.cpp audio/sound_io.c \
         libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c ui/overlay.c ui/loading.cpp
 
-GAME_DEFS := -DSONICR_PS1 -DSONICR_PS1_CONSOLE -DSR_NODRAW $(if $(filter gametest,$(KIND)),-DSONICR_ORACLE)
+GAME_DEFS := -DSONICR_PS1 -DSONICR_PS1_CONSOLE -DSR_NODRAW $(if $(filter gametest,$(BKIND)),-DSONICR_ORACLE)
 GAME_INCS := -I$(ROOT)/source/ps1/libc/include -I$(SDL)/src -I$(SDL)/src/sound -I$(SDL)/src/input \
              -I$(SDL)/oracle/shim -I$(SDL)/oracle -I$(SDL)/twin
-GAME_C_OBJS := $(GAME_WRAPS:.c=.o) $(if $(filter gametest,$(KIND)),game/bot_stub.o game/testmode.o) sr_imath.o game/platform_ps1.o game/sr_course.o game/racers.o game/objects.o game/hud.o game/front.o ui/overlay.o libc/sr_stdio.o libc/sr_stdlib.o \
+GAME_C_OBJS := $(GAME_WRAPS:.c=.o) $(if $(filter gametest,$(BKIND)),game/bot_stub.o game/testmode.o) sr_imath.o game/platform_ps1.o game/sr_course.o game/racers.o game/objects.o game/hud.o game/front.o ui/overlay.o libc/sr_stdio.o libc/sr_stdlib.o \
                libc/sr_math.o audio/sound_io.o
 $(GAME_C_OBJS) $(GAME_C_OBJS:.o=.dep): CPPFLAGS += $(GAME_INCS) $(GAME_DEFS) -std=gnu11 -w
 game/game_glue.o game/game_glue.dep game/cdfile.o game/cdfile.dep fiber.o fiber.dep: CPPFLAGS += -I$(SDL)/src
+endif
+
+# P12e (plan D46, docs/ps1/debug-overlay.md): the debug overlay (FPS, RAM, VRAM, SPU in the top-right corner)
+ifneq ($(BKIND),$(KIND))
+SRCS += platform/debug_overlay.cpp
+ifeq ($(BKIND),game)
+SRCS += platform/heapcount.c
+endif
 endif
 
 # The world's hot face loops in assembly (P05b); WORLD_ASM=0 builds the C reference loops instead.
@@ -79,11 +89,12 @@ EXTRA_DEPS += front_sections.ld
 FRONT_ENTRIES := SegaLogoScreen TravellersTalesLogoScreen TitleScreen MainMenuScreen CharacterSelectScreen \
                  CourseSelectScreen MultiPlayerScreen TimeAttackModeSelect MultiPlayerModeSelect OptionsMenuScreen \
                  LoadSaveScreen TimeRankingScreen CreditsScreen ResultsScreen NetworkScreen NetworkScreenReentry
-ifneq ($(filter game gametest,$(KIND)),)
+ifneq ($(filter game gametest,$(BKIND)),)
 LDFLAGS += $(foreach e,$(FRONT_ENTRIES),-Wl,--wrap=$(e))
 endif
-# gametest: the heap's bytes in use, counted at the allocator's entry points (game/testmode.c)
-ifeq ($(KIND),gametest)
+# gametest: the heap's bytes in use, counted at the allocator's entry points (game/testmode.c); gamedbg: the same
+# counters for the debug overlay (platform/heapcount.c, the same code through platform/heapcount.h)
+ifneq ($(filter gametest gamedbg,$(KIND:gametestdbg=gametest)),)
 LDFLAGS += $(foreach e,libc_malloc libc_realloc libc_free _Znwj _Znaj _ZdlPv _ZdaPv _ZdlPvj _ZdaPvj,-Wl,--wrap=$(e))
 endif
 
@@ -108,7 +119,7 @@ $(info sonicr build: KIND=$(KIND) stamp=$(STAMP))
 # P11 WP4: the overlay's input sections from this kind's objects (before the link): what resident code reaches stays
 # resident (ovlgraph.py prints it), the screens are entered through the stubs
 front_sections.ld: $(OBJS) $(ROOT)/tools/ps1/ovlgraph.py
-ifneq ($(filter game gametest,$(KIND)),)
+ifneq ($(filter game gametest,$(BKIND)),)
 	python3 -I $(ROOT)/tools/ps1/ovlgraph.py . --ld $@
 else
 	echo "/* no front end in this kind */" > $@

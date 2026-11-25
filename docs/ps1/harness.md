@@ -195,3 +195,11 @@ command). `build/ps1/dist/` and the three build directories' images stay. The in
   DuckStation host shows: screen rows 8–231. Delete `build/ps1/gametest/ds` after.
 - `tools/ps1/sfxspec.py`: where an effect's high end goes (see `docs/ps1/sfx-banks.md`, P12b).
 
+## P12e additions (the debug overlay)
+
+- Kinds `gamedbg` and `gametestdbg` (`make -C source/ps1 GAME=1 [TEST=1] DEBUG_OVERLAY=1`): the game and gametest
+  kinds with the debug overlay (`docs/ps1/debug-overlay.md`). `mkdisc.sh`, `headless.sh` and `ds_boot.sh` take them;
+  `ps1_trace.sh` and `ps1_shots.sh` run on `gametestdbg` with `SR_TRACE_KIND=gametestdbg` (their files go to
+  `build/ps1/gametestdbg/`).
+- The overlay's `[PERF]` line goes to the BIOS TTY once a second: `ds_boot.sh --keep` keeps it in
+  `build/ps1/<kind>/ds/run.log` (DuckStation's TTY logging is on). Delete `build/ps1/<kind>/ds` after.

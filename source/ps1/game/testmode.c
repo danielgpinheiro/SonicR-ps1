@@ -87,50 +87,11 @@ extern volatile uint32_t g_srPcGate; /* pc_sampler.cpp: bit 1 = a race is being 
  * common/libc/alloc.c), counted by wrapping the allocator's entry points in this kind (build.mk), and at each load of
  * the front end's overlay (ui/overlay.c): the heap in use, its break and the load's vertical blanks. Round trips leak
  * nothing when the in-use figure is the same at every return to the menus. */
-volatile uint32_t g_srHeapUsed;
+#include "platform/heapcount.h" /* g_srHeapUsed and the wrappers (P12e: shared with the debug overlay's kind) */
 volatile uint32_t g_srOvlLoads[16][4]; /* in use, break above the start, vertical blanks, course arena marks */
 volatile uint32_t g_srOvlCount;
 static uint32_t s_ovlT0;
 uint32_t sr_consoleLiveFrames(void);
-static uint32_t blockBytes(void *p) { return p ? ((uint32_t *)p)[-1] : 0; }
-#define WRAP_ALLOC(name)                                                                                              \
-    void *__real_##name(size_t n);                                                                                     \
-    void *__wrap_##name(size_t n)                                                                                      \
-    {                                                                                                                  \
-        void *p = __real_##name(n);                                                                                    \
-        g_srHeapUsed += blockBytes(p);                                                                                 \
-        return p;                                                                                                      \
-    }
-#define WRAP_FREE(name)                                                                                               \
-    void __real_##name(void *p);                                                                                       \
-    void __wrap_##name(void *p)                                                                                        \
-    {                                                                                                                  \
-        g_srHeapUsed -= blockBytes(p);                                                                                 \
-        __real_##name(p);                                                                                              \
-    }
-#define WRAP_FREE_SIZED(name)                                                                                         \
-    void __real_##name(void *p, unsigned n);                                                                           \
-    void __wrap_##name(void *p, unsigned n)                                                                            \
-    {                                                                                                                  \
-        g_srHeapUsed -= blockBytes(p);                                                                                 \
-        __real_##name(p, n);                                                                                           \
-    }
-WRAP_ALLOC(libc_malloc)
-WRAP_ALLOC(_Znwj)
-WRAP_ALLOC(_Znaj)
-WRAP_FREE(libc_free)
-WRAP_FREE(_ZdlPv)
-WRAP_FREE(_ZdaPv)
-WRAP_FREE_SIZED(_ZdlPvj)
-WRAP_FREE_SIZED(_ZdaPvj)
-void *__real_libc_realloc(void *p, size_t n);
-void *__wrap_libc_realloc(void *p, size_t n)
-{
-    const uint32_t old = blockBytes(p);
-    void *q = __real_libc_realloc(p, n);
-    if (q || !n) g_srHeapUsed = g_srHeapUsed - old + blockBytes(q);
-    return q;
-}
 extern volatile uint32_t g_srArena[][4];
 void sr_testOverlay(int done)
 {

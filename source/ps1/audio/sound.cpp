@@ -325,3 +325,12 @@ extern "C" void sr_sndFrame(void) {
     s_koffPending = 0;
     if (m) PS1SpuVoiceStop(m);
 }
+
+#if SR_DEBUG_OVERLAY
+#include "platform/debug_overlay.h"
+/* P12e: SPU RAM the effects take: SFX.BNK once loaded, and the replay clip loaded at SR_SND_CLIP_ADDR */
+extern "C" uint32_t sr_dbgSpuBytes(void)
+{
+    return (s_ready ? SR_SND_BANK_BYTES : 0u) + (s_clip >= 0 ? (uint32_t)srSndClip[s_clip].bytes : 0u);
+}
+#endif

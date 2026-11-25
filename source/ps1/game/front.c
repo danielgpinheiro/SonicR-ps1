@@ -18,6 +18,7 @@
 
 #include "game/front.h"
 #include "game/sr_console.h"
+#include "platform/debug_overlay.h"
 #include "pack_core.h"
 #include "sr_pack.h"
 #include "gen/srui.h"
@@ -259,6 +260,7 @@ static void claim(void)
     s_arenaEnd = a + room;
     if (!a || room < SCENE_AT + SCENE_ROOM) stopWith("course arena too small for", "the front end");
     sr_courseDrop();
+    SR_DBG(sr_dbgVramScene()); /* P12e: the debug overlay's VRAM map: a new scene */
     g_srFront = (struct SrFrontPrim *)a;
     s_key = (uint32_t *)(a + SR_FRONT_PRIMS * sizeof(struct SrFrontPrim));
     g_srFrontZ = (uint16_t *)(s_key + SR_FRONT_PRIMS);
@@ -1183,3 +1185,13 @@ void Draw3DModelD3D(int xOffset, int yOffset, int zBase, int angleA, int rotatio
     g_srFrontStats[5] = g_srFrontStats[5] + 1;
 
 }
+
+#if SR_DEBUG_OVERLAY
+/* P12e: the arena the front end holds: its lists and a screen's scratch (0-64 KiB, claim()) and the scene pack after
+ * them; 0 while a course has the arena */
+uint32_t sr_dbgFrontBytes(void)
+{
+    if (!g_srFront) return 0;
+    return SCENE_AT + (s_scene ? ((const struct SrPackHeader *)s_scene)->size : 0);
+}
+#endif

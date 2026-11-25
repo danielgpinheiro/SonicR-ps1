@@ -10,7 +10,7 @@
 # fiber outside race ticks (loads and menus, P11).
 # NAME is a log of tests/ps1/inputs (or "attract"; NAME@W-T under a forced weather and time of day), run with the keys
 # tools/ps1/logkeys.sh gives it (as tools/ps1/twin_suite.sh does). The script
-# writes the run (build/ps1/gametest/srtest/NAME: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT), masters the gametest disc
+# writes the run (build/ps1/<kind>/srtest/NAME: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT), masters the gametest disc
 # with it, boots it headless (tools/ps1/headless.sh), reads the check words from the RAM dump at the end
 # (source/ps1/game/testmode.c) and compares them with `trace.py ck` of the oracle's cached trace and sound log
 # (build/twin/ref/<oracle hash>; tools/ps1/twin_suite.sh --only NAME makes it when missing).
@@ -19,6 +19,9 @@
 # Exit 0 PASS, 1 FAIL, 2 setup or run problem.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
+# P12e: SR_TRACE_KIND=gametestdbg runs the log on the debug overlay's build (plan D46)
+TK=${SR_TRACE_KIND:-gametest}
+case "$TK" in gametest | gametestdbg) ;; *) echo "ps1_trace.sh: SR_TRACE_KIND is gametest or gametestdbg" >&2; exit 4 ;; esac
 NAME=${1:?usage: ps1_trace.sh NAME [--ring ROW] [--vsyncs N] [--timeout S] [--bios PATH] [--keep]}
 shift
 RING=; VSYNCS=; TIMEOUT=; KEEP=0; PROF=0; DS=0; HLARGS=()
@@ -47,7 +50,7 @@ fi
 
 # the run, as twin_suite.sh runs it (tools/ps1/logkeys.sh: the log's keys; NAME@W-T forces weather W and time of day T)
 R=$(tools/ps1/logkeys.sh "$NAME") || exit 4
-DIR=build/ps1/gametest/srtest/$NAME
+DIR=build/ps1/$TK/srtest/$NAME
 rm -rf "$DIR"; mkdir -p "$DIR"
 LOG=tests/ps1/inputs/${NAME%%@*}.txt
 {
@@ -73,7 +76,7 @@ LOG=tests/ps1/inputs/${NAME%%@*}.txt
 # P11 WP6: SR_LANG=0..4 (ENG FRE GER ITA SPA) = the front end's language from boot (pictures of each language)
 [ -n "${SR_LANG:-}" ] && echo "$SR_LANG" >"$DIR/LANG.TXT"
 
-SRTEST_DIR=$DIR tools/ps1/mkdisc.sh gametest >"$DIR/../mkdisc.log" 2>&1 || { cat "$DIR/../mkdisc.log" >&2; exit 2; }
+SRTEST_DIR=$DIR tools/ps1/mkdisc.sh $TK >"$DIR/../mkdisc.log" 2>&1 || { cat "$DIR/../mkdisc.log" >&2; exit 2; }
 
 # the run's length in game frames: its frame limit, or (a race to its finish) the oracle's last traced frame
 FRAMES=$(python3 - "$DIR/RUN.TXT" "$REF/$NAME.bin" <<'PY'
@@ -91,16 +94,16 @@ PY
 # its course again: menu_roundtrip's ten trips need about 26,000)
 [ -n "$VSYNCS" ] || VSYNCS=$(( FRAMES * 3 + 3000 + $(echo "${SR_SHOTS:-}" | tr ',' '\n' | grep -c . ) * 24 ))
 [ -n "$TIMEOUT" ] || TIMEOUT=$(( VSYNCS / 20 + 120 ))
-OUT=build/ps1/gametest/hl/trace-$NAME
+OUT=build/ps1/$TK/hl/trace-$NAME
 rm -rf "$OUT"; mkdir -p "$(dirname "$OUT")"
 if [ $DS -eq 1 ]; then
-    rm -rf build/ps1/gametest/ds
-    DS_DUMPINTERVAL=${SR_SHOTS:+8} tools/ps1/ds_boot.sh --kind gametest --no-build --fastboot --keep --frames "$VSYNCS" >"$OUT.txt" 2>&1
-    RAM=build/ps1/gametest/ds/game/ram.bin
+    rm -rf build/ps1/$TK/ds
+    DS_DUMPINTERVAL=${SR_SHOTS:+8} tools/ps1/ds_boot.sh --kind $TK --no-build --fastboot --keep --frames "$VSYNCS" >"$OUT.txt" 2>&1
+    RAM=build/ps1/$TK/ds/game/ram.bin
     [ -f "$RAM" ] || { echo "ps1_trace.sh: $NAME: no DuckStation RAM export ($OUT.txt)"; tail -3 "$OUT.txt"; exit 2; }
     mkdir -p "$OUT"
 else
-tools/ps1/headless.sh --kind gametest --no-build --frames "$VSYNCS" --capture $((VSYNCS - 1)) --ramdump \
+tools/ps1/headless.sh --kind $TK --no-build --frames "$VSYNCS" --capture $((VSYNCS - 1)) --ramdump \
     --timeout "$TIMEOUT" --out "$OUT" --watch g_srTrace:11,g_srFiber:4${SR_WATCH:+,$SR_WATCH} "${HLARGS[@]+"${HLARGS[@]}"}" \
     >"$OUT.txt" 2>&1
 ST=$?
@@ -110,7 +113,7 @@ RAM=$(ls "$OUT"/*.ram 2>/dev/null | head -1)
 fi
 
 python3 tools/ps1/trace.py ck "$REF/$NAME.bin" "$REF/$NAME.sound" "$REF/$NAME.menu" >"$OUT/ref_ck.json"
-python3 - "$NAME" "$RAM" build/ps1/gametest/sonicr.elf "$OUT/ref_ck.json" "$REF/$NAME.bin" "${RING:-}" <<'PY'
+python3 - "$NAME" "$RAM" build/ps1/$TK/sonicr.elf "$OUT/ref_ck.json" "$REF/$NAME.bin" "${RING:-}" <<'PY'
 import json, struct, subprocess, sys
 name, ram, elf, refp, reftrace, ring = sys.argv[1:7]
 sys.path.insert(0, "tools/ps1")
@@ -234,7 +237,7 @@ print(f"{name}: PASS ({rows} rows, every 8-row CRC equal, sound log {slines} lin
 PY
 RES=$?
 if [ $PROF -ge 1 ]; then
-    python3 - "$RAM" build/ps1/gametest/sonicr.elf $PROF <<'PY'
+    python3 - "$RAM" build/ps1/$TK/sonicr.elf $PROF <<'PY'
 import struct, subprocess, sys
 mem = open(sys.argv[1], "rb").read()
 syms, funcs = {}, []
@@ -275,6 +278,6 @@ for n, c in sorted(per.items(), key=lambda kv: -kv[1])[:30]:
 print("  (a 128-byte bucket is split between the functions in it, so a small function's share is approximate)")
 PY
 fi
-[ $KEEP -eq 1 ] || [ -n "${SR_SHOTS:-}" ] || [ -n "${SR_PACED:-}" ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/gametest/ds
-[ -n "${SR_SHOTS:-}${SR_PACED:-}" ] && rm -rf "$OUT" "$OUT.txt" "$DIR"   # ps1_shots.sh / ps1_perf.sh read build/ps1/gametest/ds, then delete it
+[ $KEEP -eq 1 ] || [ -n "${SR_SHOTS:-}" ] || [ -n "${SR_PACED:-}" ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/$TK/ds
+[ -n "${SR_SHOTS:-}${SR_PACED:-}" ] && rm -rf "$OUT" "$OUT.txt" "$DIR"   # ps1_shots.sh / ps1_perf.sh read build/ps1/$TK/ds, then delete it
 exit $RES

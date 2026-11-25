@@ -43,6 +43,7 @@ volatile uint32_t g_srEnvCost[3]; /* P09 WP4: drawEnvR's frames, lines summed, w
 #include "platform/arena.hh"
 #include "platform/ot.hh"
 #include "platform/perf.hh"
+#include "platform/debug_overlay.h"
 #if SR_TEST
 #include "platform/vramread.hh"
 extern volatile uint32_t g_srTestStop;
@@ -577,6 +578,9 @@ void DemoScene::frame() {
 #if SR_PERF
     m_font->chainprintf(gpu(), {{.x = 120, .y = 8}}, grey, "cpu %u gpu %u prims %u", (unsigned)g_srPerf[kPfBuildLines],
                         (unsigned)g_srPerf[kPfGpuTail], (unsigned)g_srPerf[kPfPrims]);
+#endif
+#if SR_DEBUG_OVERLAY
+    debugOverlayFrame(gpu(), (unsigned)parity); /* P12e: the debug overlay, over everything else of the frame */
 #endif
 
     g_srPerf[kPfPrims] = prims + 1; /* + the clear */

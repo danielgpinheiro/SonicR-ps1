@@ -6,6 +6,8 @@ revisions every result depends on. The plan of record and the phase briefs live 
 
 | File | What |
 |---|---|
+| `p12e-report.md` | P12e (the debug overlay, Mania's): done 2026-11-25 |
+| `debug-overlay.md` | the debug overlay (P12e, D46): the kinds, what each number counts, the toggle, the `[PERF]` line |
 | `p04b-report.md` | P04-B (the converter's racers, sound, front end; `srconv all` = the whole game): done 2026-11-22 |
 | `p09-report.md` | P09 (the look: time of day, weather, water, effects): done 2026-11-20 |
 | `p10-report.md` | P10 (audio: SPU effects, CD audio music, the replay commentary): engineering done 2026-11-20; the listening and the reserve answer are the user's |

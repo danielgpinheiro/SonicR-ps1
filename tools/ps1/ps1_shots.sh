@@ -16,6 +16,7 @@
 # scaled from 640x480 to 320x240. NAME may carry a forced condition, NAME@W-T (tools/ps1/logkeys.sh).
 set -uo pipefail
 cd "$(dirname "$0")/../.."
+TK=${SR_TRACE_KIND:-gametest} # P12e: SR_TRACE_KIND=gametestdbg takes the pictures on the debug overlay's build (ps1_trace.sh)
 REFMODE=0
 [ "${1:-}" = --ref ] && { REFMODE=1; shift; }
 NAME=${1:?usage: ps1_shots.sh [--ref] NAME ROW[,ROW...] [OUTDIR]}
@@ -48,9 +49,9 @@ PY
     REFDIR=build/oracle/runs/$TAG
     echo "ps1_shots: reference frames $FRAMES (rows $ROWS)"
 fi
-python3 tools/ps1/ps1_shots.py build/ps1/gametest/ds/game build/ps1/gametest/sonicr.elf "$NAME" "$ROWS" "$OUTDIR" \
+python3 tools/ps1/ps1_shots.py build/ps1/$TK/ds/game build/ps1/$TK/sonicr.elf "$NAME" "$ROWS" "$OUTDIR" \
     ${REFDIR:+"$REFDIR" "$FRAMES"}
 SH=$?
 [ -n "$REFDIR" ] && rm -rf "$REFDIR"
-[ -n "${SR_KEEPDS:-}" ] || rm -rf build/ps1/gametest/ds
+[ -n "${SR_KEEPDS:-}" ] || rm -rf build/ps1/$TK/ds
 [ $TR -eq 0 ] && [ $SH -eq 0 ]

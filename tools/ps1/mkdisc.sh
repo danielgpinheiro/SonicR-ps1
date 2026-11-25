@@ -1,5 +1,6 @@
 #!/bin/bash
-# Masters build/ps1/<kind>/game.bin + game.cue for one build kind (release | test | perf | game | gametest).
+# Masters build/ps1/<kind>/game.bin + game.cue for one build kind (release | test | perf | game | gametest; P12e: gamedbg,
+# gametestdbg = game / gametest with the debug overlay, plan D46).
 #
 #   tools/ps1/mkdisc.sh [KIND]
 #
@@ -18,7 +19,8 @@ cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
 KIND=${1:-release}
 case "$KIND" in release) FLAG="" ;; test) FLAG="TEST=1" ;; perf) FLAG="PERF=1" ;; game) FLAG="GAME=1" ;;
-gametest) FLAG="GAME=1 TEST=1" ;;
+gametest) FLAG="GAME=1 TEST=1" ;; gamedbg) FLAG="GAME=1 DEBUG_OVERLAY=1" ;;
+gametestdbg) FLAG="GAME=1 TEST=1 DEBUG_OVERLAY=1" ;;
 *) echo "mkdisc.sh: unknown kind $KIND" >&2; exit 4 ;; esac
 OUT=build/ps1/$KIND
 ISO=$OUT/iso
@@ -85,7 +87,7 @@ fi
 # P07 game kinds: every course and texture pack at the root (P08: the sky packs in SKY/), and the game's own files mirrored from the user's
 # install (tools/ps1/game_disc.py; the data is checked against the manifest first).
 GAMEXML=""
-case "$KIND" in game | gametest)
+case "$KIND" in game | gametest | gamedbg | gametestdbg)
     [ -f "$PACKDIR/CRS5.PAK" ] || { echo "mkdisc.sh: $KIND needs the converter's packs (srconv.py all)" >&2; exit 1; }
     tools/ps1/check_data.sh ../SonicR_Data >"$OUT/check_data.log" 2>&1 || {
         echo "mkdisc.sh: the data does not match the manifest:" >&2; tail -5 "$OUT/check_data.log" >&2; exit 1; }
@@ -152,13 +154,13 @@ case "$KIND" in game | gametest)
     # P10: the soundtrack as CD audio tracks 2-21 (tools/ps1/cdda_toc.py): MUSIC=full links the install's tracks (the
     # game kind's default), MUSIC=short the first 10 s of each (gametest's), MUSIC=none no tracks (CDDA.TOC all zero:
     # the console plays nothing); CDDA.TOC is filled by a second pass below
-    MUSIC=${MUSIC:-$([ "$KIND" = game ] && echo full || echo short)}
+    MUSIC=${MUSIC:-$([ "${KIND%dbg}" = game ] && echo full || echo short)}
     AUDIOXML=
     [ "$MUSIC" = none ] || AUDIOXML=$(python3 -I tools/ps1/cdda_toc.py tracks ../SonicR_Data "$OUT" "$MUSIC") || exit 1
     TRACKDIR=$([ "$MUSIC" = short ] && echo build/ps1/music-short || echo "$OUT/music")
     python3 -I tools/ps1/cdda_toc.py toc "" "$TRACKDIR" "$ISO/CDDA.TOC"
     # gametest: the run of tools/ps1/ps1_trace.sh (SRTEST_DIR: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT)
-    if [ "$KIND" = gametest ] && [ -n "${SRTEST_DIR:-}" ]; then
+    if [ "${KIND%dbg}" = gametest ] && [ -n "${SRTEST_DIR:-}" ]; then
         GAMEXML="$GAMEXML			<dir name=\"SRTEST\">
 "
         for f in "$SRTEST_DIR"/*; do
@@ -173,7 +175,7 @@ esac
 # P11 WP7: the game kinds' file table (tools/ps1/filetable.py), read at boot instead of the directory walk; a zero
 # placeholder of its fixed size in the first pass, filled from the image by the last one below
 TBLXML=
-case "$KIND" in game | gametest)
+case "$KIND" in game | gametest | gamedbg | gametestdbg)
     python3 -I tools/ps1/filetable.py blank "$ISO/FILES.TBL"
     TBLXML="			<file name=\"FILES.TBL\" type=\"data\" source=\"$ROOT/$ISO/FILES.TBL\" date=\"$DATE\"/>
 " ;;
