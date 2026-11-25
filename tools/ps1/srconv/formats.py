@@ -14,7 +14,7 @@ same tables, and `doc_tables()` the tables of docs/ps1/asset-format.md.
 import struct
 import zlib
 
-VERSION = 11  # 11: ring doors DOOR / DORF in the course pack (P12c, plan D44); 10: texture animations TANM / TANS in the texture pack (P12b, plan D42); 9: ground LOD page 4-bit, HUD atlas in the texture pack (P08); 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
+VERSION = 12  # 12: course-page particle frames SPRT in the course pack (P12 WP2); 11: ring doors DOOR / DORF in the course pack (P12c, plan D44); 10: texture animations TANM / TANS in the texture pack (P12b, plan D42); 9: ground LOD page 4-bit, HUD atlas in the texture pack (P08); 2: track part vertices are world positions (P05); 3: ground grid sections (P05); 4: TexRef in GP0 word order (P05 WP9); 5: decoration clusters (P05 WP9); 6: ground LOD page (P05b); 7: impostors (P05d); 8: CourseInfo.nsrcdv (P06)
 MAGIC = b"SRPK"
 SECTOR = 2048
 CRC_OFFSET = 16    # PackHeader.crc
@@ -116,6 +116,9 @@ RECORDS = {
                  "P12c: one face of a ring door: its index in PFAC (deco 0) or DFAC (deco 1); kind 0 = a quadrant "
                  "(t0 closed, t1-t3 the opening's steps 1-3 by the counter), 1 = the ring sign (t0 closed, t1 / t2 "
                  "the blink's two phases by g_animFrameCounter / 4, t3 = t0); t* index TREF"),
+    "Sprite": ("<BBBBH", ["page", "u", "v", "size", "tref"],
+               "P12 WP2: one frame of a particle on a course page (course.SPRITES): the game's page and the frame's "
+               "top-left texel (u, v), size x size texels; tref indexes TREF (its UVs and VRAM place)"),
     "TexAnim": ("<BBBBHHHH", ["desc", "steps", "first", "reserved", "dx", "dy", "w", "h"],
                 "P12b (plan D42): one piece of a texture animation (tools/ps1/srconv/texanim.py): the game's "
                 "descriptor (g_animDescTable row), its step count, its first TexAnimStep; the cell the faces sample, "
@@ -157,6 +160,7 @@ SECTIONS = {
         ("IMPX", None, "one byte per decoration: its impostor, 0xFF none (padded to 4)"),
         ("DOOR", "DoorGroup", "P12c: the ring doors' groups (absent when the course has none)"),
         ("DORF", "DoorFace", "P12c: their faces, in group order"),
+        ("SPRT", "Sprite", "P12 WP2: the particles' frames on course pages (absent when the course has none)"),
         ("ENVM", None, "P11: the results' trophies (env models 1-6, srconv envmap.trophies_section): only in the "
                        "results packs RES<n>.PAK"),
     ],

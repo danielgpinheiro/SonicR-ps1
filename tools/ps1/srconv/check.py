@@ -29,6 +29,7 @@ import txm as X
 
 COURSE_LIMIT = (561 - 35 + 18 + 2) * 1024  # plan §6; D20 (P05) added the 18 KiB, D44 (P12c, ring doors) 2 KiB
 MAX_MEAN = 1.0          # 4-bit line of texcensus.py; corner texels are compared one by one
+OK_MEAN_SPRITE = 1.0    # P12 WP2: the particles' frames on course pages (texcensus's 4-bit line)
 DOOR_MAX_MEAN = 2.0     # P12c: the ring doors' pictures may be 4-bit past that line (srconv.DOOR_LEVELS, D44)
 
 
@@ -331,6 +332,32 @@ def run(data, out):
                 bad.append(f"{dmiss} of {nd} ring door faces have no DORF row (drawn closed when the door opens)")
             if dkey or derr / max(1, dn) > DOOR_MAX_MEAN:
                 bad.append(f"ring doors {T.VARIANTS[vi]}: mean {derr / max(1, dn):.2f}, key mismatches {dkey}")
+            # P12 WP2: the particles' frames on course pages (SPRT, course.SPRITES): one row per frame in the game's order,
+            # its TexRef in TREF, every texel of the frame through VRAM equal to the game's page (key = transparent)
+            srows = F.unpack_many("Sprite", csec["SPRT"]) if "SPRT" in csec else []
+            want_s = [f["sprite"] for f in c.get("sprite_faces", ())]
+            if [(r["page"], r["u"], r["v"], r["size"]) for r in srows] != want_s:
+                bad.append(f"SPRT rows {len(srows)} differ from the course's sprite frames {len(want_s)}")
+            sn = serr = skey = 0
+            for r in srows:
+                if r["tref"] >= len(tr):
+                    bad.append(f"SPRT frame {r['page']}/{r['u']},{r['v']}: TexRef {r['tref']} past TREF ({len(tr)})")
+                    continue
+                t = tr[r["tref"]]
+                for j in range(r["size"]):
+                    for i in range(r["size"]):
+                        want = src_texel(r["page"], r["u"] + i, r["v"] + j)
+                        got = sample(v, t["tpage"], t["clut"], t["u0"] + i, t["v0"] + j)
+                        sn += 1
+                        if want == T.KEY or got == 0:
+                            skey += (want == T.KEY) != (got == 0)
+                        else:
+                            serr += T.dist2(want, to15(got)) ** 0.5
+            if srows:
+                notes.append(f"course {cid} {T.VARIANTS[vi]}: particle frames {len(srows)}, {sn} texels: mean error "
+                             f"{serr / max(1, sn):.2f}, transparency mismatches {skey}")
+                if skey or serr / max(1, sn) > OK_MEAN_SPRITE:
+                    bad.append(f"particle frames {T.VARIANTS[vi]}: mean {serr / max(1, sn):.2f}, key mismatches {skey}")
             mean = err / max(1, n)
             worst = max(worst, mean)
             notes.append(f"course {cid} {T.VARIANTS[vi]}: {n} corner texels, mean error {mean:.2f}, "

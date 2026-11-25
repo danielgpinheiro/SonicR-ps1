@@ -1,6 +1,6 @@
 # The five courses on the console (P12)
 
-Status: P12 in progress (2026-11-23): WP0 census and WP1 Radical City done; WP2–WP4 next. Brief: `PS1/docs/ports/sonic-r/execution/p12-remaining-courses.md`.
+Status: P12 in progress: WP0 census and WP1 Radical City done (2026-11-23), WP2 Reactive Factory done (2026-11-25); WP3–WP4 next. Brief: `PS1/docs/ports/sonic-r/execution/p12-remaining-courses.md`.
 
 This document lists every per-course rule of the game (`g_trackId` / `TRACK_*` branches in `source/sdl/src`) and
 where the console stands on each, then each course's data, memory and music. The course reports fill the rows
@@ -34,14 +34,15 @@ checkpoint and timing gates), `save.c`, `ghost.c`, `track_load.c` / `track_per_l
 | Pickup shadows (courses 1–4) | `hud_full.c:2215` | `game/objects.c:476` |
 | Ground particles, snow gate (not on Emerald) | `hud_full.c`, `weather.c:903` | `game/objects.c:408 / 485` |
 | Texture animations (flags, water, screens, belts: every course) | `track_anim_init.c` `RegisterAnimPolygons`, `animation.c` `TickAnimation` / `ApplyAnimationOffsets` | frames copied over the cells in VRAM when a step changes (P12b, plan D42: `tools/ps1/srconv/texanim.py`, `game/sr_course.c` `sr_courseTexAnim`); frames cut to fit VRAM (Ruin 1 of 8, Factory 1 of 16 / 2 / 4 / 8) |
+| Factory smoke: particles drawn from course page 3 (FACT03 / FAC_S_03) | `weather.c` `TickFactoryParticles` | the frames on the course's atlas pages, found through the pack's SPRT section (P12 WP2, D47; `game/objects.c` `courseSprite`) |
+| Factory: two moving emerald shadows | `hud_full.c:2193` `DrawMovingPickupShadow` | an integer port that saves and restores the height query's globals (`game/objects.c` `movingShadow`) |
+| Rotating decorations the game moves (Factory's emeralds, the bobbing boxes) | `camera_per_track.c` `AnimateTrackObjects_*`, obj[8..10] | culled and lean-tested at the live pivot (`render/world.cpp`, after `cullBits`; D47) |
 | Per-course minimap centre and scale | `hud_full.c:1800` | not drawn (the PC's minimap is off by default; P13 if wanted) |
 
 **Drawing the console lacks** (the course work packages):
 
 | Course | Rule | Game | Plan |
 |---|---|---|---|
-| 4 Factory | particles on course page 3 (smoke) | `weather.c` `TickFactoryParticles` | WP2: draw from the course page |
-| 4 Factory | two moving emerald shadows | `hud_full.c:2193` | WP2: a height query that writes no game state |
 | 5 Emerald | per-frame sine colours of every visible vertex | `render_helpers.c:505`, `TrackEmeraldRecolourObject` | WP4 |
 | 5 Emerald | particles | `weather.c` `TickEmeraldParticles` | WP4: census |
 
@@ -49,15 +50,15 @@ checkpoint and timing gates), `save.c`, `ghost.c`, `track_load.c` / `track_per_l
 
 | Course | Pack (arena 559,104 B since P12c) | Texture slots / 22 | CLUT16 used / free | TXMT entries | Heap peak, reserve (D31) | Music (CD track) |
 |---|---:|---:|---|---:|---|---|
-| 1 Resort Island | 501,760 (impostors) | 12 | 275 / 197 | 224 (cap) | 211 KiB, 10.5 % | P10 map |
-| 2 Radical City | 557,056 (full) | 11 | 181 / 291 | 224 (cap) | 211 KiB, 10.5 % | P10 map |
-| 3 Regal Ruin | 559,104 (full) | 12 | 165 / 291 | 224 (cap) | 211 KiB, 10.5 % | P10 map |
-| 4 Reactive Factory | 546,816 | 11 | 177 / 295 | 224 (cap) | 255 KiB, 8.3 % | P10 map |
-| 5 Radiant Emerald | 409,600 | 6 | 90 / 414 | none (own colours) | 255 KiB, 8.3 % | P10 map |
+| 1 Resort Island | 501,760 (impostors) | 12 | 275 / 197 | 224 (cap) | 211 KiB, 10.4 % | P10 map |
+| 2 Radical City | 557,056 (full) | 11 | 181 / 291 | 224 (cap) | 211 KiB, 10.4 % | P10 map |
+| 3 Regal Ruin | 559,104 (full) | 12 | 165 / 291 | 224 (cap) | 211 KiB, 10.4 % | P10 map |
+| 4 Reactive Factory | 546,816 | 11 | 195 / 277 | 224 (cap) | 255 KiB, 8.2 % | P10 map |
+| 5 Radiant Emerald | 409,600 | 6 | 90 / 414 | none (own colours) | 255 KiB, 8.2 % | P10 map |
 
 Every variant (normal, snow) plans without overlap (`srconv vram --map`).
 
-Reserve column: P12c's (the release heap room 425.4 KiB after the ghost cap, D43, and the 546 KiB arena, D44).
+Reserve column: P12 WP2's (the release heap room 423.4 KiB after the ghost cap, D43, the 546 KiB arena, D44, and WP2's code: the image grew one 2 KiB step).
 
 ## Ring doors (P12c, plan D44)
 
@@ -132,3 +133,61 @@ WP1 (the change is drawing only; DuckStation SCPH-101 is the timing of record). 
 
 **Music.** `cdacheck.py` PASS on race_course2: tracks [2, 5, 3, 7, 4, 21], no read cut the music, longest start
 68 vertical blanks (median 8).
+
+## Reactive Factory (WP2, 2026-11-25)
+
+**Smoke (D47).** `TickFactoryParticles` spawns two puffs a frame from course page 3 (FACT03.RAW, FAC_S_03.RAW on
+snow): 64 particles, 12 frames of 32 × 32 at u = 64 + 32 (f mod 6), v = 128 + 32 (f / 6), half blended (flags bit
+0x10). The console had no copy of that page and skipped them. The frames are grey on key green with at most 16
+colours, so the converter now packs each frame as its own 4-bit atlas cell (`srconv/course.py` `SPRITES`, exact),
+and the course pack carries a new section, SPRT (format 12: page, u, v, size, texture reference). The particle loop
+(`game/objects.c` `courseSprite`) finds the frame by containment and draws it from the atlas with its CLUT. `srconv
+check` samples every texel of the 12 frames through the planned VRAM: mean error 0.00, transparency equal; it fails
+a texture reference past TREF (the first build's bug: the SPRT list was made after TREF was packed). On the log:
+1,314–1,358 particles drawn a frame from the course page, none left on a missing page.
+
+**Moving emerald shadows.** `DrawPickupShadows` draws the two emeralds' shadows (objects 777 and 781, the emeralds
+the game moves) with `DrawMovingPickupShadow`, which queries the ground height under them. The console's
+`movingShadow` is an integer port of it (angles with `sr_atan2Steps`, the game's row maths, its depth, far and
+back-face tests) and saves and restores the five globals `QueryTerrainHeight` writes, so the logic sees nothing: the
+logs stay equal. On the log they show 41–45 frames, at most 4 pixels wide (far from the camera). Known difference,
+P08's rule for every shadow: the PC blends at alpha 0xC0 (about a quarter of the background shows), the console
+half blends.
+
+**Rotating decorations the game moves.** The clear-weather log stopped at row 1,116 (`world: a lean-path bucket
+outside the ordering table`: a decoration quad at bucket 0). The game moves the pivots (obj[8..10]) of some
+rotating decorations: Factory's emeralds travel the course, and the bobbing boxes move a little. The renderer drew
+them at the live pivot but culled them, and chose the lean loops, at the pack's pivot. An emerald next to the eye
+was taken as a far, lean-safe object. Each frame the renderer now tests again, at the live pivot, every rotating
+decoration whose pivot has moved (a 96-entry list made at bind, `World::m_rot`; Factory has 66, the most). A
+test-only record (`g_srTestBadBucket`, printed by `ps1_trace.sh`) names the bucket and the caller when the check
+fires.
+
+**Look.** Sweep over the 12 conditions at rows 500, 1,390 and 2,475 against the game's own frame (`ps1_shots.sh
+--ref`), colour error as for Radical City (mean |log| of the frame's mean colour, crop 250 × 190):
+
+| Time of day | Clear | Rain | Snow |
+|---|---:|---:|---:|
+| 0 | 0.095 | 0.028 | 0.023 |
+| 1 | 0.040 | 0.021 | 0.012 |
+| 2 | 0.095 | 0.028 | 0.023 |
+| 3 | 0.136 | 0.045 | 0.046 |
+
+The clear rows over the lake (500, 1,390) carry the difference: the water is more orange than the game's in the
+day and darker at night. This is P09's water rule (`look.md` §3), shared with every course, and left for P16's look
+pass. The smoke puffs match the game's in place and shape (row 1,390, the steam pipe).
+
+**Fit.** CRS4.PAK 546,816 B (arena 559,104), 462 texture references, CLUT16 195 / 277; `srconv vram --map` clean,
+both variants.
+
+**Cost (for P16, D33; no gate).** `SR_LOOK="far flat imp water" ps1_perf.sh race_course4`, lines per frame,
+median / 95th / worst: CPU 695 / 828 / 1,107, GPU 212 / 285 / 349, world 319 / 452 / 501, objects 103 / 115 / 133
+(the smoke); prim words up to 23,408 of 23,424; no racer face or world object dropped.
+
+**Parity.** race_course4 on DuckStation SCPH-101 at all 12 conditions and on PCSX-Redux; all 22 logs on
+DuckStation (`--ds`) and the twin (`twin_suite.sh`) PASS; `make dist` passes. The debug test kind
+(`gametestdbg`, with the test kind's counters) is the tightest build: race_course4 1.8 KiB of heap free at its
+lowest, race_course5 26.8; both run to their end. The game kinds have 51.6 KiB more.
+
+**Music.** `cdacheck.py` PASS on race_course4: tracks [2, 5, 3, 9, 4, 21], no read cut the music, longest start
+67 vertical blanks (median 9).

@@ -137,6 +137,9 @@ if stopAt:
     a = stopAt & 0x1fffff
     msg = mem[a:mem.index(b"\0", a)].decode("latin-1") if 0x10000 <= a < len(mem) else f"at {stopAt:#x}"
     print(f"{name}: FAIL the console stopped: {msg} (rows {rows}, state {done:#x})")
+    if "g_srTestBadBucket" in syms and "lean-path" in msg:
+        b = struct.unpack_from("<4i", mem, syms["g_srTestBadBucket"] & 0x1fffff)
+        print(f"  bucket {b[0]}, otLast {b[1]}, caller {b[2] & 0xffffffff:#x}, {b[3]} words")
     sys.exit(1)
 if not done & 0x100:
     print(f"{name}: FAIL the run did not end (rows {rows}, sound lines {slines}, state {done:#x}); more --vsyncs?")
@@ -207,6 +210,10 @@ if "g_srDoor" in syms:  # P12c WP2 (plan D44): the ring doors (game/sr_course.c 
           f"race frames with a door open {dr[1]}, step TexRefs written {dr[2]}; the oracle's door SFX {opened}")
     if opened and not dr[2]:  # the game opened a door: its faces must have switched
         bad.append(f"the game opened a ring door ({opened} door SFX) but no door face switched to an open step")
+if "g_srCoursePage" in syms:  # P12 WP2: particles from a course page (Factory's smoke), the moving emerald shadows
+    cp = words("g_srCoursePage", 7)
+    print(f"  course-page particles: {cp[0]} drawn (last at row {cp[3]}), {cp[2]} particles / effects on a page the "
+          f"console has not got; moving emerald shadows {cp[1]} (last at row {cp[4]}, widest {cp[5]} px at row {cp[6]})")
 if "g_srTrailGradQuads" in syms:  # P12d (plan D45): the speed-pad ribbon drawn from the strips' colours
     gq, = words("g_srTrailGradQuads", 1)
     gset, = words("g_srTrailGradSet", 1)

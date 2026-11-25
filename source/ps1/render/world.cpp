@@ -985,12 +985,18 @@ inline void linkAt(psyqo::Fragments::ChainEntry *ot, uint32_t *q, uint32_t words
 
 #if SR_TEST
 int32_t s_testOtLast; /* draw()'s otLast, for linkEasy's check */
+extern "C" volatile int32_t g_srTestBadBucket[4]; /* the bucket, otLast, the caller's return address, the words */
+volatile int32_t g_srTestBadBucket[4];
 #endif
 /* the lean loops' link: unclamped, easyZ bounds their depth. A bucket outside the table writes past it (P09: the rain
  * race's far clip took decorations past bucket 2047; the stray links reached the code and hung the console). */
 inline void linkEasy(psyqo::Fragments::ChainEntry *ot, uint32_t *q, uint32_t words, int32_t z) {
 #if SR_TEST
-    if (z < 1 || z > s_testOtLast) sr::stop("world: a lean-path bucket outside the ordering table");
+    if (z < 1 || z > s_testOtLast) {
+        g_srTestBadBucket[0] = z, g_srTestBadBucket[1] = s_testOtLast, g_srTestBadBucket[3] = (int32_t)words;
+        g_srTestBadBucket[2] = (int32_t)(uintptr_t)__builtin_return_address(0);
+        sr::stop("world: a lean-path bucket outside the ordering table");
+    }
 #endif
     linkAt(ot, q, words, z);
 }
@@ -2294,6 +2300,12 @@ void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const
 void World::buildCells() {
     m_cellsOn = false;
     const unsigned np = m_info->nparts, nd = m_decos ? m_info->ndecs : 0, n = np + nd;
+    m_nrot = 0;
+    for (unsigned k = 0; k < nd; k++)
+        if ((m_decos[k].flags & 1) && m_decos[k].radius != 0xffff) {
+            if (m_nrot == kMaxRot) sr::stop("world: more rotating decorations than kMaxRot");
+            m_rot[m_nrot++] = (uint16_t)k;
+        }
     m_objects = 0;
     int32_t lo[3] = {0x7fffffff, 0x7fffffff, 0x7fffffff}, hi[3] = {-0x7fffffff, -0x7fffffff, -0x7fffffff};
     int32_t s[4];
@@ -2563,6 +2575,26 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     uint32_t easy[kMaxCellObjects / 32] = {};
     cullBits(cull, cand, 0, nparts, m_parts, easy, x.easyZ, 2);
     if (m_decos) cullBits(cull, cand, nparts, nall, m_decos, easy, x.easyZ, 5);
+#if SR_GAME
+    /* P12 WP2: a rotating decoration the game has moved (its live pivot, obj[8..10], is not the pack's): visible and
+     * lean as tested at the live pivot. The cells and cullBits saw the pack's (Reactive Factory's emeralds travel
+     * the course: culled at the pack's pivot, one drawn by the lean loops from beside the eye took bucket 0). */
+    if (g_objectStructArray && m_decos) {
+        for (unsigned j = 0; j < m_nrot; j++) {
+            const unsigned i = m_rot[j], o = nparts + i;
+            const SrDeco &d = m_decos[i];
+            const int *go = (const int *)g_objectStructArray + o * 17;
+            const int32_t kx = go[8], ky = go[9], kz = go[10];
+            if (kx == d.kx && ky == d.ky && kz == d.kz) continue;
+            const uint32_t bit = 1u << (o & 31);
+            cand[o >> 5] &= ~bit;
+            easy[o >> 5] &= ~bit;
+            if (!objectVisible(cull, kx, ky, kz, d.radius)) continue;
+            cand[o >> 5] |= bit;
+            if (easyObject(cam, x, kx, ky, kz, d.radius * 5 / 2)) easy[o >> 5] |= bit;
+        }
+    }
+#endif
     /* the next visible object from i */
     auto next = [&](unsigned i, unsigned end) -> unsigned {
         while (i < end) {

@@ -6,7 +6,8 @@
 extern "C" {
 #endif
 
-enum { SR_PAGE_MISC00 = 0, SR_PAGE_MISC01, SR_PAGE_HUD, SR_PAGE_COUNT }; /* HUD: the HUD atlas (4-bit, clut) */
+enum { SR_PAGE_MISC00 = 0, SR_PAGE_MISC01, SR_PAGE_HUD, SR_PAGE_COURSE, SR_PAGE_COUNT };
+/* HUD: the HUD atlas (4-bit, clut); COURSE (P12 WP2): a course page's frame in the course atlas, tpage and clut given */
 enum { SR_BLEND_NONE = 0, SR_BLEND_HALF = 1, SR_BLEND_ADD = 2, SR_BLEND_HALF2X = 3, SR_BLEND_GRAD = 4 };
 /* HALF2X: half, texel x 2. GRAD (P12d, plan D45): the speed-pad ribbon, an untextured half-blended Gouraud quad from
  * the strips' corner colours (sky_gradient.c g_srTrailGrad); u0 = the strip (0-7), the other UV fields unused */
@@ -18,12 +19,15 @@ struct SrQuad {
     int32_t depth; /* camera depth, world units (the ordering bucket) */
     uint8_t u0, v0, u1, v1;
     uint8_t page, blend;
-    uint16_t clut; /* SR_PAGE_HUD: its region's CLUT attribute */
+    uint16_t clut;  /* SR_PAGE_HUD, SR_PAGE_COURSE: the CLUT attribute */
+    uint16_t tpage; /* SR_PAGE_COURSE: the texpage attribute (the frame's TexRef) */
 };
 
 struct SrObjStats {
     uint32_t rings, chasers, effects, effectsOtherPage, footprints, pickupShadows, racerShadows, splashes, precip;
     uint32_t charSprites, items, shields, trails; /* P09 WP5: the racers' attached sprites */
+    uint32_t coursePage, movingShadows; /* P12 WP2: particles drawn from a course page, Factory's emerald shadows */
+    uint32_t movingShadowSize;          /* P12 WP2: the widest of them this frame, pixels */
 };
 
 /* the quads to draw this frame -> count (at most max); farDepth8 = far in world units */

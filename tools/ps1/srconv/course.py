@@ -36,6 +36,23 @@ MODE2 = {
     5: [0x33E],
 }
 RUIN_PITCH = (0x31D, 0x3EE)
+# P12 WP2: course-page sprites the game's particles draw (weather.c), per course: (page, u, v, columns, rows, size).
+# Reactive Factory's smoke (TickFactoryParticles: tpage 3, frame f at u 64 + 32 (f % 6), v 128 + 32 (f / 6), 12
+# frames of 32 x 32): no track face samples those cells, so they join the texture blocks as faces of their own (one
+# block a frame) and the course pack's SPRT table gives the console each frame's TexRef
+SPRITES = {4: [(3, 64, 128, 6, 2, 32)]}
+
+
+def sprite_faces(cid):
+    """-> the faces of the course's particle frames, in frame order (they join the blocks: all_faces)"""
+    out = []
+    for page, u0, v0, cols, rows, n in SPRITES.get(cid, ()):
+        for k in range(cols * rows):
+            u, v = u0 + n * (k % cols), v0 + n * (k // cols)
+            # UV bytes: odd end bytes (u + n - 1) are the end edge u + n (edge()), so corners() gives u .. u + n - 1
+            out.append({"page": page, "uv": [(u, v), (u + n - 1, v), (u + n - 1, v + n - 1), (u, v + n - 1)],
+                        "sprite": (page, u, v, n)})
+    return out
 
 
 class Rd:
@@ -184,7 +201,8 @@ def parse(data, cid):
                 pos += [a, b_, -c]
     return {"id": cid, "name": name, "parts": parts, "decs": decs, "subs": subs, "pos_counts": counts,
             "pos": pos, "short_entries": len(short_entries), "ter": open(find(data, rter), "rb").read(),
-            "map": open(find(data, rmap), "rb").read() if rmap else None, "ai": ai_memory(data, cid)}
+            "map": open(find(data, rmap), "rb").read() if rmap else None, "ai": ai_memory(data, cid),
+            "sprite_faces": sprite_faces(cid)}
 
 
 def ai_memory(data, cid):
@@ -237,6 +255,8 @@ def all_faces(c):
     # P12c (plan D44): the ring doors' open pictures (doors.step_faces): they join the blocks, the pack never draws
     # them as faces
     yield from c.get("door_faces", ())
+    # P12 WP2: the particles' frames on course pages (sprite_faces)
+    yield from c.get("sprite_faces", ())
 
 
 def blocks(c):

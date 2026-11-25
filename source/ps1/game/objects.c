@@ -25,9 +25,11 @@
  * The fog fade is left out (the console's far cut is nearer, 60 %).
  */
 #include "gen/srhud.h"
+#include "sr_pack.h" /* gen/srpack.h with C11 static_assert; sr_courseSection */
 #include "game/objects.h"
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
+#include "ter_types.h"
 #include "collect_effect.h"
 #include "sr_imath.h"
 
@@ -40,6 +42,10 @@ extern int g_renderStateBlock[];         /* globals_extra.c: slot in use (SrFram
 extern int g_footShadowCtrl[];
 extern int g_footShadowVerts[];
 extern int g_pickupShadowVerts[];
+/* P12 WP2: the game's terrain query (ground_collision.c) with the
+ * globals it writes, which the emerald shadows save and restore */
+extern int QueryTerrainHeight(int worldX, int worldZ, int minY);
+extern int s_hitSurfaceIdx, s_hitEdgeIdx, s_hitSurfaceLayer, g_qtSurfIdx, g_qtEdgeIdx;
 
 /* hud_full.c s_pickupShadow*: (visibility offset in the object array, buffer index), per course */
 typedef struct { int visOff; int bufIdx; } PickupShadowItem;
@@ -313,6 +319,110 @@ static int racerShadow(const Player *player, int farDepth8, struct SrQuad *o)
     return 1;
 }
 
+/* P12 WP2: a particle frame on a course page (the course pack's SPRT, tools/ps1/srconv/course.py SPRITES: Reactive
+ * Factory's smoke, tpage 3) -> its TexRef in the course atlas and the frame's source rectangle; 0 when the course has
+ * no such frame. The tables are looked up once a frame (s_sprtGen) */
+static int s_sprtGen;
+static const struct SrSprite *s_sprt;
+static const struct SrTexRef *s_sprtRef;
+static unsigned s_sprtN, s_sprtRefN;
+
+static const struct SrTexRef *courseSprite(unsigned page, unsigned u, unsigned v, int *su, int *sv, int *ss)
+{
+    if (!s_sprtGen) {
+        uint32_t a = 0, b = 0;
+        s_sprt = (const struct SrSprite *)sr_courseSection(SRPK_ID('S', 'P', 'R', 'T'), &a);
+        s_sprtRef = (const struct SrTexRef *)sr_courseSection(SRPK_ID('T', 'R', 'E', 'F'), &b);
+        s_sprtN = s_sprt && s_sprtRef ? a / sizeof(*s_sprt) : 0, s_sprtRefN = b / sizeof(*s_sprtRef);
+        s_sprtGen = 1;
+    }
+    for (unsigned i = 0; i < s_sprtN; i++) {
+        const struct SrSprite *e = &s_sprt[i];
+        if (e->page == page && u >= e->u && u < (unsigned)e->u + e->size && v >= e->v && v < (unsigned)e->v + e->size &&
+            e->tref < s_sprtRefN) {
+            *su = e->u, *sv = e->v, *ss = e->size;
+            return &s_sprtRef[e->tref];
+        }
+    }
+    return 0;
+}
+
+/* P12 WP2: hud_full.c DrawMovingPickupShadow (Reactive Factory's two moving emeralds): the disc laid on the ground
+ * under (x, z): the game's terrain query (its height and the face's normal), two angles from the normal (the C
+ * spelling, sr_atan2Steps), the game's integer matrices, depths, culls (behind, its far test, all corners off one
+ * edge, back face), depth bias 16, alpha 0x80 = half blend; past 0.9 of the far distance the PC's fog alpha is 0.
+ * QueryTerrainHeight writes the collision's scratch globals: they are saved and restored, so the game's state is
+ * unchanged (the PC writes them from its drawing; the twin and the logs show the game never reads them stale) */
+static int movingShadow(int worldX, int worldY, int worldZ, int scale, int farDepth8, struct SrQuad *o)
+{
+    const int k0 = s_hitSurfaceIdx, k1 = s_hitEdgeIdx, k2 = s_hitSurfaceLayer, k3 = g_qtSurfIdx, k4 = g_qtEdgeIdx;
+    const int height = -QueryTerrainHeight(worldX, worldZ, -worldY);
+    int normX = 0, normY = 0x1000, normZ = 0;
+    if (height != 0) {
+        const TerSurface *surf = (const TerSurface *)g_trackSurfaceData + g_qtSurfIdx;
+        const TerFace *face = &((const TerFace *)g_terFaceTable)[surf->faceBase + g_qtEdgeIdx];
+        normX = face->normalX, normY = -face->normalY, normZ = face->normalZ;
+    }
+    s_hitSurfaceIdx = k0, s_hitEdgeIdx = k1, s_hitSurfaceLayer = k2, g_qtSurfIdx = k3, g_qtEdgeIdx = k4;
+    const int iAngle = (((sr_atan2Steps(normZ, normY, SR_ANG_C)) << 4) >> 4) & 0xFFF;
+    const int angleComp = 0xFFF - iAngle;
+    const int cosA = g_cosTable[angleComp] >> 2, sinA = g_sinTable[angleComp] >> 2;
+    const int pitchComp = (normY * cosA - sinA * normZ) / 4096;
+    const int cosI = g_cosTable[iAngle] >> 2, sinI = g_sinTable[iAngle] >> 2;
+    const int iAngle2 = (((sr_atan2Steps(normX, pitchComp, SR_ANG_C)) << 4) >> 4) & 0xFFF;
+    const int angle2Comp = 0xFFF - iAngle2;
+    const int cos0 = g_cosTable[0] >> 2, sinB = g_sinTable[angle2Comp] >> 2, cosB = g_cosTable[angle2Comp] >> 2;
+    const int r0 = (cos0 * cosB) / 4096, r2 = (cos0 * sinB) / 4096;
+    const int rowA_0 = (cosI * r2) / 4096, rowA_1 = r0, rowA_2 = (sinI * r2) / 4096;
+    const int rowB_2 = (cos0 * cosI) / 4096; /* rowB_0 = rowB_1 = 0 */
+    const int dX = (worldX - g_camOrientX) / 4096, dY = (height - g_camOrientY) / 4096, dZ = (worldZ - g_camOrientZ) / 4096;
+    const int *vm = g_viewMtx;
+    const int fwd_x = (rowA_1 * vm[0] + rowA_0 * vm[4] + rowA_2 * vm[8]) / 4096;
+    const int fwd_y = (rowA_1 * vm[1] + rowA_0 * vm[5] + rowA_2 * vm[9]) / 4096;
+    const int fwd_z = (rowA_0 * vm[2] + rowA_1 * vm[6] + rowA_2 * vm[10]) / 4096; /* the game's own order */
+    const int up_x = (rowB_2 * vm[8]) / 4096, up_y = (rowB_2 * vm[9]) / 4096, up_z = (rowB_2 * vm[10]) / 4096;
+    const int ctr_x = (dY * vm[4] + dX * vm[0] + dZ * vm[8]) / 4096;
+    const int ctr_y = (dX * vm[1] + dY * vm[5] + dZ * vm[9]) / 4096;
+    const int ctr_z = (dX * vm[2] + dY * vm[6] + dZ * vm[10]) / 4096;
+    /* corners (-fwd + up), (+fwd + up), (+fwd - up), (-fwd - up): u 0 / 32, v 48 / 80 of MISC00 */
+    static const int8_t cf[4] = {-1, 1, 1, -1}, cu[4] = {1, 1, -1, -1};
+    int d[4], sx[4], sy[4];
+    for (int k = 0; k < 4; k++) {
+        const int f = cf[k] * scale, u = cu[k] * scale;
+        d[k] = (f * fwd_z + u * up_z + (ctr_z << 12)) / 4096;
+        if (d[k] < 1) return 0;
+    }
+    const int far8 = g_farClipDepth << 3;
+    if (((d[0] + d[2]) >> 4) + 0xC > g_farClipDepth) return 0;
+    for (int k = 0; k < 4; k++) {
+        if (d[k] > farDepth8) return 0;
+        const int f = cf[k] * scale, u = cu[k] * scale;
+        const int vx = (f * fwd_x + u * up_x + (ctr_x << 12)) / 4096, vy = (f * fwd_y + u * up_y + (ctr_y << 12)) / 4096;
+        sx[k] = 160 + (256 * vx) / d[k], sy[k] = 120 - (256 * vy) / d[k];
+    }
+    int l = 0, r = 0, t = 0, b = 0;
+    for (int k = 0; k < 4; k++) l += sx[k] < 0, r += sx[k] > 319, t += sy[k] < 0, b += sy[k] > 239;
+    if (l == 4 || r == 4 || t == 4 || b == 4) return 0;
+    const int cross1 = (sx[2] - sx[1]) * (sy[0] - sy[1]), cross2 = (sy[2] - sy[1]) * (sx[0] - sx[1]);
+    if ((g_mirrorMode ? cross2 - cross1 : cross1 - cross2) < 0) return 0;
+    int sum = 0;
+    for (int k = 0; k < 4; k++) {
+        d[k] = d[k] - 0x10 < 1 ? 1 : d[k] - 0x10;
+        sum += d[k];
+    }
+    if ((sum >> 2) * 10 > far8 * 9) return 0; /* the PC's fog alpha reaches 0 at 0.9 of the far distance */
+    int x0 = sx[0], x1 = sx[0], y0 = sy[0], y1 = sy[0];
+    for (int k = 1; k < 4; k++)
+        x0 = sx[k] < x0 ? sx[k] : x0, x1 = sx[k] > x1 ? sx[k] : x1, y0 = sy[k] < y0 ? sy[k] : y0, y1 = sy[k] > y1 ? sy[k] : y1;
+    if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
+    static const int8_t gpu[4] = {0, 1, 3, 2};
+    for (int k = 0; k < 4; k++) o->x[k] = (int16_t)sx[gpu[k]], o->y[k] = (int16_t)sy[gpu[k]];
+    o->depth = sum >> 2;
+    o->u0 = 0, o->u1 = 31, o->v0 = 48, o->v1 = 79;
+    o->page = SR_PAGE_MISC00, o->blend = SR_BLEND_HALF;
+    return 1;
+}
+
 /* hud_full.c DrawGroundParticlesD3D: a ground quad at y = 0 (the game's), each corner culled by depth, no back face
  * cull, all corners off one edge dropped; depth + 16; texels (224 .. 255, 32 (age / 2) ..) of the ICON01 composite,
  * i.e. the HUD atlas's splash regions; colour 0x80FFFFFF: half blended */
@@ -346,6 +456,8 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
     int n = 0;
     st->rings = st->chasers = st->effects = st->effectsOtherPage = st->footprints = st->pickupShadows = st->racerShadows = 0;
     st->splashes = st->precip = st->charSprites = st->items = st->shields = st->trails = 0;
+    st->coursePage = st->movingShadows = st->movingShadowSize = 0;
+    s_sprtGen = 0; /* the course pack's SPRT / TREF: looked up again on the first course-page particle this frame */
     /* rings */
     if (g_objectStructArray && g_ringSpawnArray && g_raceType != RACE_TIMEATTACK && g_raceSubMode != SUBMODE_TAG) {
         const int *obj = (const int *)g_objectStructArray;
@@ -403,8 +515,11 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
         const OtherParticle *p = &g_particleArray[i];
         if (!p->active || !p->lifetime) continue;
         int page;
+        const struct SrTexRef *ct = 0;
+        int cu = 0, cv = 0, cs = 0;
         if (p->tpage == (unsigned char)g_tpageCharBase) page = SR_PAGE_MISC00;
         else if (p->tpage == (unsigned char)g_tpagePlayfield2) page = SR_PAGE_MISC01;
+        else if ((ct = courseSprite(p->tpage, p->uvX, p->uvY, &cu, &cv, &cs)) != 0) page = SR_PAGE_COURSE;
         else {
             st->effectsOtherPage++;
             continue;
@@ -414,6 +529,15 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
         int u1 = p->uvX + p->uvStep - 1, v1 = p->uvY + p->uvStep - 1;
         u1 = u1 < 0 ? 0 : u1 > 255 ? 255 : u1, v1 = v1 < 0 ? 0 : v1 > 255 ? 255 : v1;
         o->u0 = p->uvX, o->v0 = p->uvY, o->u1 = (uint8_t)u1, o->v1 = (uint8_t)v1;
+        if (ct) {
+            /* P12 WP2: the frame's place in the course atlas (its TexRef: slot 0 = its top-left texel), the
+             * particle's rectangle kept inside the frame */
+            const int du1 = u1 - cu < cs - 1 ? u1 - cu : cs - 1, dv1 = v1 - cv < cs - 1 ? v1 - cv : cs - 1;
+            o->u0 = (uint8_t)(ct->u0 + (p->uvX - cu)), o->v0 = (uint8_t)(ct->v0 + (p->uvY - cv));
+            o->u1 = (uint8_t)(ct->u0 + du1), o->v1 = (uint8_t)(ct->v0 + dv1);
+            o->clut = ct->clut, o->tpage = ct->tpage;
+            st->coursePage++;
+        }
         o->page = (uint8_t)page;
         o->blend = (p->flags & 0x20) ? SR_BLEND_ADD : (p->flags & 0x10) ? SR_BLEND_HALF : SR_BLEND_NONE;
         n++;
@@ -489,7 +613,23 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
         const Player *pl = &g_playerBase[i];
         if ((pl->yOffset == 0 || pl->yOffset == 0x60000) && racerShadow(pl, farDepth8, &out[n])) n++, st->racerShadows++;
     }
-    /* pickup shadows (Resort Island .. Reactive Factory), then footprints (outside the post-race camera) */
+    /* pickup shadows (Resort Island .. Reactive Factory), then footprints (outside the post-race camera). Reactive
+     * Factory's two emeralds move (a scripted arc): DrawPickupShadows lays their shadows on the ground every frame,
+     * before the baked ones (objects 777 and 781: X / Y / Z / visibility at 0xCE84.. and 0xCF94..) */
+    if (g_objectStructArray && g_trackId == TRACK_REACTIVE_FACTORY) {
+        static const int at[2] = {0xCE84, 0xCF94};
+        for (int k = 0; k < 2 && n < max; k++) {
+            const char *obj = (const char *)g_objectStructArray + at[k];
+            if (*(const short *)(obj + 12) == -1) continue;
+            if (movingShadow(*(const int *)obj << 12, (*(const int *)(obj + 4) + 0x20) << 12, *(const int *)(obj + 8) << 12,
+                             0x20, farDepth8, &out[n])) {
+                const int w = out[n].x[1] - out[n].x[0] > out[n].x[0] - out[n].x[1] ? out[n].x[1] - out[n].x[0]
+                                                                                     : out[n].x[0] - out[n].x[1];
+                if ((uint32_t)w > st->movingShadowSize) st->movingShadowSize = (uint32_t)w;
+                n++, st->movingShadows++;
+            }
+        }
+    }
     if (g_objectStructArray && g_trackId >= 1 && g_trackId <= 4) {
         for (const PickupShadowItem *it = kShTables[g_trackId]; it->visOff != -1 && n < max; it++) {
             if (*(const short *)((const char *)g_objectStructArray + it->visOff + 2) == -1) continue;

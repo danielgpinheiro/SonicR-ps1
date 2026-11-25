@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define SRPK_VERSION 11
+#define SRPK_VERSION 12
 #define SRPK_MAGIC 0x4b505253u /* 'SRPK' */
 #define SRPK_SECTOR 2048
 #define SRPK_KIND_COURSE 1
@@ -330,6 +330,16 @@ struct SrDoorFace {
 };
 static_assert(sizeof(struct SrDoorFace) == 12, "SrDoorFace");
 
+/* P12 WP2: one frame of a particle on a course page (course.SPRITES): the game's page and the frame's top-left texel (u, v), size x size texels; tref indexes TREF (its UVs and VRAM place) */
+struct SrSprite {
+    uint8_t page;
+    uint8_t u;
+    uint8_t v;
+    uint8_t size;
+    uint16_t tref;
+};
+static_assert(sizeof(struct SrSprite) == 6, "SrSprite");
+
 /* P12b (plan D42): one piece of a texture animation (tools/ps1/srconv/texanim.py): the game's descriptor (g_animDescTable row), its step count, its first TexAnimStep; the cell the faces sample, w x h halfwords at (dx, dy), which the console overwrites with the step's frame when the step changes */
 struct SrTexAnim {
     uint8_t desc;
@@ -364,8 +374,8 @@ struct SrSkyInfo {
 static_assert(sizeof(struct SrSkyInfo) == 12, "SrSkyInfo");
 
 /* Section ids of each kind in file order (a pack may leave one out, never reorder them). */
-#define SRPK_NSEC_COURSE 26
-static const uint32_t srpkSectionsCourse[26] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('T', 'X', 'M', 'T'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X'), SRPK_ID('D', 'O', 'O', 'R'), SRPK_ID('D', 'O', 'R', 'F'), SRPK_ID('E', 'N', 'V', 'M')};
+#define SRPK_NSEC_COURSE 27
+static const uint32_t srpkSectionsCourse[27] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('P', 'A', 'R', 'T'), SRPK_ID('P', 'V', 'T', 'X'), SRPK_ID('P', 'F', 'A', 'C'), SRPK_ID('D', 'E', 'C', 'O'), SRPK_ID('D', 'V', 'T', 'X'), SRPK_ID('D', 'F', 'A', 'C'), SRPK_ID('D', 'C', 'L', 'U'), SRPK_ID('T', 'R', 'E', 'F'), SRPK_ID('S', 'U', 'B', 'S'), SRPK_ID('P', 'O', 'S', 'N'), SRPK_ID('T', 'E', 'R', 'R'), SRPK_ID('T', 'M', 'A', 'P'), SRPK_ID('A', 'I', 'D', 'T'), SRPK_ID('G', 'R', 'I', 'D'), SRPK_ID('G', 'V', 'I', 'S'), SRPK_ID('G', 'T', 'R', 'F'), SRPK_ID('G', 'L', 'O', 'D'), SRPK_ID('T', 'X', 'M', 'T'), SRPK_ID('I', 'M', 'P', 'I'), SRPK_ID('I', 'M', 'P', 'O'), SRPK_ID('I', 'M', 'P', 'V'), SRPK_ID('I', 'M', 'P', 'X'), SRPK_ID('D', 'O', 'O', 'R'), SRPK_ID('D', 'O', 'R', 'F'), SRPK_ID('S', 'P', 'R', 'T'), SRPK_ID('E', 'N', 'V', 'M')};
 #define SRPK_NSEC_TEX 6
 static const uint32_t srpkSectionsTex[6] = {SRPK_ID('I', 'N', 'F', 'O'), SRPK_ID('R', 'E', 'C', 'T'), SRPK_ID('P', 'I', 'X', 'L'), SRPK_ID('K', 'E', 'Y', 'M'), SRPK_ID('T', 'A', 'N', 'M'), SRPK_ID('T', 'A', 'N', 'S')};
 #define SRPK_NSEC_CHAR 7

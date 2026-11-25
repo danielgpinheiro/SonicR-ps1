@@ -226,6 +226,9 @@ def course_pack(c, lay, extra=()):
             ts += [closed] * (4 - len(ts))
             dfaces.append({"face": at, "kind": e["kind"], "deco": 1 if e["where"] == "deco" else 0,
                            "t0": ts[0], "t1": ts[1], "t2": ts[2], "t3": ts[3]})
+    # P12 WP2: the particles' frames on course pages (course.SPRITES); their TexRefs join TREF (before it is packed)
+    sprt = [{"page": f["sprite"][0], "u": f["sprite"][1], "v": f["sprite"][2], "size": f["sprite"][3],
+             "tref": tref(f)} for f in c.get("sprite_faces", ())]
     for n, v in (("parts", len(parts)), ("part vertices", len(pv)), ("part faces", len(pf)),
                  ("decoration vertices", len(dv)), ("decoration faces", len(df)), ("texrefs", len(trefs))):
         if v > 65535:
@@ -262,6 +265,7 @@ def course_pack(c, lay, extra=()):
         n = len(txm["tables"][0])
         secs.append(("TXMT", n.to_bytes(4, "little") + b"".join(bytes(e) for t in txm["tables"] for e in t)))
     door = [("DOOR", F.pack_many("DoorGroup", dgroups)), ("DORF", F.pack_many("DoorFace", dfaces))] if dgroups else []
+    door += [("SPRT", F.pack_many("Sprite", sprt))] if sprt else []
     secs += [e for e in extra if e[0] != "ENVM"] + door + [e for e in extra if e[0] == "ENVM"]
     blob = F.build(F.KIND_COURSE, secs)
     stats = {"size": len(blob), "sections": {s: len(b) for s, b in secs}, "flat_faces": flat,

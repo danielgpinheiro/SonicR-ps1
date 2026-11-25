@@ -118,6 +118,11 @@ class World {
     uint16_t m_cellStart[kCells * kCells + 1] = {};
     uint16_t m_cellIdx[kMaxCellObjects] = {};
     int32_t m_cellSphere[kCells * kCells][4] = {}; /* x, y, z, radius (world units) */
+    /* The rotating decorations (P12 WP2): the game moves some pivots (Reactive Factory's emeralds, the bobbing
+     * boxes), so the cells and cullBits, which see the pack's pivot, are corrected at the live one each frame. */
+    static constexpr unsigned kMaxRot = 96;
+    uint16_t m_rot[kMaxRot] = {};
+    unsigned m_nrot = 0;
     bool m_sky = false;
     uint32_t m_skyTpage = 0, m_skyClut = 0; /* GP0 texpage attribute and CLUT word, in the high halves */
     uint32_t m_skyColour = 0, m_fillColour = 0; /* GP0 colours: texel (0, 0); texel (0, 0) x the water fill tint */

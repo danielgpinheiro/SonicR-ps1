@@ -17,6 +17,11 @@ volatile uint32_t g_srObjStats[10]; /* rings, chasers, effects, effects on anoth
 #if SR_TEST
 /* P12d: speed-pad ribbon quads drawn from the strips' colours (SR_BLEND_GRAD), over a run */
 volatile uint32_t g_srTrailGradQuads;
+/* P12 WP2: over a run, particles drawn from a course page (Reactive Factory's smoke), the moving emerald shadows, and
+ * particles / effects on a page the console has not got (g_srObjStats[3] is the same count); then the trace row of the
+ * last frame with each of the first two */
+volatile uint32_t g_srCoursePage[7]; /* + [3] / [4]: the trace row of the last course-page particle / moving shadow;
+                                     * [5] / [6]: the widest moving shadow (pixels) and its row */
 /* P09 WP5: the racers' attached sprites over a run (character sprites, items, shields, ribbon segments), and the
  * trace row of the last one of each (testmode.c g_srTrace[3] = rows written) */
 volatile uint32_t g_srAttachTotals[8];
@@ -26,8 +31,9 @@ extern "C" volatile uint32_t g_srTrace[];
 namespace sr {
 
 namespace {
-constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7), (704 / 64) | (1 << 4), SR_HUD_ATLAS_TPAGE};
-constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6, 0};
+constexpr uint32_t kTpage[SR_PAGE_COUNT] = {(576 / 64) | (1 << 4) | (1 << 7), (704 / 64) | (1 << 4), SR_HUD_ATLAS_TPAGE,
+                                            0};
+constexpr uint32_t kClut[SR_PAGE_COUNT] = {508u << 6, 507u << 6, 0, 0};
 inline uint32_t xy(int x, int y) { return (uint32_t)(x & 0xffff) | ((uint32_t)y << 16); }
 /* SR_BLEND_GRAD: a corner's colour = the strip's 5-bit entry + 1/2 (the PC's ADD_SIGNED white), 0 -> 128, 31 -> 255 */
 inline uint32_t gradColour(const unsigned char *c) {
@@ -72,12 +78,14 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
             const uint32_t abr = o.blend == SR_BLEND_ADD ? 1u : 0u;
             q[1] = ((0x2cu | semi) << 24) | (o.blend == SR_BLEND_HALF2X ? 0xffffffu : 0x808080u);
             q[2] = xy(o.x[0], o.y[0]);
-            const uint32_t clut = o.page == SR_PAGE_MISC01 ? kClut[o.page] | ((o.v0 >> 6) * 4 + (o.u0 >> 6))
-                                  : o.page == SR_PAGE_HUD  ? o.clut
-                                                           : kClut[o.page];
+            const uint32_t clut = o.page == SR_PAGE_MISC01                          ? kClut[o.page] | ((o.v0 >> 6) * 4 + (o.u0 >> 6))
+                                  : o.page == SR_PAGE_HUD || o.page == SR_PAGE_COURSE ? o.clut
+                                                                                      : kClut[o.page];
+            /* SR_PAGE_COURSE (P12 WP2): a frame in the course atlas, its TexRef's texpage (the blend bits replaced) */
+            const uint32_t tpage = o.page == SR_PAGE_COURSE ? (o.tpage & ~(3u << 5)) : kTpage[o.page];
             q[3] = o.u0 | (uint32_t)o.v0 << 8 | clut << 16;
             q[4] = xy(o.x[1], o.y[1]);
-            q[5] = o.u1 | (uint32_t)o.v0 << 8 | (kTpage[o.page] | abr << 5) << 16;
+            q[5] = o.u1 | (uint32_t)o.v0 << 8 | (tpage | abr << 5) << 16;
             q[6] = xy(o.x[2], o.y[2]);
             q[7] = o.u0 | (uint32_t)o.v1 << 8;
             q[8] = xy(o.x[3], o.y[3]);
@@ -98,6 +106,11 @@ unsigned drawQuads(const SrQuad *b, int n, const SrObjStats &st, psyqo::Fragment
     g_srObjStats[8] = st.racerShadows;
     g_srObjStats[9] = st.splashes;
 #if SR_TEST
+    g_srCoursePage[0] = g_srCoursePage[0] + st.coursePage, g_srCoursePage[1] = g_srCoursePage[1] + st.movingShadows;
+    g_srCoursePage[2] = g_srCoursePage[2] + st.effectsOtherPage;
+    if (st.coursePage) g_srCoursePage[3] = g_srTrace[3];
+    if (st.movingShadows) g_srCoursePage[4] = g_srTrace[3];
+    if (st.movingShadowSize > g_srCoursePage[5]) g_srCoursePage[5] = st.movingShadowSize, g_srCoursePage[6] = g_srTrace[3];
     const uint32_t a[4] = {st.charSprites, st.items, st.shields, st.trails};
     for (int k = 0; k < 4; k++)
         if (a[k]) g_srAttachTotals[k] = g_srAttachTotals[k] + a[k], g_srAttachTotals[4 + k] = g_srTrace[3];

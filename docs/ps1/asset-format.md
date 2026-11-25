@@ -417,6 +417,16 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `t2` | `uint16_t` |
 | `t3` | `uint16_t` |
 
+**Sprite** (6 bytes) — P12 WP2: one frame of a particle on a course page (course.SPRITES): the game's page and the frame's top-left texel (u, v), size x size texels; tref indexes TREF (its UVs and VRAM place)
+
+| Field | Type |
+|---|---|
+| `page` | `uint8_t` |
+| `u` | `uint8_t` |
+| `v` | `uint8_t` |
+| `size` | `uint8_t` |
+| `tref` | `uint16_t` |
+
 **TexAnim** (12 bytes) — P12b (plan D42): one piece of a texture animation (tools/ps1/srconv/texanim.py): the game's descriptor (g_animDescTable row), its step count, its first TexAnimStep; the cell the faces sample, w x h halfwords at (dx, dy), which the console overwrites with the step's frame when the step changes
 
 | Field | Type |
@@ -479,6 +489,7 @@ with the system slot reserved, the shared sets of P04-B have at least 10 free sl
 | `IMPX` | bytes | one byte per decoration: its impostor, 0xFF none (padded to 4) |
 | `DOOR` | DoorGroup | P12c: the ring doors' groups (absent when the course has none) |
 | `DORF` | DoorFace | P12c: their faces, in group order |
+| `SPRT` | Sprite | P12 WP2: the particles' frames on course pages (absent when the course has none) |
 | `ENVM` | bytes | P11: the results' trophies (env models 1-6, srconv envmap.trophies_section): only in the results packs RES<n>.PAK |
 
 **Sections of a texture pack (kind 2)**
