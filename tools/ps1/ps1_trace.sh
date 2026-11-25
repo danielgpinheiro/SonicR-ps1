@@ -113,9 +113,9 @@ RAM=$(ls "$OUT"/*.ram 2>/dev/null | head -1)
 fi
 
 python3 tools/ps1/trace.py ck "$REF/$NAME.bin" "$REF/$NAME.sound" "$REF/$NAME.menu" >"$OUT/ref_ck.json"
-python3 - "$NAME" "$RAM" build/ps1/$TK/sonicr.elf "$OUT/ref_ck.json" "$REF/$NAME.bin" "${RING:-}" <<'PY'
-import json, struct, subprocess, sys
-name, ram, elf, refp, reftrace, ring = sys.argv[1:7]
+python3 - "$NAME" "$RAM" build/ps1/$TK/sonicr.elf "$OUT/ref_ck.json" "$REF/$NAME.bin" "${RING:-}" "$REF/$NAME.save" <<'PY'
+import json, os, struct, subprocess, sys
+name, ram, elf, refp, reftrace, ring, refsave = sys.argv[1:8]
 sys.path.insert(0, "tools/ps1")
 import trace as tr
 mem = open(ram, "rb").read()
@@ -209,6 +209,13 @@ if "g_srBalloon" in syms:  # P13 WP4 (plan D34): the Balloon mode's balloons (ga
               f"shadows), faces dropped {bl[3]}, last at row {bl[4]}")
     if bl[3]:
         bad.append(f"{bl[3]} balloon face(s) dropped (SR_LIT_QUADS or the primitive buffer)")
+if os.path.exists(refsave):  # P13 WP2: the save block (unlocks, Grand Prix tables, times) = the oracle's at its stop
+    sv = open(refsave, "rb").read()
+    a = syms["g_saveBlock"] & 0x1fffff
+    if mem[a:a + len(sv)] != sv:
+        k = next(i for i in range(0, len(sv), 4) if mem[a + i:a + i + 4] != sv[i:i + 4])
+        bad.append(f"save block differs from the oracle's at int {k // 4} "
+                   f"(console {struct.unpack_from('<i', mem, a + k)[0]}, oracle {struct.unpack_from('<i', sv, k)[0]})")
 if "g_srHudMiss" in syms:  # P13 WP4: every HUD piece the game asked for had its page or atlas region (game/hud.c)
     hm, = words("g_srHudMiss", 1)
     if hm:

@@ -48,6 +48,12 @@ written), `JOYSTICK.INF`, ghosts, and `BIN/DEMOS/<COURSE>2.DEM` when a replay is
 | `seed=N` | reseed `Random()` when a race loop begins |
 | `weather=0..2`, `tod=0..3` | override weather (clear, rain, snow) and time of day after the game chose them, before the course loads |
 | `autopilot=1`, `path=FILE`, `lookahead=N`, `deadband=N` | autopilot for player 1 (below) |
+| `targets=I,J,…`, `detour=N`, `reach=N`, `balloons=1`, `chase=1`, `jump=P:a-b[,c-d]`, `tjump=N`, `autopilot_from=F`, `approach=I` | P13 WP0 autopilot modes (host only; `source/sdl/oracle/bot.c`'s header): objects to collect, the balloons, chasing the racers not yet tagged (Tag), ability presses, jumping near a target, a prefix that drives before frame F, the line index where the first target is driven to. A log recorded with them replays as plain pad words |
+| `warp=T:OBJ[,T:OBJ…]`, `warp=T:@R` | P13 WP2 (plan D50), a **test aid**, not play: at trace row T, before the logic step, player 0 stands on object OBJ of `g_objectStructArray` (a Sonic Token, an emerald) and two steps later where it was; `@R` = racer R's place, kept. Applied alike by the oracle, the twin and gametest (`oracle/trace.c` `oracle_warp`), so a log with it stays in its `# keys:` line. Only `gp_tokens` uses it: the autopilot reaches 2 of Resort Island's 5 tokens and loses the challenge race by 15 steps |
+
+At its stop the oracle also writes `save.bin` (P13 WP2): `g_saveBlock` (2,216 bytes: unlock tables, the Grand Prix
+tables, times). The twin suite keeps it with the references (`build/twin/ref/<hash>/<log>.save`) and compares the
+twin's; `ps1_trace.sh` compares the console's `g_saveBlock` in its last RAM dump.
 
 ## Input script
 

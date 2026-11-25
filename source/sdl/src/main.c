@@ -1421,6 +1421,9 @@ race_start:
             ReadInput();
         }
 
+#ifdef SONICR_ORACLE
+        oracle_warp(); /* P13 WP2: the warp= test key (no-op without it) */
+#endif
         UpdateGameLogic();
 #ifdef SONICR_ORACLE
         oracle_trace_tick();

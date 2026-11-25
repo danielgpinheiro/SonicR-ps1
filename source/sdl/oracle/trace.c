@@ -197,6 +197,40 @@ void oracle_trace_flush(void)
     if (c->stop_at_finish && g_demoMode == DEMO_NONE && g_raceFinished != 0) s_sawFinish = 1;
 }
 
+/* P13 WP2 (plan D50): the warp= key. The trigger test (camera_per_track.c) compares the object's X / Y / Z (+0x20 ..
+ * +0x28) with posX >> 12, (charHeight - posY) >> 12, posZ >> 12: the player is put exactly there, and given back its
+ * own position two steps later (its speed and state are left alone); T:@R copies racer R's position and keeps it */
+void oracle_warp(void)
+{
+    static int32_t saved[3];
+    static long back = -1;
+    const OracleCfg *c = oracle_cfg();
+    if (!c->nwarp || !g_playerBase || !g_objectStructArray) return;
+    Player *p = &g_playerBase[0];
+    if ((long)s_tick == back) {
+        p->posX = saved[0], p->posY = saved[1], p->posZ = saved[2];
+        oracle_log("warp: row %ld: player 0 back at (%d, %d, %d)\n", back, saved[0] >> 12, saved[1] >> 12,
+                   saved[2] >> 12);
+        back = -1;
+    }
+    for (int i = 0; i < c->nwarp; i++) {
+        if (c->warpTick[i] != (long)s_tick) continue;
+        if (c->warpObj[i] < 0) { /* T:@R: racer R's place, kept */
+            const Player *r = &g_playerBase[-1 - c->warpObj[i]];
+            p->posX = r->posX, p->posY = r->posY, p->posZ = r->posZ;
+            oracle_log("warp: row %ld: player 0 on racer %d at (%d, %d, %d)\n", (long)s_tick, -1 - c->warpObj[i],
+                       r->posX >> 12, r->posY >> 12, r->posZ >> 12);
+            continue;
+        }
+        const char *o = (const char *)g_objectStructArray + c->warpObj[i] * 0x44;
+        const int x = *(const int *)(o + 0x20), y = *(const int *)(o + 0x24), z = *(const int *)(o + 0x28);
+        saved[0] = p->posX, saved[1] = p->posY, saved[2] = p->posZ;
+        p->posX = x << 12, p->posZ = z << 12, p->posY = g_modelMeta[p->charId].charHeight - (y << 12);
+        back = (long)s_tick + 2;
+        oracle_log("warp: row %ld: player 0 on object 0x%X at (%d, %d, %d)\n", (long)s_tick, c->warpObj[i], x, y, z);
+    }
+}
+
 void oracle_trace_tick(void)
 {
     open_files();

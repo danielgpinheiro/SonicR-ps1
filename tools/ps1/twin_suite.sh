@@ -63,7 +63,7 @@ run() { # binary-kind name unlock keys
         tools/ps1/oracle.sh --tag "$tag" $u --timeout 900 -- trace=t.bin $keys >/dev/null 2>&1
         local st=$?
         [ $st -eq 0 ] && cp "build/oracle/runs/$tag/t.bin" "$REF/$n.bin" && cp "build/oracle/runs/$tag/sound.log" "$REF/$n.sound" \
-            && cp "build/oracle/runs/$tag/menu.log" "$REF/$n.menu"
+            && cp "build/oracle/runs/$tag/menu.log" "$REF/$n.menu" && cp "build/oracle/runs/$tag/save.bin" "$REF/$n.save"
         rm -rf "build/oracle/runs/$tag"
         return $st
     fi
@@ -76,7 +76,7 @@ for kind in ref twin; do
     for row in "${LOGS[@]}"; do
         IFS='|' read -r n u keys <<<"$row"
         want "$n" || continue
-        [ "$kind" = ref ] && [ -s "$REF/$n.bin" ] && [ -f "$REF/$n.sound" ] && [ -f "$REF/$n.menu" ] && continue
+        [ "$kind" = ref ] && [ -s "$REF/$n.bin" ] && [ -f "$REF/$n.sound" ] && [ -f "$REF/$n.menu" ] && [ -f "$REF/$n.save" ] && continue
         while [ "$(jobs -rp | wc -l)" -ge "$JOBS" ]; do sleep 0.2; done
         run $kind "$n" "$u" "$keys" &
     done
@@ -101,6 +101,10 @@ for row in "${LOGS[@]}"; do
     # P11: and the menu log (the selection state by frame)
     if ! cmp -s "$REF/$n.menu" "build/oracle/runs/twin-twin-${n//@/.}/menu.log"; then
         echo "$n: FAIL menu log: $(diff "$REF/$n.menu" "build/oracle/runs/twin-twin-${n//@/.}/menu.log" | sed -n 2p)"; FAIL=1; continue
+    fi
+    # P13 WP2: and the save block at the stop (unlocks, Grand Prix tables, times)
+    if ! cmp -s "$REF/$n.save" "build/oracle/runs/twin-twin-${n//@/.}/save.bin"; then
+        echo "$n: FAIL save block: $(cmp "$REF/$n.save" "build/oracle/runs/twin-twin-${n//@/.}/save.bin" 2>&1 | head -1)"; FAIL=1; continue
     fi
     # every integer-maths call was compared with the oracle's expression in the run (twin/imath_twin.c)
     im=$(grep -h '^imath: atan2' "build/oracle/runs/twin-twin-${n//@/.}/stdout.txt" | sed 's/^imath: //; s/, 0 differ//')

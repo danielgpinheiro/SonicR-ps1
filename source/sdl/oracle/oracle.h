@@ -28,6 +28,13 @@ typedef struct {
     int lookahead, deadband;
     char census[ORACLE_PATH];      /* per-tick draw census (CSV) */
     int far_pct;            /* scale the course's far distance (percent; 0 = unchanged) */
+    /* P13 WP2 (plan D50): warp=T:OBJ[,T:OBJ...] = at trace row T, before the logic step, player 0 stands on object OBJ
+     * (g_objectStructArray: a Sonic Token, an emerald), and two steps later where it was; T:@R = player 0 takes racer
+     * R's place for good (the challenge race the autopilot loses by a few steps). A test aid for the unlock path the
+     * autopilot cannot reach: the oracle, the twin and gametest apply it alike (trace.c oracle_warp) */
+    int nwarp;
+    long warpTick[8];
+    int warpObj[8];
 #ifndef SONICR_PS1_CONSOLE
     /* P13 WP0 autopilot modes (bot.c; host only) */
     char targets[256];      /* object indices (g_objectStructArray) to detour through: tokens, emeralds */
@@ -57,6 +64,7 @@ void oracle_race_setup(void);                 /* before a course is loaded (main
 void oracle_menu_watch(void);                 /* once per frame: menu.log on state changes */
 void oracle_race_begin(void);                 /* a race loop starts (main.c) */
 void oracle_trace_tick(void);                 /* once per race logic step (trace.c) */
+void oracle_warp(void);                       /* before each race logic step: the warp= key (trace.c) */
 void oracle_trace_flush(void);                /* the frame of the last tick was drawn */
 void oracle_trace_close(void);
 int oracle_in_race(void);

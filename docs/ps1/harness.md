@@ -203,3 +203,20 @@ command). `build/ps1/dist/` and the three build directories' images stay. The in
   `build/ps1/gametestdbg/`).
 - The overlay's `[PERF]` line goes to the BIOS TTY once a second: `ds_boot.sh --keep` keeps it in
   `build/ps1/<kind>/ds/run.log` (DuckStation's TTY logging is on). Delete `build/ps1/<kind>/ds` after.
+
+## P13 additions (roster and modes)
+
+- `ps1_trace.sh` fails a run, besides the trace, sound log and menu log, on:
+  - `g_srMenuFrameMiss`: character select asked a menu racer pack (`CHMn.PAK`) for a frame it does not hold;
+  - `g_srHudMiss`: a HUD piece with no page or no ICON01 atlas region (`game/hud.c`);
+  - a dropped balloon face (`g_srBalloon[3]`: `SR_LIT_QUADS` or the primitive buffer). The `balloons:` line gives
+    balloons drawn, faces, the most faces in a frame, ground shadows;
+  - the save block: the console's `g_saveBlock` at the end of the run against the oracle's `save.bin`
+    (`build/twin/ref/<hash>/<log>.save`), with the first int that differs.
+- `tools/ps1/record_race.sh`: `UNLOCKED=1`, `CHAR=K`, `TA=1`, `SUB=0..3` (Time Attack normal / reverse / balloon /
+  tag), `REVERSE=1`, `RACER=R`, `DELAY=D`; the autopilot keys after OUT (`docs/ps1/oracle-fields.md`).
+- `tools/ps1/route.py`: searches, with the oracle, for a detour from the AI racers' lines that collects given objects
+  (candidate line points at the object's height, jump patterns `tjump=300`, `tjump=150`, none). It found 2 of Resort
+  Island's 5 tokens and none of the Chaos Emeralds; `gp_tokens` uses the `warp=` test aid instead (plan D50).
+- `tools/ps1/menu_script.py ta --sub S`: Time Attack normal / reverse / balloon / tag.
+- The Options' Game page is item 5 of the main options list (five Downs from Times): the difficulty is its first item.

@@ -206,6 +206,15 @@ const OracleCfg *oracle_cfg(void)
         else if (!strcmp(k, "lookahead")) s_cfg.lookahead = atoi(v);
         else if (!strcmp(k, "deadband")) s_cfg.deadband = atoi(v);
         else if (!strcmp(k, "stop_at_finish")) s_cfg.stop_at_finish = atoi(v);
+        else if (!strcmp(k, "warp")) {
+            for (char *e = (char *)v; *e && s_cfg.nwarp < 8;) {
+                s_cfg.warpTick[s_cfg.nwarp] = strtol(e, &e, 10);
+                if (*e != ':') { fprintf(stderr, "oracle: warp= wants TICK:OBJ[,TICK:OBJ...]\n"); exit(2); }
+                if (e[1] == '@') s_cfg.warpObj[s_cfg.nwarp++] = -1 - (int)strtol(e + 2, &e, 10); /* T:@R = racer R */
+                else s_cfg.warpObj[s_cfg.nwarp++] = (int)strtol(e + 1, &e, 0);
+                if (*e == ',') e++;
+            }
+        }
 #ifndef SONICR_PS1_CONSOLE
         else if (!strcmp(k, "targets")) copy_str(s_cfg.targets, sizeof(s_cfg.targets), v);
         else if (!strcmp(k, "detour")) s_cfg.detour = atoi(v);
@@ -282,6 +291,14 @@ void oracle_exit(int status, const char *why)
         fclose(s_record);
     }
     if (s_soundLog) fclose(s_soundLog);
+#ifndef SONICR_PS1_CONSOLE
+    { /* P13 WP2: the save block at the stop (unlocks, Grand Prix tables, times), compared with the twin's and the
+       * console's (tools/ps1/twin_suite.sh, ps1_trace.sh) */
+        extern int g_saveBlock[554];
+        FILE *sv = s_cfg.out[0] ? out_open("save.bin", "wb") : NULL;
+        if (sv) fwrite(g_saveBlock, sizeof g_saveBlock, 1, sv), fclose(sv);
+    }
+#endif
     if (s_log) fclose(s_log);
     /* _Exit: the game's atexit handler (settings save) is part of a normal
      * quit, not of a reference run that stops at a chosen frame. */
