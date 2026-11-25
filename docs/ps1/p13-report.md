@@ -125,5 +125,13 @@ and P12e (room 425.4 → 415.3 KiB) plus P13's 8.2 KiB. The `gametestdbg` peaks 
 - **Two-player demos and split screen:** P15. The ghost's 2-byte ticks and the save block are P14's inputs. 30 fps on
   every course: P16.
 
-**The licensed disc** (`gamedbg`, the user's standing order since P12e): `~/Files/Sonic R PS1 DEV (<commit>)/`. Its
-commit and hashes are in the WP5 commit message and in plan 77's P13 row.
+**Release image:** `make dist` builds `build/ps1/dist/game.bin` (`b2109727…`).
+
+**The licensed disc** (the `gamedbg` kind, with the debug overlay; port `aa9da4f7`):
+`~/Files/Sonic R PS1 DEV (aa9da4f7)/` (`SonicR.bin` + `.cue`, `SHA256SUMS`; image `39f5332b…`).
+- Sectors 0–11 carry `data/LICENSE.DAT` (subheaders and user data equal). Beyond them, 59 sectors differ from the
+  unlicensed master, each in at most 14 user-data bytes: the directories' recording times, which mkpsxiso stamps.
+- It boots through SCPH-101 with the full BIOS intro to the attract race: 19 checks pass, 0 fail, no CRC, stack or
+  guard fault.
+- `ds_boot.sh` PASSes at 24,120 frames. At 24,000, 24,030, 24,060 and 24,210 its last-frame sample falls on one of the
+  attract race's slow frames (3 vertical blanks; about 2,100 of 10,250), as in P12 and P12c. 30 fps is P16's.
