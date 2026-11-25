@@ -206,6 +206,16 @@ const OracleCfg *oracle_cfg(void)
         else if (!strcmp(k, "lookahead")) s_cfg.lookahead = atoi(v);
         else if (!strcmp(k, "deadband")) s_cfg.deadband = atoi(v);
         else if (!strcmp(k, "stop_at_finish")) s_cfg.stop_at_finish = atoi(v);
+#ifndef SONICR_PS1_CONSOLE
+        else if (!strcmp(k, "targets")) copy_str(s_cfg.targets, sizeof(s_cfg.targets), v);
+        else if (!strcmp(k, "detour")) s_cfg.detour = atoi(v);
+        else if (!strcmp(k, "reach")) s_cfg.reach = atoi(v);
+        else if (!strcmp(k, "balloons")) s_cfg.balloons = atoi(v);
+        else if (!strcmp(k, "chase")) s_cfg.chase = atoi(v);
+        else if (!strcmp(k, "jump")) copy_str(s_cfg.jump, sizeof(s_cfg.jump), v);
+        else if (!strcmp(k, "autopilot_from")) s_cfg.from = atol(v);
+        else if (!strcmp(k, "approach")) s_cfg.approach = atoi(v) + 1;
+#endif
         else {
             fprintf(stderr, "oracle: unknown run-file key '%s'\n", k);
             exit(2);

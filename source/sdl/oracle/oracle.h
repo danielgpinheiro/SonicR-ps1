@@ -28,6 +28,15 @@ typedef struct {
     int lookahead, deadband;
     char census[ORACLE_PATH];      /* per-tick draw census (CSV) */
     int far_pct;            /* scale the course's far distance (percent; 0 = unchanged) */
+#ifndef SONICR_PS1_CONSOLE
+    /* P13 WP0 autopilot modes (bot.c; host only) */
+    char targets[256];      /* object indices (g_objectStructArray) to detour through: tokens, emeralds */
+    int detour, reach;      /* detour radius, reach distance (world units) */
+    int balloons, chase;    /* 1 = steer to the nearest balloon / the nearest untagged racer */
+    char jump[64];          /* ability presses: "P:a-b[,c-d]" = jump held at those race frames mod P */
+    long from;              /* the autopilot starts at this frame (an input prefix drives before it) */
+    int approach;           /* 1 + the line index where the first target is driven to directly (0 = unset) */
+#endif
 } OracleCfg;
 
 const OracleCfg *oracle_cfg(void);            /* reads the run file on first use */

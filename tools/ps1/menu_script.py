@@ -2,7 +2,8 @@
 """Input script that drives the front end from boot into a Grand Prix race.
 
   menu_script.py gp --course N [--char-presses K]   > script.txt
-  menu_script.py ta --course N [--char-presses K]   > script.txt   (P11 WP5: the same into a Time Attack race, normal)
+  menu_script.py ta --course N [--char-presses K] [--sub S] [--delay D]   > script.txt   (P11 WP5: the same into a Time Attack
+                                                    race; P13: S = 0 normal, 1 reverse, 2 balloon, 3 tag)
   menu_script.py tour                               > script.txt   (P11: every in-scope menu screen, then a race)
   menu_script.py roundtrip N                        > script.txt   (P11: N x Grand Prix race -> pause -> quit)
 
@@ -61,11 +62,19 @@ def roundtrip(count):
     return out, c + 200
 
 
-def gp(course, char_presses, ta=False):
-    if ta:  # mode select: Right to Time Attack, Jump; the Time Attack menu: Jump on Normal
-        out = ["# front end: title -> Time Attack -> Normal -> character -> course", f"400 4 {START:04x}",
-               f"500 4 {RIGHT:04x}", f"540 4 {JUMP:04x}", f"760 4 {JUMP:04x}"]
-        f = 820
+SUBS = ("Normal", "Reverse", "Balloon", "Tag")
+
+
+def gp(course, char_presses, ta=False, sub=0):
+    if ta:  # mode select: Right to Time Attack, Jump; the Time Attack menu: Right to the sub-mode, Jump
+        out = [f"# front end: title -> Time Attack -> {SUBS[sub]} -> character -> course", f"400 4 {START:04x}",
+               f"500 4 {RIGHT:04x}", f"540 4 {JUMP:04x}"]
+        f = 760
+        for _ in range(sub):
+            out.append(f"{f} 4 {RIGHT:04x}")
+            f += 40
+        out.append(f"{f} 4 {JUMP:04x}")
+        f += 60
     else:
         out = ["# front end: title -> Grand Prix -> character -> course", f"400 4 {START:04x}", f"500 4 {JUMP:04x}"]
         f = 560
@@ -90,19 +99,28 @@ def main(argv):
         print(__doc__)
         return 64
     args = argv[2:]
-    course, presses = 1, 0
+    course, presses, sub, delay = 1, 0, 0, 0
     while args:
         if args[0] == "--course":
             course = int(args[1])
         elif args[0] == "--char-presses":
             presses = int(args[1])
+        elif args[0] == "--delay":   # P13: every press D frames later (the race's Random() draws differ)
+            delay = int(args[1])
+        elif args[0] == "--sub" and argv[1] == "ta":
+            sub = int(args[1])
         else:
             print(__doc__)
             return 64
         args = args[2:]
     if not 1 <= course <= 5:
         sys.exit("course must be 1..5")
-    print("\n".join(gp(course, presses, argv[1] == "ta")))
+    if not 0 <= sub <= 3:
+        sys.exit("sub must be 0..3")
+    out = gp(course, presses, argv[1] == "ta", sub)
+    if delay:
+        out = [ln if ln.startswith("#") else f"{int(ln.split()[0]) + delay} {ln.split(' ', 1)[1]}" for ln in out]
+    print("\n".join(out))
     return 0
 
 
