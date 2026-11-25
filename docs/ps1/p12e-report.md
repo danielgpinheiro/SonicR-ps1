@@ -90,4 +90,9 @@ Sonic R's own:
 
 ## Release
 
-The licensed disc is built after this commit (the next one records it).
+- `make dist` builds the release image (`84a7a8d0…`, stamp `4a9bf1d4`); the release kind has no overlay.
+- **The licensed disc**, from now on the debug build (the Mania rule; "without debug" gives the plain game disc):
+  `gamedbg`, port `4a9bf1d4`, in `~/Files/Sonic R PS1 DEV (4a9bf1d4)/` (`SonicR.bin` + `.cue`, `SHA256SUMS`; image
+  `c1bcf853…`).
+  - Sectors 0–11 carry `data/LICENSE.DAT` (subheaders and user data equal).
+  - It boots through SCPH-101 with the full BIOS intro to the attract race at 24,060 frames: 19 checks pass, 0 fail.
