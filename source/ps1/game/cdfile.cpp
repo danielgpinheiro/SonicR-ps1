@@ -10,6 +10,7 @@
 #include <psyqo/xprintf.h>
 
 #include "game/sr_console.h"
+#include "platform/cdread.hh"
 #include "srbuild.h"
 #include "platform/arena.hh"
 #include "platform/irq_guard.hh"
@@ -77,7 +78,7 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
     for (int attempt = 0;; attempt++) {
         volatile bool done = false, ok = false;
         g_ps1CdGameRead = 1; /* platform/irq_guard.cpp: a stray INT2 before the read's Pause is dropped */
-        g_ps1CDRom->readSectors(lba, count, dst, [&done, &ok](bool success) {
+        sr_cdReadSectors(lba, count, dst, [&done, &ok](bool success) {
             g_ps1CdGameRead = 0;
             ok = success;
             done = true;

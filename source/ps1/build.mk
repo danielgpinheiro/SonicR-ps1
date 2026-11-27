@@ -21,7 +21,8 @@ platform/arena.cpp \
 platform/irq_guard.cpp \
 platform/pad.cpp \
 platform/perf.cpp \
-platform/stack.cpp
+platform/stack.cpp \
+platform/cdread.cpp
 
 # Test-only files are not even compiled into the other kinds.
 ifneq ($(filter test gametest,$(BKIND)),)

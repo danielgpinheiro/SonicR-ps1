@@ -204,6 +204,7 @@ python3 tools/ps1/srcard.py format|raw|fill|list|check|extract IMAGE [NAME OUT [
 CARD1=card.mcd CARD2=card.mcd tools/ps1/ps1_trace.sh NAME [--ds]   # P14: a run with a card in slot 1 / slot 2 (SR_CARD_MODE=N asserts the probe's mode)
 SR_CARD_TEST=W|R|C|D|F tools/ps1/ps1_trace.sh gp_tokens|basic_idle   # P14 gametest hooks: slot 0 write/read-back, damaged slot, drop-oldest, a write failing after 4 sectors (a card-state run whose save block legitimately differs takes SR_SAVE_CARD=1)
 tools/ps1/ps1_shots.sh --ref NAME fFRAME[,fFRAME...] [OUTDIR]   # P15: a menu/attract picture by the game's frame (menus have no trace row), the oracle's own frame beside it; [SR_LANG=0..4]
+SR_SWEEP_TIMES=0 tools/ps1/full_sweep.sh [COURSE...]   # P16: every course x weather x time of day, a lap paced on DuckStation (the timing of record), one table in build/ps1/sweep/TABLE.md; waits for the shared DuckStation (SR_SWEEP_WAIT)
 ```
 
 P13 (`docs/ps1/modes.md`): every log run also compares the save block (`g_saveBlock`) with the oracle's `save.bin`, and
