@@ -45,7 +45,9 @@ void sr::cardProbe() {
         if (e != Error::OK) return;
 #if SR_TEST
         if (sr_cardTimingRequested()) {
-            static const FS::Icon icon = {1, {}, {}};
+            static const FS::Icon icon =
+#include "save/icon.inc"
+            ;
             static uint8_t bytes[7936]; // complete first block minus title and icon frames
             constexpr char name[] = "BAHBRW-00009TEST";
             bool exists = false;

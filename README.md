@@ -48,3 +48,5 @@ by chrispypixels, reduced to a 48 × 36, 16-colour sprite (`source/ps1/gen/srloa
 `tools/ps1/loadicon.py`). Thanks for the art.
 
 If you sell this, I hope all the bad things in life happen to you and only to you.
+
+The PS1 memory card icon uses the [Sonic R artwork](https://www.steamgriddb.com/icon/168) by its [SteamGridDB contributor](https://www.steamgriddb.com/profile/76561198309108992).
