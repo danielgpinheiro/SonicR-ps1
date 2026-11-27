@@ -5,7 +5,6 @@
 #include <stdlib.h>
 #include <string.h>
 #define LZFX_HLOG 10
-#define LZFX_LOCAL_TABLE 1
 #include "../../dc/src/lzfx.h"
 
 enum { SLOT = 2216, SLOTS = 10 + 10 * SLOT, GHOST = 11276, BUDGET = 20480, INDEX = 88 };
@@ -33,7 +32,7 @@ static int pack(const void *data, unsigned n, void *out) {
 }
 static int unpack(const void *src, unsigned n, void *out, unsigned cap) {
     struct Chunk h;
-    if (n < sizeof(h)) return -1;
+    if (n <= sizeof(h)) return -1;
     memcpy(&h, src, sizeof(h));
     n -= sizeof(h);
     if (!h.raw || h.raw > cap) return -1;
@@ -111,7 +110,8 @@ static void removeGhost(int idx) {
     ghostBytes -= len;
 }
 static int saveGhost(struct Handle *h) {
-    if (h->used < 12 || (unsigned)h->used != 12 + 2 * ((uint32_t *)h->bytes)[2]) return 0;
+    if (h->used < 12 || ((uint32_t *)h->bytes)[2] > (GHOST-12)/2 ||
+        (unsigned)h->used != 12 + 2 * ((uint32_t *)h->bytes)[2]) return 0;
     lastGhost = h->index;
     memcpy(lastHeader, h->bytes, 12);
     if (sr_cardMode == CardRamGhosts) return 1;

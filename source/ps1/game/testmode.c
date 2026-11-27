@@ -113,6 +113,14 @@ static void heapMark(void)
     if (used > g_srHeapPeak) g_srHeapPeak = used;
 }
 
+/* Transient heap break while a card operation has outstanding sectors. */
+volatile uint32_t g_srCardHeapPeak;
+void sr_markCardHeap(void)
+{
+    uint32_t bytes = (uintptr_t)libc_heap_end() - (uintptr_t)libc_heap_start();
+    if (bytes > g_srCardHeapPeak) g_srCardHeapPeak = bytes;
+}
+
 /* ---- the sink device ---- */
 enum { kSinkTrace = 1, kSinkSound, kSinkMenu, kSinkOther };
 static struct {
@@ -269,11 +277,68 @@ static long sinkWrite(void *h, const void *buf, long n)
 static const sr_fdev kSink = {sinkOpen, NULL, sinkWrite, NULL};
 
 /* ---- the run ---- */
+extern int sr_testGameSlot(int write);
+int sr_cardFailAfter;
+static char cardAction;
+/* These menu functions live in FRONT.OVL, just like the normal Load/Save screen. */
+static int __attribute__((noinline)) __wrap_sr_testSlot(int write)
+{
+    extern void sr_frontOverlay(void);
+    sr_frontOverlay();
+    return sr_testGameSlot(write);
+}
+static void cardRoundTrip(int *status)
+{
+    extern int g_saveBlock[554], g_srUiLang, g_optMusicVolume;
+    extern void sr_frontOverlay(void), SaveGameSettings(void), SavePadTypesImpl(void);
+    extern int LoadGameSettings(void);
+    sr_frontOverlay();
+    if (cardAction == 'D' || cardAction == 'F') {
+        if (cardAction == 'F') sr_cardFailAfter = 4;
+        /* Three incompressible recordings exceed the Dreamcast bundle budget. */
+        for (int i = 0; i < (cardAction == 'F' ? 1 : 3); ++i) {
+            char path[] = "GHOST/G00.GHO";
+            path[8] += i;
+            FILE *f = fopen(path, "wb");
+            if (!f) { *status = 14; return; }
+            uint32_t header[3] = {1000 + i, 300, 4000};
+            fwrite(header, sizeof(header), 1, f);
+            uint32_t seed = i + 1;
+            for (int j = 0; j < 4000; ++j) {
+                seed = seed*1664525u + 1013904223u;
+                uint16_t v = seed >> 16;
+                fwrite(&v, sizeof(v), 1, f);
+            }
+            fclose(f);
+        }
+    } else if (cardAction == 'C') {
+        FILE *f = fopen("SAVE/R01.SAV", "rb");
+        if (f) { fclose(f); *status = 15; }
+    } else if (cardAction == 'W') {
+        g_srUiLang = 2;
+        g_optMusicVolume = 3;
+        SaveGameSettings();
+        SavePadTypesImpl();
+        if (!__wrap_sr_testSlot(1)) *status = 10;
+    } else {
+        int expect[554];
+        FILE *f = fopen("SRTEST/EXPECT.BIN", "rb");
+        if (!f || fread(expect, sizeof(expect), 1, f) != 1) *status = 11;
+        if (f) fclose(f);
+        memset(g_saveBlock, 0, sizeof(g_saveBlock));
+        if (!__wrap_sr_testSlot(0) || memcmp(expect, g_saveBlock, sizeof(expect))) *status = 12;
+        g_srUiLang = g_optMusicVolume = -1;
+        LoadGameSettings();
+        if (g_srUiLang != 2 || g_optMusicVolume != 3) *status = 13;
+    }
+}
+
 static void endRun(int status)
 {
     g_srPcGate &= ~2u;
     logCheckpoints(&s_snd, 1L << 30); /* the checkpoints after the last line */
     logCheckpoints(&s_menu, 1L << 30);
+    if (cardAction) cardRoundTrip(&status);
     heapMark();
     g_srTrace[kTrDone] = 0x100u | (uint32_t)(status & 0xff);
     for (;;) sr_consoleYield();
@@ -302,6 +367,7 @@ int sr_testMain(int argc, char *argv[])
     sr_setExitHandler(endRun);
     sr_stdioAddDevice(&kSink);
     sr_setEnv(env);
+    if (readSmall("SRTEST/CARDTEST.TXT", ring, sizeof(ring)) > 0) cardAction = ring[0];
     if (readSmall("SRTEST/RING.TXT", ring, sizeof(ring)) > 0) g_srTrace[kTrRingAt] = (uint32_t)atoi(ring);
     if (readSmall("SRTEST/PROF.TXT", ring, sizeof(ring)) >= 0) {
         extern volatile uint32_t g_srPcWant;

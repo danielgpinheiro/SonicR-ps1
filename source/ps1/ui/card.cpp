@@ -9,7 +9,7 @@ namespace {
 #include "ui/card_font.inc"
 const char *const messages[5][9] = {
     {"Saving. Do not remove the memory card.", "Loading memory card.", "Free space on the memory card.",
-     "Memory card data is damaged.", "Memory card access failed.", "No memory card. Progress cannot be saved.",
+     "Memory card data is damaged.", "Memory card access failed.", "No memory card.\nProgress cannot be saved.",
      "Saving requires a formatted card\nwith 3 free blocks.", "Ghosts need 3 more free blocks.\nThe last ghost stays in memory.", "Press START to continue."},
     {"Sauvegarde. Ne retirez pas la carte.", "Lecture de la carte mémoire.", "Libérez de la place sur la carte.",
      "Données de carte endommagées.", "Accès à la carte impossible.", "Aucune carte. Sauvegarde impossible.",

@@ -1,6 +1,7 @@
 # Sonic R memory card
 
-Status: P14 WP0 measured on PCSX-Redux and DuckStation SCPH-101 (2026-11-26).
+Status: P14 done 2026-11-27; WP0 measured on PCSX-Redux and DuckStation SCPH-101 (2026-11-26), the
+implemented scheme below is what shipped.
 
 The Dreamcast device in `source/dc/src/save_vmu.c` collects the game's file writes on close. The PS1 names below come from the P14 brief. Each file has its own BIOS title and uses the Sonic R icon.
 
@@ -17,7 +18,13 @@ The VMU payload begins with two little-endian 32-bit words, the original byte co
 
 At the workspace SDK pin, `psyqo/src/memory-card-filesystem.cpp` (`Op::WriteFile`) makes the old file's blocks available for the new chain. Under space pressure its data writes can overwrite the live payload. Even when the two chains are disjoint, the directory commit deletes the old entries before publishing the new head. Losing power in that interval can leave neither generation accessible by name. The CRC detects damaged bytes and cannot restore them.
 
-A port-side staging file must keep the old generation reachable through verification of its successor. This requires spare blocks for one complete replacement and a boot recovery rule for a staged generation. If the spare space is unavailable, preserve the existing generation and refuse the update.
+**Implemented (D55):** each card file has two generations, its name and the same name with a trailing `2`, and a
+20-byte `SRMC` header (magic, version, kind, generation, length, CRC-32). The writer fills the generation that is
+not the newest, reads it back through the filesystem as an independent verify, then deletes the predecessor (so
+one complete replacement of spare blocks is the requirement); a failed verify or a pulled card leaves the newest
+generation whole. The boot reads both names, keeps the highest generation whose name, kind, length and CRC check
+out, and treats a damaged one as absent. If the card has no space for the successor, nothing is written and the
+old file stays.
 
 ## WP0 measurements
 

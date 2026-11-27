@@ -2,6 +2,7 @@
 # P07 WP4: one input log on the console against the oracle's trace.
 #
 #   tools/ps1/ps1_trace.sh NAME [--ring ROW] [--vsyncs N] [--timeout S] [--bios PATH] [--prof] [--keep]
+#   SR_SAVE_CARD=1: skip the save-block comparison (a card-state run: the card's saves feed the block; P14)
 #
 # --ds runs it in the windowless DuckStation host on the retail BIOS (tools/ps1/ds_boot.sh; the timing of record)
 # instead of PCSX-Redux.
@@ -42,7 +43,7 @@ done
 
 ORACLE=build/oracle/sonicr_oracle
 [ -x $ORACLE ] || make -C source/sdl ORACLE=1 -j8 CC=/usr/bin/clang >/dev/null || exit 2
-REF=build/twin/ref/$(shasum $ORACLE | cut -c1-12)
+REF=${SR_TRACE_REF:-build/twin/ref/$(shasum $ORACLE | cut -c1-12)}
 if [ ! -s "$REF/$NAME.bin" ] || [ ! -f "$REF/$NAME.sound" ] || [ ! -f "$REF/$NAME.menu" ]; then
     tools/ps1/twin_suite.sh --only "$NAME" >/dev/null 2>&1
     [ -s "$REF/$NAME.bin" ] || { echo "ps1_trace.sh: no oracle trace for $NAME in $REF" >&2; exit 2; }
@@ -76,6 +77,10 @@ LOG=tests/ps1/inputs/${NAME%%@*}.txt
 # P11 WP6: SR_LANG=0..4 (ENG FRE GER ITA SPA) = the front end's language from boot (pictures of each language)
 [ -n "${SR_LANG:-}" ] && echo "$SR_LANG" >"$DIR/LANG.TXT"
 
+if [ -n "${SR_CARD_TEST:-}" ]; then
+    echo "$SR_CARD_TEST" >"$DIR/CARDTEST.TXT"
+    [ "$SR_CARD_TEST" != R ] || cp "$REF/gp_tokens.save" "$DIR/EXPECT.BIN" || exit 2
+fi
 SRTEST_DIR=$DIR tools/ps1/mkdisc.sh $TK >"$DIR/../mkdisc.log" 2>&1 || { cat "$DIR/../mkdisc.log" >&2; exit 2; }
 
 # the run's length in game frames: its frame limit, or (a race to its finish) the oracle's last traced frame
@@ -145,6 +150,13 @@ if not done & 0x100:
     print(f"{name}: FAIL the run did not end (rows {rows}, sound lines {slines}, state {done:#x}); more --vsyncs?")
     sys.exit(1)
 bad = []
+if done & 0xff:
+    bad.append(f"game exited with status {done & 0xff}")
+expected_mode = os.getenv("SR_CARD_MODE")
+if expected_mode is not None:
+    mode, = words("sr_cardMode", 1)
+    if mode != int(expected_mode):
+        bad.append(f"card mode {mode}, expected {expected_mode}")
 if hcrc != ref["header_crc"] or rowb != ref["row_bytes"]: bad.append(f"header (row {rowb} vs {ref['row_bytes']} bytes)")
 if rows != ref["rows"]: bad.append(f"rows {rows} vs {ref['rows']}")
 first = next((i for i, c in enumerate(ref["trace_ck"]) if i >= len(tck) or tck[i] != c), None)
@@ -185,6 +197,8 @@ fstack = words("g_srFiber", 4)[3]
 ms = syms["g_ps1Stack"] & 0x1fffff
 mfree = 0
 while struct.unpack_from("<I", mem, ms + mfree)[0] == 0x57ACC0DE: mfree += 4
+if "g_srCardHeapPeak" in syms:
+    print(f"  card I/O heap peak {words('g_srCardHeapPeak', 1)[0]/1024:.1f} KiB")
 top = syms.get("__sr_arena_course", 0x80200000)  # P11 WP4: the heap ends at the course arena (front.ld)
 print(f"  memory: heap peak {heap / 1024:.1f} KiB above {syms['__heap_start']:#x} (the heap holds "
       f"{(top - syms['__heap_start']) / 1024:.1f}, free {(top - syms['__heap_start'] - heap) / 1024:.1f}), "
@@ -209,7 +223,7 @@ if "g_srBalloon" in syms:  # P13 WP4 (plan D34): the Balloon mode's balloons (ga
               f"shadows), faces dropped {bl[3]}, last at row {bl[4]}")
     if bl[3]:
         bad.append(f"{bl[3]} balloon face(s) dropped (SR_LIT_QUADS or the primitive buffer)")
-if os.path.exists(refsave):  # P13 WP2: the save block (unlocks, Grand Prix tables, times) = the oracle's at its stop
+if os.path.exists(refsave) and not os.environ.get("SR_SAVE_CARD"):  # P13 WP2: the save block (unlocks, Grand Prix tables, times) = the oracle's at its stop; P14: a card-state run (SR_SAVE_CARD=1) is fed by its card instead
     sv = open(refsave, "rb").read()
     a = syms["g_saveBlock"] & 0x1fffff
     if mem[a:a + len(sv)] != sv:

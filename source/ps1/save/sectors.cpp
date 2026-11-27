@@ -2,6 +2,11 @@
 // has no deadline after the first ACK. Service one bounded raw sector per
 // scene frame so card removal can unwind the transaction and release SIO0.
 #include "save/card.hh"
+#include "srbuild.h"
+#if SR_TEST
+extern "C" int sr_cardFailAfter;
+extern "C" void sr_markCardHeap();
+#endif
 #include <psyqo/memory-card.hh>
 
 namespace {
@@ -32,6 +37,13 @@ void sr::cardFrame() {
     if (!pending.card) return;
     Request request = eastl::move(pending);
     pending.card = nullptr;
+#if SR_TEST
+    sr_markCardHeap();
+    if (request.write && sr_cardFailAfter > 0 && --sr_cardFailAfter == 0) {
+        request.complete(Card::Error::NoCard);
+        return;
+    }
+#endif
     Card::Error result = request.write
         ? request.card->writeSectorBlocking(request.port, request.sector, request.write)
         : request.card->readSectorBlocking(request.port, request.sector, request.read);

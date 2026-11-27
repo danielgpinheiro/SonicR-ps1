@@ -3,10 +3,11 @@
 #include "srbuild.h"
 #include <psyqo/memory-card-filesystem.hh>
 #include <new>
-#include <psyqo/alloc.h>
 #include "libc/include/string.h"
 #include "save/storage.h"
 #include "pack_core.h"
+
+extern "C" int LoadGameSettings();
 
 namespace {
 using FS = psyqo::MemoryCardFileSystem;
@@ -92,10 +93,13 @@ void sr::cardProbe() {
         for (int k = 0; k < CardGhost; ++k) core += !(present[k][0] || present[k][1]);
         bool existingCore = core < 3;
         if (existingCore || free >= core) {
-            sr_cardMode = (present[CardGhost][0] || present[CardGhost][1] || free >= core + 3)
+            sr_cardMode = (present[CardGhost][0] || present[CardGhost][1] || free >= (existingCore ? 0 : core) + 3)
                 ? CardNormal : CardRamGhosts;
         }
         break;
+    }
+    if (sr_cardMode == CardRamGhosts && (present[CardOptions][0] || present[CardOptions][1])) {
+        ::LoadGameSettings();
     }
     if (sr_cardMode != CardNormal)
         sr_cardMessage(sr_cardMode == CardAbsent ? CardNoCard : sr_cardMode == CardFull ? CardNoSave : CardNoGhost, 1);
@@ -106,9 +110,11 @@ CardMode sr_cardMode = CardAbsent;
 namespace {
 struct Copy {
     Header h{};
-    uint8_t *buf = nullptr;
-    ~Copy() { if (buf) psyqo_free(buf); }
+    uint8_t *buf;
 };
+// Two verified candidates on read. On write, reuse both buffers once the
+// generation is known: the outgoing bytes and their independent readback.
+alignas(4) uint8_t wire[2][sizeof(Header) + limit[CardSlots]] __attribute__((section(".cardwork")));
 uint32_t checksum(const Header &h, const void *data) {
     uint32_t crc = sr_crc32(reinterpret_cast<const uint8_t *>(&h), sizeof(Header) - 4, 0);
     return sr_crc32(static_cast<const uint8_t *>(data), h.length, crc);
@@ -124,8 +130,6 @@ Error fetch(CardFile k, int side, Copy &copy) {
     if (e != Error::OK) return e;
     if (memcmp(h.magic, "SRMC", 4) || h.kind != k || h.version != 1 || !h.generation ||
         !h.length || h.length > limit[k]) return Error::BadData;
-    copy.buf = static_cast<uint8_t *>(psyqo_malloc(sizeof(h) + h.length));
-    if (!copy.buf) return Error::FileTooLarge;
     e = read(copy.buf, sizeof(h) + h.length);
     if (e != Error::OK) return e;
     if (memcmp(copy.buf, &h, sizeof(h)) || h.crc != checksum(h, copy.buf + sizeof(h))) return Error::BadData;
@@ -154,9 +158,11 @@ int generations(CardFile k, Copy (&copies)[2], int &newest, bool writing) {
 }
 int sr_cardRead(CardFile k, void *dst, unsigned capacity) {
     if (!present[k][0] && !present[k][1]) return 0;
-    Copy copies[2];
+    sr_cardMessage(CardLoading, 0);
+    Copy copies[2] = {{{}, wire[0]}, {{}, wire[1]}};
     int newest;
     if (generations(k, copies, newest, false) < 0) return -1;
+    sr_cardNotice = CardQuiet;
     if (newest < 0) return 0;
     const Copy &c = copies[newest];
     if (c.h.length > capacity) { failed(Error::BadData); return -1; }
@@ -167,25 +173,24 @@ int sr_cardRead(CardFile k, void *dst, unsigned capacity) {
 int sr_cardStore(CardFile k, const void *data, unsigned size) {
     if (!size || size > limit[k]) return 0;
     sr_cardMessage(CardSaving, 0);
-    Copy old[2];
+    Copy old[2] = {{{}, wire[0]}, {{}, wire[1]}};
     int newest;
     if (generations(k, old, newest, true) < 0) return 0;
     int target = newest < 0 ? 0 : 1 - newest;
     Header h = {{'S','R','M','C'}, 1, uint16_t(k), newest < 0 ? 1u : old[newest].h.generation + 1u, size, 0};
     h.crc = checksum(h, data);
-    Copy payload;
-    payload.buf = static_cast<uint8_t *>(psyqo_malloc(sizeof(h) + size));
-    if (!payload.buf || !h.generation) { failed(Error::OutOfSpace); return 0; }
-    memcpy(payload.buf, &h, sizeof(h));
-    memcpy(payload.buf + sizeof(h), data, size);
+    uint8_t *payload = wire[0];
+    if (!h.generation) { failed(Error::OutOfSpace); return 0; }
+    memcpy(payload, &h, sizeof(h));
+    memcpy(payload + sizeof(h), data, size);
     Error e = waitCard([&](auto cb) {
-        fs->writeFile(slot, names[k][target], titles[k], icon, payload.buf, sizeof(h) + size, cb);
+        fs->writeFile(slot, names[k][target], titles[k], icon, payload, sizeof(h) + size, cb);
     });
     if (e != Error::OK) { failed(e); return 0; }
     present[k][target] = true;
-    Copy verify;
+    Copy verify{{}, wire[1]};
     e = fetch(k, target, verify);
-    if (e != Error::OK || memcmp(verify.buf, payload.buf, sizeof(h) + size)) {
+    if (e != Error::OK || verify.h.length != size || memcmp(verify.buf, payload, sizeof(h) + size)) {
         failed(e == Error::OK ? Error::BadData : e);
         return 0;
     }

@@ -2245,6 +2245,39 @@ static const int s_lsColumnX[3] = { 0x2F, 0x7D, 0xCB };  /* 0x502808 */
  * LoadSaveScreenInit — 0x0048F724 — 424 bytes
  * Loads textures, opens all 10 save files into memory, initializes cursor.
  */
+static void readConfigSlots(void)
+{
+    /* Load all 10 save files into memory */
+    for (int i = 0; i < LS_NUM_SLOTS; i++) {
+        FILE *fp = fOpen(s_saveFilenames[i], "rb");      /* 0x48F862-6D */
+        if (fp == NULL) {
+            g_configPtrTable[i] = NULL;                  /* 0x48F854 */
+        }
+        else {
+            g_configPtrTable[i] = configSlotStorage(i);
+            if (g_configPtrTable[i]) {
+                fRead(g_configPtrTable[i], 0x8A8, 1, fp);
+                bswap32_arr(g_configPtrTable[i], 554);
+            }
+            fClose(fp);                                  /* 0x48F89F */
+        }
+    }
+
+#ifdef SONICR_PS1_CONSOLE
+    extern void sr_cardDropCaches(void);
+    sr_cardDropCaches();
+#endif
+}
+
+#if defined(SONICR_PS1_CONSOLE) && defined(SONICR_ORACLE)
+int sr_testGameSlot(int write)
+{
+    if (write) return SaveConfigSlot(0);
+    readConfigSlots();
+    return LoadConfigSlot(0);
+}
+#endif
+
 static void LoadSaveScreenInit(void)
 {
     /* Background tint: R=0x80, G=0x40, B=0xFF (purple) */
@@ -2302,24 +2335,7 @@ static void LoadSaveScreenInit(void)
     StopCD();
 #endif
 
-    /* Load all 10 save files into memory */
-    for (int i = 0; i < LS_NUM_SLOTS; i++) {
-        FILE *fp = fOpen(s_saveFilenames[i], "rb");      /* 0x48F862-6D */
-        if (fp == NULL) {
-            g_configPtrTable[i] = NULL;                  /* 0x48F854 */
-        }
-        else {
-            g_configPtrTable[i] = configSlotStorage(i);
-            fRead(g_configPtrTable[i], 0x8A8, 1, fp);   /* 0x48F882-895 */
-            bswap32_arr(g_configPtrTable[i], 554);
-            fClose(fp);                                  /* 0x48F89F */
-        }
-    }
-
-#ifdef SONICR_PS1_CONSOLE
-    extern void sr_cardDropCaches(void);
-    sr_cardDropCaches();
-#endif
+    readConfigSlots();
     g_renderEnabled = 1;                                     /* [0x8FB81C] */
 }
 

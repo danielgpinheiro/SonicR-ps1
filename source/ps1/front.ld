@@ -21,9 +21,11 @@ SECTIONS {
         *save/device.o(.text.* .rodata*)
         *ui/card.o(.text.* .rodata*)
         *save/card.o(.text._ZN2sr* .text._ZN12_GLOBAL* .text._ZZ* .text.sr_card* .rodata*)
-        *memory-card-filesystem.o(.text._ZN5psyqo* .text._ZN12_GLOBAL* .rodata*)
+        *memory-card-filesystem.o(.text*MemoryCardFileSystem* .text._ZN12_GLOBAL* .rodata*)
+        *src_screen_misc.o(.text.sr_testGameSlot .text.SaveConfigSlot .text.LoadConfigSlot .text.readConfigSlots)
         INCLUDE front_sections.ld
         . = ALIGN(4);
         __sr_front_end = .;
     }
+    .cardwork (__sr_front_end + 4K) (NOLOAD) : { *(.cardwork) }
 }

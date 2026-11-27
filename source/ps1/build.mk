@@ -89,7 +89,7 @@ CXXFLAGS += -std=c++20 -fcoroutines
 OVERLAYSCRIPT := $(ROOT)/source/ps1/front.ld
 EXTRA_LDSCRIPT := $(ROOT)/source/ps1/front_end.ld
 OVERLAYSECTION := .front
-EXTRA_DEPS += front_sections.ld
+EXTRA_DEPS += front_sections.ld $(OVERLAYSCRIPT) $(EXTRA_LDSCRIPT)
 FRONT_ENTRIES := SegaLogoScreen TravellersTalesLogoScreen TitleScreen MainMenuScreen CharacterSelectScreen \
                  CourseSelectScreen MultiPlayerScreen TimeAttackModeSelect MultiPlayerModeSelect OptionsMenuScreen \
                  LoadSaveScreen TimeRankingScreen CreditsScreen ResultsScreen NetworkScreen NetworkScreenReentry

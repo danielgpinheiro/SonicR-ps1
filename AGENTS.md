@@ -196,8 +196,23 @@ python3 tools/ps1/sfxspec.py [--only A.WAV,B.WAV] [--emph]   # P12b WP4: each ef
 [UNLOCKED=1] [CHAR=K] [SUB=0-3] [REVERSE=1] tools/ps1/record_race.sh 1 OUT.txt [targets=I,J] [jump=P:a-b] [balloons=1] [chase=1]   # P13: a log with the autopilot modes (docs/ps1/oracle-fields.md)
 python3 tools/ps1/route.py --course N --targets I,J --idle IDLE.bin --menu MENU.txt --out PREFIX.txt   # P13: a detour from the AI lines that collects objects (oracle runs)
 tools/ps1/oracle.sh -- ... warp=T:OBJ[,T:@R]   # P13 WP2 (plan D50): test aid, player 0 on an object for two steps / in racer R's place (gp_tokens only)
+tools/ps1/card_roundtrip.sh [P14_EMU=redux]     # P14: menu_ta A/B on a private card (the ghost round trip) + the save slot's write/read-back; --ds unless P14_EMU=redux
+tools/ps1/card_cases.sh                    # P14: NO_SAVE (raw, full), RAM_GHOSTS, drop-oldest, damaged slot, interrupted write (disposable cards); the DS host is the GH3 port's too, so retry while it runs
+tools/ps1/card_pull_test.sh                    # P14: slot-1 ejection at a sector write: an error reaches the game, the old generation stays whole
+tools/ps1/card_bios.sh CARD OUTDIR             # P14: the SCPH-101 card screen with a card (the four entries, then each title)
+python3 tools/ps1/srcard.py format|raw|fill|list|check|extract IMAGE [NAME OUT [INDEX]]   # P14: card images; check decodes every Sonic R file (LZFX included)
+CARD1=card.mcd CARD2=card.mcd tools/ps1/ps1_trace.sh NAME [--ds]   # P14: a run with a card in slot 1 / slot 2 (SR_CARD_MODE=N asserts the probe's mode)
+SR_CARD_TEST=W|R|C|D|F tools/ps1/ps1_trace.sh gp_tokens|basic_idle   # P14 gametest hooks: slot 0 write/read-back, damaged slot, drop-oldest, a write failing after 4 sectors (a card-state run whose save block legitimately differs takes SR_SAVE_CARD=1)
 ```
 
 P13 (`docs/ps1/modes.md`): every log run also compares the save block (`g_saveBlock`) with the oracle's `save.bin`, and
 fails on a HUD miss, a missing menu-pack frame or a dropped balloon face. Character select reads the menu racer packs
 `CHMn.PAK` (format 14).
+
+P14 (`docs/ps1/save-format.md`, report `docs/ps1/p14-report.md`): the Dreamcast's save files live on a PS1 card through
+`source/ps1/save/` (the game's paths go through a stdio device; the mode headers, two generations per file, the
+Dreamcast's bundle contents and LZFX stay). Two rules earned by the bugs: psyqo's callback sector path has no deadline
+after the first ACK, so `sectors.cpp` serves one watchdog-protected blocking sector per scene frame (a pulled card
+returns an error instead of holding SIO0); and the game's boot reads run after `InitDirectSound` gave the course arena
+back, so `openCard` loads FRONT.OVL for a read when no course pack owns the arena — without it `LoadAllGhostTimes` saw
+no ghost and the first race against one diverged at tick 1,216. Card images are run output: delete them after the report.

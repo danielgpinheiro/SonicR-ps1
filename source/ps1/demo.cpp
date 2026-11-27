@@ -302,7 +302,7 @@ void DemoScene::frame() {
 
     if (!SR_GAME && m_course && !m_world.bound()) m_world.bind(m_course); /* P07 game kinds: no bench */
 #if SR_GAME
-    const bool world = m_raceFrame;
+    const bool world = m_raceFrame && sr_cardNotice == CardQuiet;
 #else
     const bool world = m_world.bound();
 #endif
@@ -317,7 +317,23 @@ void DemoScene::frame() {
 #else
     const bool menu = false;
 #endif
+    /* Pad 1 as a word: the runner presses buttons and reads it back. */
+    uint32_t padWord = 0;
+    if (m_pad->isPadConnected(PS1Pad::Pad::Pad1a)) {
+        padWord = 0x80000000u;
+        for (unsigned b = 0; b < 16; b++)
+            if (m_pad->isButtonPressed(PS1Pad::Pad::Pad1a, (PS1Pad::Button)b)) padWord |= 1u << b;
+    }
+    g_srPad = padWord;
     gpu().chain(clear);
+#if SR_GAME
+    if (sr_cardNotice != CardQuiet) {
+        __wrap_sr_cardDraw(s_prims[parity], kPrimWordsHere, ot.m_table[1].head);
+        gpu().chain(ot);
+        g_srFrame = g_srFrame + 1;
+        return;
+    }
+#endif
 
 #if SR_TEST && SR_GAME
     /* P08 shot tag: a white cell, then the shot number in 6 cells (white = 1), 8x8 at (4 + 10 i, 20) */
@@ -349,23 +365,8 @@ void DemoScene::frame() {
         words += 3;
     }
 
-    /* Pad 1 as a word: the runner presses buttons and reads it back. */
-    uint32_t padWord = 0;
-    if (m_pad->isPadConnected(PS1Pad::Pad::Pad1a)) {
-        padWord = 0x80000000u;
-        for (unsigned b = 0; b < 16; b++)
-            if (m_pad->isButtonPressed(PS1Pad::Pad::Pad1a, (PS1Pad::Button)b)) padWord |= 1u << b;
-    }
-    g_srPad = padWord;
 
-#if SR_GAME
-    if (sr_cardNotice != CardQuiet) {
-        __wrap_sr_cardDraw(s_prims[parity], kPrimWordsHere, ot.m_table[1].head);
-        gpu().chain(ot);
-        g_srFrame = g_srFrame + 1;
-        return;
-    }
-#endif
+
     if (world) {
         /* P05 bench: Resort Island from an oracle pose, or the lap path (one pose per frame) */
         Camera cam;

@@ -5,7 +5,7 @@ Revisions and versions every result of the port depends on. Updated when one cha
 | What | Value |
 |---|---|
 | Upstream source | `jnmartin84/sonic-r` @ `f131026` ("Update README.md", 2026-11-10); branch `ps1` starts there |
-| SDK | `third_party/nugget` @ `400f25b0c` ("promote-spu-maybes" merge; seen 2026-11-15 at P03, was `319571167` at P00; tracks upstream, the workspace policy) |
+| SDK | `third_party/nugget` @ `56e2e254` (seen 2026-11-27 at P14, was `400f25b0c` at P03; tracks upstream, the workspace policy) |
 | MIPS compiler | `mipsel-none-elf-gcc` 16.2.0 (`/opt/homebrew/bin`) |
 | Host compiler | **Apple clang 21.0.0** (`/usr/bin/clang`) — see the note below |
 | Host libraries | SDL2 2.32.74 (sdl2-compat), SDL2_mixer 2.8.2, miniupnpc 2.3.3 (Homebrew) |

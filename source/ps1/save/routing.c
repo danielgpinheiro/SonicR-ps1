@@ -3,6 +3,8 @@
 #include "libc/include/sr_fdev.h"
 #include <string.h>
 extern int sr_frontLoaded(void);
+extern void sr_frontOverlay(void);
+extern const uint8_t *sr_coursePack(uint32_t *generation);
 extern void *sr_cardOpenLoaded(enum CardFile, int, int, long *);
 extern long sr_cardReadLoaded(void *, long, void *, long);
 extern long sr_cardWriteLoaded(void *, const void *, long);
@@ -30,6 +32,7 @@ static struct {
 } pendingGhost = {-1,0,{0}};
 
 static int identify(const char *path, enum CardFile *kind) {
+    while (path[0] == '.' && path[1] == '/') path += 2;
     if (!strcasecmp(path, "SONICR.INF")) { *kind = CardOptions; return 0; }
     if (!strcasecmp(path, "JOYSTICK.INF")) { *kind = CardPad; return 0; }
     if (!strncasecmp(path, "SAVE/R", 6)) { *kind = CardSlots; path += 6; }
@@ -45,11 +48,21 @@ static void *openCard(const char *path, int write, long *size) {
     enum CardFile kind;
     int idx = identify(path, &kind);
     if (idx < 0 || sr_cardMode == CardAbsent || sr_cardMode == CardFull) return NULL;
-    if (sr_frontLoaded()) return sr_cardOpenLoaded(kind, idx, write, size);
-    if (!write || kind != CardGhost) return NULL;
-    pendingGhost.index = idx;
-    pendingGhost.bytes = 0;
-    return &pendingGhost;
+    if (!sr_frontLoaded()) {
+        if (write) {
+            if (kind != CardGhost) return NULL;
+            pendingGhost.index = idx;
+            pendingGhost.bytes = 0;
+            return &pendingGhost;
+        }
+        /* The boot reads its saves after InitDirectSound gave the arena back
+         * (InitPadTypes, then LoadGameState's ghost scan), and the race setup's
+         * ghost read comes after a menu took it. Read the overlay back for the
+         * read; a race's course pack owns the arena, so never there. */
+        if (sr_coursePack(NULL)) return NULL;
+        sr_frontOverlay();
+    }
+    return sr_cardOpenLoaded(kind, idx, write, size);
 }
 static long writeCard(void *handle, const void *src, long n) {
     if (handle != &pendingGhost) return sr_cardWriteLoaded(handle, src, n);
