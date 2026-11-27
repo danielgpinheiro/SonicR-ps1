@@ -60,3 +60,8 @@ void __wrap_sr_cardBoot() {
 void __wrap_sr_cardDraw(uint32_t *words, unsigned room, uintptr_t &head) {
     if (sr_frontLoaded()) sr::drawCard(words, room, head);
 }
+/* P15: the VS lobby's notice (the two-player mode is cut); ui/card.cpp, in the overlay */
+extern "C" unsigned sr_cardVsDraw(uint32_t *words, unsigned room, uintptr_t &head);
+extern "C" unsigned __wrap_sr_cardVsDraw(uint32_t *words, unsigned room, uintptr_t &head) {
+    return sr_frontLoaded() ? sr_cardVsDraw(words, room, head) : 0;
+}

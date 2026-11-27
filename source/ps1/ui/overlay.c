@@ -72,7 +72,16 @@ STUB(TitleScreen)
 STUB(MainMenuScreen)
 STUB(CharacterSelectScreen)
 STUB(CourseSelectScreen)
-STUB(MultiPlayerScreen)
+/* P15: the VS lobby's whole duration, so the scene can put the cut's notice over its frames */
+volatile uint32_t sr_frontVs;
+int __real_MultiPlayerScreen(void);
+int __wrap_MultiPlayerScreen(void) {
+    sr_frontOverlay();
+    sr_frontVs = 1;
+    int r = __real_MultiPlayerScreen();
+    sr_frontVs = 0;
+    return r;
+}
 STUB(TimeAttackModeSelect)
 STUB(MultiPlayerModeSelect)
 STUB(OptionsMenuScreen)

@@ -16,6 +16,9 @@ extern "C" {
 extern int g_camIntX, g_camIntY, g_camIntZ;
 extern int g_viewMtx[16];
 extern int g_farClipDepth;
+extern int g_numHumans;
+extern int g_viewportConfigArray[];
+extern void SetViewportClipRect(int *camBlock);
 const uint8_t *sr_coursePack(uint32_t *generation);
 }
 
@@ -37,6 +40,9 @@ bool gameFrameReady() {
 }
 
 void gameCamera(Camera &cam, unsigned farPercent) {
+    /* P15: one view is drawn even when the game made two (the attract's Factory demo is the 2P one): the first
+     * player's camera, not whichever viewport the game's loop left in the globals (the second player's) */
+    if (g_numHumans > 1) SetViewportClipRect(g_viewportConfigArray);
     /* the oracle's pose rows (oracle/trace.c, tools/ps1/campath.py): position, view rows x / y / z (4.12), far */
     static constexpr unsigned kUsed[9] = {0, 4, 8, 1, 5, 9, 2, 6, 10};
     cam.x = g_camIntX;

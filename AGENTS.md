@@ -203,11 +203,20 @@ tools/ps1/card_bios.sh CARD OUTDIR             # P14: the SCPH-101 card screen w
 python3 tools/ps1/srcard.py format|raw|fill|list|check|extract IMAGE [NAME OUT [INDEX]]   # P14: card images; check decodes every Sonic R file (LZFX included)
 CARD1=card.mcd CARD2=card.mcd tools/ps1/ps1_trace.sh NAME [--ds]   # P14: a run with a card in slot 1 / slot 2 (SR_CARD_MODE=N asserts the probe's mode)
 SR_CARD_TEST=W|R|C|D|F tools/ps1/ps1_trace.sh gp_tokens|basic_idle   # P14 gametest hooks: slot 0 write/read-back, damaged slot, drop-oldest, a write failing after 4 sectors (a card-state run whose save block legitimately differs takes SR_SAVE_CARD=1)
+tools/ps1/ps1_shots.sh --ref NAME fFRAME[,fFRAME...] [OUTDIR]   # P15: a menu/attract picture by the game's frame (menus have no trace row), the oracle's own frame beside it; [SR_LANG=0..4]
 ```
 
 P13 (`docs/ps1/modes.md`): every log run also compares the save block (`g_saveBlock`) with the oracle's `save.bin`, and
 fails on a HUD miss, a missing menu-pack frame or a dropped balloon face. Character select reads the menu racer packs
 `CHMn.PAK` (format 14).
+
+P15 (`docs/ps1/split-screen.md`, report `docs/ps1/p15-report.md`): the two-player split screen is cut (D58) — two
+views at the Dreamcast's 0.7 far cost ~950/1,130 lines against the 526-line frame and ~86 KiB of the room (under
+D31's 7 %); the release reads pad 1 only (the PC with one controller: the VS lobby counts, no second human, back) and
+`says` so: `ui/overlay.c`'s stub raises `sr_frontVs`, demo.cpp draws `ui/card.cpp`'s five-language notice (the bar
+appended after the glyphs, the prim count advanced — a stale count overwrote the chain and hung the GPU). With
+`g_numHumans > 1` `gameCamera` re-selects viewport 0, so the attract's Factory 2P demo draws player 1. The game's 2P
+screens, their logic and `menu_vs` stay.
 
 P14 (`docs/ps1/save-format.md`, report `docs/ps1/p14-report.md`): the Dreamcast's save files live on a PS1 card through
 `source/ps1/save/` (the game's paths go through a stdio device; the mode headers, two generations per file, the

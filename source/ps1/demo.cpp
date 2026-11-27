@@ -517,6 +517,11 @@ void DemoScene::frame() {
         const bool frozen = g_srFrontFrozen || g_srFrontBuilding || g_srFrontModelsBuilding || g_srFrontPodiumBuilding;
         words += frozen ? drawFrozen(ot.m_table[1], s_prims[parity], kPrimWordsHere, parity)
                         : drawFront(ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWordsHere);
+        /* P15: on the VS lobby the two-player mode is cut; the notice over the game's page (ui/card.cpp's font) */
+        if (sr_frontVs && words < kPrimWordsHere - kLoadIconStashWords) {
+            words += __wrap_sr_cardVsDraw(s_prims[parity] + words, kPrimWordsHere - kLoadIconStashWords - words,
+                                          ot.m_table[1].head);
+        }
         /* P12b WP3: the loading icon, at the tail of bucket 1 (drawn after the picture); the clean picture under it is kept in
          * buffer 0's tail, which frozen and black frames never reach */
         const uint32_t loadT = m_loadStart ? gpu().getLiveFrameCount() - m_loadStart : 0;
@@ -583,7 +588,12 @@ void DemoScene::frame() {
     }
 
     const psyqo::Color grey = {{.r = 0xc0, .g = 0xc0, .b = 0xc0}};
-    if (!(SR_GAME && world)) { /* the build stamp and pad word: not over a race frame (P08) */
+#if SR_GAME
+    const bool stampOff = world || sr_frontVs; /* P15: the VS lobby's cut notice takes the bottom line */
+#else
+    const bool stampOff = false;
+#endif
+    if (!(SR_GAME && stampOff)) { /* the build stamp and pad word: not over a race frame (P08) */
         m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);
         if (!menu) m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
     }

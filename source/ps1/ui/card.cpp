@@ -38,41 +38,67 @@ void sr_cardMessage(CardNotice notice, int acknowledge) {
 #endif
     sr_cardNotice = CardQuiet;
 }
+namespace {
+/* One white 8x16 line (or more, split at \n) of the card font, as 3-word monochrome rectangles linked into
+ * `head`; a black bar behind it when `bar` (the VS screen's notice over the game's page). P15. */
+void glyphText(const char *s, int x0, int y0, int bar, uint32_t *&p, uint32_t *end, uintptr_t &head) {
+    int x = x0, y = y0;
+    while (*s) {
+        unsigned c = (unsigned char)*s++;
+        if (c == '\n') { y += 18; x = x0; continue; }
+        unsigned idx = c - 32;
+        if (c == 0xc3 && *s) {
+            unsigned tail = (unsigned char)*s++;
+            static const char accents[] = "àáâäèéêëìíîïòóôöùúûüñ";
+            idx = '?' - 32;
+            for (unsigned i = 0; 2*i+1 < sizeof(accents)-1; ++i)
+                if ((unsigned char)accents[2*i+1] == tail) { idx = 95+i; break; }
+        }
+        if (idx >= sizeof(glyphs)/sizeof(*glyphs)) idx = '?' - 32;
+        for (unsigned r = 0; r < 16; ++r) {
+            unsigned mask = glyphs[idx][r];
+            for (int col = 0; mask; ++col, mask >>= 1) {
+                if (!(mask & 1)) continue;
+                int width = 1;
+                while (mask & 2) { mask >>= 1; ++width; }
+                if (end-p < 4) return;
+                p[0] = 3u<<24 | (head & 0xffffffu);
+                p[1] = 0x60ffffff; p[2] = (y+r)<<16 | (x+col); p[3] = 1u<<16 | width;
+                head = (uintptr_t)p & 0xffffffu;
+                p += 4; col += width-1;
+            }
+        }
+        x += 8;
+    }
+    if (bar && end - p >= 4) { /* appended last: the chain draws it before the glyphs (a bar behind the text) */
+        int lines = 1;
+        for (const char *c = s; *c; ++c) lines += *c == '\n';
+        p[0] = 3u<<24 | (head & 0xffffffu);
+        p[1] = 0x60000000; p[2] = (uint16_t)(y0 - 2)<<16 | 0; p[3] = (uint16_t)(16*lines + 4)<<16 | 320;
+        head = (uintptr_t)p & 0xffffffu;
+        p += 4;
+    }
+}
+/* P15: on the VS lobby the two-player mode is not in this build; the port says so, in the five languages. */
+const char *const vsText[5] = {
+    "Two-player split screen\nis not in this build.",
+    "Le mode deux joueurs\nn'est pas dans cette version.",
+    "Der Zwei-Spieler-Modus\nist nicht in dieser Version.",
+    "La modalità a due giocatori\nnon è in questa versione.",
+    "El modo de dos jugadores\nno está en esta versión.",
+};
+}  // namespace
 namespace sr {
 void drawCard(uint32_t *p, unsigned room, uintptr_t &head) {
     uint32_t *end = p + room;
     const int lang = unsigned(g_srUiLang) < 5 ? g_srUiLang : 0;
-    auto line = [&](const char *s, int y) {
-        int x = 4;
-        while (*s) {
-            unsigned c = (unsigned char)*s++;
-            if (c == '\n') { y += 18; x = 4; continue; }
-            unsigned idx = c - 32;
-            if (c == 0xc3 && *s) {
-                unsigned tail = (unsigned char)*s++;
-                static const char accents[] = "àáâäèéêëìíîïòóôöùúûüñ";
-                idx = '?' - 32;
-                for (unsigned i = 0; 2*i+1 < sizeof(accents)-1; ++i)
-                    if ((unsigned char)accents[2*i+1] == tail) { idx = 95+i; break; }
-            }
-            if (idx >= sizeof(glyphs)/sizeof(*glyphs)) idx = '?' - 32;
-            for (unsigned r = 0; r < 16; ++r) {
-                unsigned mask = glyphs[idx][r];
-                for (int col = 0; mask; ++col, mask >>= 1) {
-                    if (!(mask & 1)) continue;
-                    int width = 1;
-                    while (mask & 2) { mask >>= 1; ++width; }
-                    if (end-p < 4) return;
-                    p[0] = 3u<<24 | (head & 0xffffffu);
-                    p[1] = 0x60ffffff; p[2] = (y+r)<<16 | (x+col); p[3] = 1u<<16 | width;
-                    head = (uintptr_t)p & 0xffffffu;
-                    p += 4; col += width-1;
-                }
-            }
-            x += 8;
-        }
-    };
-    line(messages[lang][sr_cardNotice-1], 92);
-    if (sr_cardNotice >= CardSpace) line(messages[lang][8], 154);
+    glyphText(messages[lang][sr_cardNotice-1], 4, 92, 0, p, end, head);
+    if (sr_cardNotice >= CardSpace) glyphText(messages[lang][8], 4, 154, 0, p, end, head);
 }
+}  // namespace
+extern "C" unsigned sr_cardVsDraw(uint32_t *p, unsigned room, uintptr_t &head) {
+    uint32_t *start = p, *end = p + room;
+    const int lang = unsigned(g_srUiLang) < 5 ? g_srUiLang : 0;
+    glyphText(vsText[lang], 8, 198, 1, p, end, head);
+    return (unsigned)(p - start);
 }
