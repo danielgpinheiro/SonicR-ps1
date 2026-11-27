@@ -211,6 +211,14 @@ P13 (`docs/ps1/modes.md`): every log run also compares the save block (`g_saveBl
 fails on a HUD miss, a missing menu-pack frame or a dropped balloon face. Character select reads the menu racer packs
 `CHMn.PAK` (format 14).
 
+P16 (`docs/ps1/p16-report.md`, method `docs/ps1/performance.md`): in progress. The stock PCSX-Redux app's stray Complete is
+split out of the game's reads by the port's own action (`platform/cdread.cpp`: psyqo's read copied, a Complete before
+PAUSE_ACK dropped and counted in `g_ps1CdReadStray`), with `audio/cdda.cpp`'s `settleDrive()` after a music Pause
+(Getstat + a 1–3 vblank quiet wait) so it usually never meets the read; the release links both (a console never sends
+it). `tools/ps1/full_sweep.sh` measures every course × weather × time of day (paced on DuckStation; waits for the
+shared host, `SR_SWEEP_WAIT`); the 30 fps work is open (the D17/D18 look decisions) and the console checklist
+(`docs/ps1/hardware-checklist.md`) has no results yet.
+
 P15 (`docs/ps1/split-screen.md`, report `docs/ps1/p15-report.md`): the two-player split screen is cut (D58) — two
 views at the Dreamcast's 0.7 far cost ~950/1,130 lines against the 526-line frame and ~86 KiB of the room (under
 D31's 7 %); the release reads pad 1 only (the PC with one controller: the VS lobby counts, no second human, back) and

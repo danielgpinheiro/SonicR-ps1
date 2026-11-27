@@ -82,26 +82,25 @@ for c in courses:
                 vals[name] = tuple(int(x) for x in mm.groups())
         late = re.search(r"frames late at 30 fps.*?: (\d+) of (\d+)", text)
         drops = re.search(r"frames with racer faces dropped: (\d+), with world objects dropped: (\d+)", text)
-        stk = re.search(r"stack free (\d+), guard (\d+)", text)
         rows.append({
             "course": c, "w": W[w], "t": t, "v": vals,
             "late": f"{late.group(1)}/{late.group(2)}" if late else "?",
             "drops": f"{drops.group(1)}+{drops.group(2)}" if drops else "?",
-            "stack": stk.group(1) if stk else "?",
         })
 lines = ["# P16 sweep: frame cost per course, weather and time of day", "",
          "Paced on DuckStation (SCPH-101); lines of 64 us, the 30 fps frame is 526. `cpu`/`gpu` are medians with the",
          "95th in brackets; `late` counts the frames whose CPU or GPU work alone passes 526 (the game overlaps the",
-         "two), `drops` the frames with racer faces or world objects dropped for want of room, `stack` the run's",
-         "free bytes at the end.", "",
-         "| Course | Weather | Time | logic | world | racers | objects | HUD | CPU | GPU | late | drops | stack |",
+         "two), `drops` the frames with racer faces or world objects dropped for want of room, `words` the primitive",
+         "words the frame built (median (95th)). Every run also compares its trace with the oracle and reads the stack",
+         "and guard words at its end (a guard hit fails the run).", "",
+         "| Course | Weather | Time | logic | world | racers | objects | HUD | CPU | GPU | words | late | drops |",
          "|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
 for r in rows:
     def cell(n):
         v = r["v"].get(n)
         return f"{v[0]} ({v[1]})" if v else "-"
     lines.append(f"| {r['course']} | {r['w']} | {r['t']} | {cell('logic')} | {cell('world')} | {cell('racers')} | "
-                 f"{cell('objects')} | {cell('hud')} | {cell('cpu')} | {cell('gpu')} | {r['late']} | {r['drops']} | {r['stack']} |")
+                 f"{cell('objects')} | {cell('hud')} | {cell('cpu')} | {cell('gpu')} | {cell('words')} | {r['late']} | {r['drops']} |")
 (out / "TABLE.md").write_text("\n".join(lines) + "\n")
 print(f"full_sweep: {len(rows)} rows -> {out / 'TABLE.md'}")
 EOF
