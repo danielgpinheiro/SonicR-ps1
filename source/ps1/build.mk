@@ -47,7 +47,7 @@ GAME_WRAPS := $(foreach f,$(GAME_FILES),game_src/$(subst /,_,$(basename $(f))).c
 $(shell mkdir -p game_src; for f in $(GAME_FILES); do w=game_src/$$(echo $${f%.c} | tr / _).c; \
   l="#include \"$(SDL)/$$f\""; [ "$$(cat $$w 2>/dev/null)" = "$$l" ] || echo "$$l" > $$w; done)
 SRCS += $(GAME_WRAPS) \
-        fiber.cpp fiber_switch.S sr_imath.c \
+        save/card.cpp fiber.cpp fiber_switch.S sr_imath.c \
         game/game_glue.cpp game/cdfile.cpp game/draw_frame.cpp game/platform_ps1.c game/sr_course.c \
         game/racers.c render/racers.cpp game/objects.c render/objects.cpp game/hud.c render/hud.cpp game/front.c render/front.cpp render/weather.cpp render/envmap.cpp \
         audio/spu.cpp audio/sound.cpp audio/cdda.cpp audio/sound_io.c \

@@ -55,7 +55,7 @@ OUT := $(ROOT)/build/ps1/$(KIND)
 .PHONY: all disc dist test twin clean
 
 all:
-	@mkdir -p $(OUT)/platform $(OUT)/render $(OUT)/game $(OUT)/libc $(OUT)/game_src $(OUT)/audio $(OUT)/ui
+	@mkdir -p $(OUT)/platform $(OUT)/render $(OUT)/game $(OUT)/libc $(OUT)/game_src $(OUT)/audio $(OUT)/ui $(OUT)/save
 	@$(MAKE) --no-print-directory -C $(OUT) -f $(ROOT)/source/ps1/build.mk ROOT=$(ROOT) KIND=$(KIND)
 ifeq ($(GAME),1)
 	@python3 -I $(ROOT)/tools/ps1/ovlgraph.py $(OUT) --check | tail -1 | tee /dev/stderr | grep -q PASS  # P11 WP4: jumps into the overlay only from the stubs

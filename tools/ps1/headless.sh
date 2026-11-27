@@ -157,10 +157,14 @@ if pgrep -x "$EMUNAME" >/dev/null 2>&1; then
     exit 2
 fi
 
+# A supplied card image is the persistent medium for a chained test.
+card1=false; card2=false
+if [ -n "${CARD1:-}" ]; then CARD1=$(realpath "$CARD1") && [ -f "$CARD1" ] || exit 4; card1=true; fi
+if [ -n "${CARD2:-}" ]; then CARD2=$(realpath "$CARD2") && [ -f "$CARD2" ] || exit 4; card2=true; fi
 INST=$OUT/inst
 mkdir -p "$INST"
 cat >"$INST/pcsx.json" <<JSON
-{"SPU": {"Mute": true}, "emulator": {"Mcd1Inserted": false, "Mcd2Inserted": false}}
+{"SPU": {"Mute": true}, "emulator": {"Mcd1Inserted": $card1, "Mcd2Inserted": $card2}}
 JSON
 
 cat >"$OUT/run.lua" <<LUA
@@ -168,8 +172,8 @@ cat >"$OUT/run.lua" <<LUA
 local ffi = require('ffi')
 for k = 1, 2 do PCSX.settings.pads[k].PadType = 'Keyboard' end
 PCSX.settings.spu.Mute = true
-PCSX.settings.emulator.Mcd1Inserted = false
-PCSX.settings.emulator.Mcd2Inserted = false
+PCSX.settings.emulator.Mcd1Inserted = $card1
+PCSX.settings.emulator.Mcd2Inserted = $card2
 local shots = {$CAPTURE}
 local frames = $FRAMES
 local prefix = '$OUT/shot'
@@ -321,7 +325,7 @@ vsyncListener = PCSX.Events.createEventListener('GPU::Vsync', function()
 end)
 LUA
 
-frontmost() { /usr/bin/osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null || echo unknown; }
+frontmost() { /usr/bin/osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null || echo unknown; }
 
 FOCUS=$OUT/focus.log
 echo "before $(frontmost)" >"$FOCUS"
@@ -329,7 +333,7 @@ LOG=$OUT/tty.log
 (
     cd "$INST" && exec /usr/bin/timeout "$WATCHDOG" "$EMU" \
         -cli -testmode -interpreter -portable "$INST" -bios "$BIOS" "${RAM_ARGS[@]}" \
-        -memcard1 "$INST/mc1.mcd" -memcard2 "$INST/mc2.mcd" \
+        -memcard1 "${CARD1:-$INST/mc1.mcd}" -memcard2 "${CARD2:-$INST/mc2.mcd}" \
         -no-webserver -iso "$ISO" -run -stdout -dofile "$OUT/run.lua"
 ) >"$LOG" 2>&1 &
 PID=$!

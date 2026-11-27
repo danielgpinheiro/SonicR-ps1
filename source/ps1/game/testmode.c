@@ -289,6 +289,8 @@ static long readSmall(const char *path, char *buf, long cap)
     return n;
 }
 
+int sr_cardTimingRequested(void) { char buf[4]; return readSmall("SRTEST/CARDTIME.TXT", buf, sizeof(buf)) > 0; }
+
 void sr_pcSamplerInstall(void); /* pc_sampler.cpp */
 
 int sr_testMain(int argc, char *argv[])

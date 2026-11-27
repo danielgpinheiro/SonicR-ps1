@@ -2,6 +2,7 @@
  * The game's fiber (P07 WP2): see fiber.hh.
  */
 #include "fiber.hh"
+#include "save/card.hh"
 
 #include "platform/perf.hh"
 #include "srbuild.h"
@@ -34,6 +35,7 @@ sr::FiberState s_state = sr::kFiberIdle;
 
 [[noreturn]] void gameEntry()
 {
+    sr::cardProbe();
     s_exit = s_entry(s_argc, s_argv);
     s_state = sr::kFiberDone;
     sr_fiberSwap(s_game, s_psyqo);

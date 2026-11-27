@@ -38,12 +38,24 @@ OUT=$ROOT/$BUILD/ds
 [ -d "$OUT" ] && rm -r "$OUT"
 mkdir -p "$OUT"
 
-frontmost() { /usr/bin/osascript -e 'tell application "System Events" to get name of first application process whose frontmost is true' 2>/dev/null || echo unknown; }
+CARD_SETTINGS=()
+for slot in 1 2; do
+    var=CARD$slot
+    path=${!var:-}
+    if [ -n "$path" ]; then
+        path=$(realpath "$path") && [ -f "$path" ] || exit 4
+        CARD_SETTINGS+=(-setting "MemoryCards/Card${slot}Type=Shared" -setting "MemoryCards/Card${slot}Path=$path")
+    else
+        CARD_SETTINGS+=(-setting "MemoryCards/Card${slot}Type=None")
+    fi
+done
+
+frontmost() { /usr/bin/osascript -l JavaScript -e 'ObjC.import("AppKit"); ObjC.unwrap($.NSWorkspace.sharedWorkspace.frontmostApplication.localizedName)' 2>/dev/null || echo unknown; }
 echo "before $(frontmost)" >"$OUT/focus.log"
 /usr/bin/timeout $((FRAMES / 20 > 120 ? FRAMES / 20 : 120)) "$HOST" -frames "$FRAMES" -dumpdir "$OUT" -dumpinterval ${DS_DUMPINTERVAL:-$((FRAMES - 2))} -renderer Software \
     -console -log Info -setting Main/EmulationSpeed=0 -setting GPU/UseThread=false \
     -setting "BIOS/SearchDirectory=$BIOSDIR" -setting BIOS/PathNTSCU=SCPH101.BIN -setting "BIOS/PatchFastBoot=$FAST" \
-    -setting BIOS/TTYLogging=true ${DS_SETTINGS:-} ${DS_CAPTURE:+-capture "$DS_CAPTURE"} "$ROOT/$BUILD/game.cue" >"$OUT/run.log" 2>&1 &
+    -setting BIOS/TTYLogging=true "${CARD_SETTINGS[@]}" ${DS_SETTINGS:-} ${DS_CAPTURE:+-capture "$DS_CAPTURE"} "$ROOT/$BUILD/game.cue" >"$OUT/run.log" 2>&1 &
 PID=$!
 trap 'kill "$PID" 2>/dev/null' INT TERM
 ticks=0

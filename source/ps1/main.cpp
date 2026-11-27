@@ -27,6 +27,7 @@
 #include "fiber.hh"
 #include "game/sr_console.h"
 #if SR_GAME
+#include "save/card.hh"
 #include "game/cdfile.hh"
 #include "libc/include/sr_fdev.h"
 #endif
@@ -102,6 +103,9 @@ void SrApp::prepare() {
         .set(psyqo::GPU::Interlace::PROGRESSIVE);
     gpu().initialize(config);
     m_cdrom.prepare();
+#if SR_GAME
+    sr::cardPrepare();
+#endif
     g_ps1GPU = &gpu();
     g_ps1CDRom = &m_cdrom;
     PS1IrqGuardInstall();
