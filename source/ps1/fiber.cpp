@@ -21,6 +21,8 @@ extern "C" void sr_fiberSwap(uint32_t *save, const uint32_t *load); /* fiber_swi
 
 volatile uint32_t g_srFiber[4];
 
+extern "C" void sr_frontOverlay();
+
 namespace {
 
 constexpr uint32_t kPaint = 0x5AFE57ACu;
@@ -35,7 +37,7 @@ sr::FiberState s_state = sr::kFiberIdle;
 
 [[noreturn]] void gameEntry()
 {
-    sr::cardProbe();
+    __wrap_sr_cardBoot();
     s_exit = s_entry(s_argc, s_argv);
     s_state = sr::kFiberDone;
     sr_fiberSwap(s_game, s_psyqo);

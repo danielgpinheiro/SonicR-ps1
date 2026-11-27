@@ -347,7 +347,7 @@ void SavePadTypesImpl(void)
         for (int s = 0; s < 4; s++) {
             bswap16_arr(g_joystickSlots[s] + 0x104, 11);
         }
-#ifndef SONICR_DC
+#if !defined(SONICR_DC) && !defined(SONICR_PS1_CONSOLE)
         /* Port: each pad's bindings past its slot's ten. After the four slots,
          * so the original's 4 x 0x11A read is unaffected; read back by
          * LoadJoystickConfig. The Dreamcast's VMU save stays the four slots. */
@@ -376,6 +376,10 @@ int LoadGameSettings(void)
         fClose(fp);
         bswap32_arr(buf, 40);
 
+#ifdef SONICR_PS1_CONSOLE
+        extern int g_srUiLang;
+        if ((unsigned)buf[32] < 5) g_srUiLang = buf[32];
+#endif
         g_difficultyConfig = buf[0];
         g_ghostToggle = buf[1];
         g_weatherConfig = buf[2];
@@ -459,6 +463,10 @@ void SaveGameSettings(void)
         buf[24 + i] = g_optCfgRomData[i];
     }
 
+#ifdef SONICR_PS1_CONSOLE
+    extern int g_srUiLang;
+    buf[32] = g_srUiLang;
+#endif
     bswap32_arr(buf, 40);
     FILE *fp = fOpen("SONICR.INF", "wb");
     if (fp != NULL) {

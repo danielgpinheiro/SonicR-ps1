@@ -22,6 +22,8 @@
 
 #include "pack.hh"
 #if SR_GAME
+#include "save/card.hh"
+#include "save/storage.h"
 #include "game/draw_frame.hh"
 #include "render/racers.hh"
 #include "render/objects.hh"
@@ -213,6 +215,7 @@ void DemoScene::frame() {
 #endif
     packService(gpu()); /* a texture / sky pack the boot loaded: into VRAM before anything is chained */
 #if SR_GAME
+    cardFrame();
     sr_sndFrame(); /* P10: the key offs the game asked for (audio/sound.cpp) */
     sr_cdaFrame(); /* P10: the music starts or comes back after reads (audio/cdda.cpp) */
     gameVramService(gpu()); /* a course load's copy the fiber asked for (game_glue.cpp) */
@@ -355,6 +358,14 @@ void DemoScene::frame() {
     }
     g_srPad = padWord;
 
+#if SR_GAME
+    if (sr_cardNotice != CardQuiet) {
+        __wrap_sr_cardDraw(s_prims[parity], kPrimWordsHere, ot.m_table[1].head);
+        gpu().chain(ot);
+        g_srFrame = g_srFrame + 1;
+        return;
+    }
+#endif
     if (world) {
         /* P05 bench: Resort Island from an oracle pose, or the lap path (one pose per frame) */
         Camera cam;

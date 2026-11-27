@@ -163,6 +163,10 @@ void LoadGhostData(void)
         fClose(fp);
     }
 
+#ifdef SONICR_PS1_CONSOLE
+    extern void sr_cardDropCaches(void);
+    sr_cardDropCaches();
+#endif
     g_ghostDataExists = exists;
 }
 
@@ -220,6 +224,10 @@ void LoadAllGhostTimes(void)
         }
     }
 
+#ifdef SONICR_PS1_CONSOLE
+    extern void sr_cardDropCaches(void);
+    sr_cardDropCaches();
+#endif
     /* Reconcile normal lapConfig (index 0) best times
      * For each track × char with a ghost, update checkpoint table
      * entries at offsets 0x8FBCB0 (best total) and 0x8FBCC4 (best lap)

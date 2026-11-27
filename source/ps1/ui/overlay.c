@@ -17,6 +17,8 @@ extern void sr_courseDrop(void); /* sr_course.c */
 void sr_frontOverlayLost(void);
 
 static int s_loaded;
+int sr_frontLoaded(void) { return s_loaded; }
+void sr_cardFlushPending(void);
 #ifdef SONICR_ORACLE
 void sr_testOverlay(int done); /* gametest (testmode.c): heap in use and load time at each load */
 #endif
@@ -48,6 +50,7 @@ void sr_frontOverlay(void)
     fclose(fp);
     syscall_flushCache(); /* the BIOS A(44h): the new code, not the I-cache's old lines */
     s_loaded = 1;
+    sr_cardFlushPending();
     g_srOverlayLoads++;
 #ifdef SONICR_ORACLE
     sr_testOverlay(1);

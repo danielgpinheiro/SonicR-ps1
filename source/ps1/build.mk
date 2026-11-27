@@ -47,16 +47,20 @@ GAME_WRAPS := $(foreach f,$(GAME_FILES),game_src/$(subst /,_,$(basename $(f))).c
 $(shell mkdir -p game_src; for f in $(GAME_FILES); do w=game_src/$$(echo $${f%.c} | tr / _).c; \
   l="#include \"$(SDL)/$$f\""; [ "$$(cat $$w 2>/dev/null)" = "$$l" ] || echo "$$l" > $$w; done)
 SRCS += $(GAME_WRAPS) \
-        save/card.cpp fiber.cpp fiber_switch.S sr_imath.c \
+        ui/card.cpp save/routing.c save/device.c save/card.cpp save/sectors.cpp fiber.cpp fiber_switch.S sr_imath.c \
         game/game_glue.cpp game/cdfile.cpp game/draw_frame.cpp game/platform_ps1.c game/sr_course.c \
         game/racers.c render/racers.cpp game/objects.c render/objects.cpp game/hud.c render/hud.cpp game/front.c render/front.cpp render/weather.cpp render/envmap.cpp \
         audio/spu.cpp audio/sound.cpp audio/cdda.cpp audio/sound_io.c \
         libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c ui/overlay.c ui/loading.cpp
 
+LDFLAGS += -Wl,--wrap=_ZN5psyqo10MemoryCard10readSectorENS0_4PortEtPvON5eastl8functionIFvNS0_5ErrorEEEE
+LDFLAGS += -Wl,--wrap=_ZN5psyqo10MemoryCard11writeSectorENS0_4PortEtPKvON5eastl8functionIFvNS0_5ErrorEEEE
+
+LDFLAGS += $(foreach f,sr_cardDropCaches sr_cardOpenLoaded sr_cardWriteLoaded sr_cardCloseLoaded,-Wl,--wrap=$(f))
 GAME_DEFS := -DSONICR_PS1 -DSONICR_PS1_CONSOLE -DSR_NODRAW $(if $(filter gametest,$(BKIND)),-DSONICR_ORACLE)
 GAME_INCS := -I$(ROOT)/source/ps1/libc/include -I$(SDL)/src -I$(SDL)/src/sound -I$(SDL)/src/input \
              -I$(SDL)/oracle/shim -I$(SDL)/oracle -I$(SDL)/twin
-GAME_C_OBJS := $(GAME_WRAPS:.c=.o) $(if $(filter gametest,$(BKIND)),game/bot_stub.o game/testmode.o) sr_imath.o game/platform_ps1.o game/sr_course.o game/racers.o game/objects.o game/hud.o game/front.o ui/overlay.o libc/sr_stdio.o libc/sr_stdlib.o \
+GAME_C_OBJS := save/routing.o save/device.o $(GAME_WRAPS:.c=.o) $(if $(filter gametest,$(BKIND)),game/bot_stub.o game/testmode.o) sr_imath.o game/platform_ps1.o game/sr_course.o game/racers.o game/objects.o game/hud.o game/front.o ui/overlay.o libc/sr_stdio.o libc/sr_stdlib.o \
                libc/sr_math.o audio/sound_io.o
 $(GAME_C_OBJS) $(GAME_C_OBJS:.o=.dep): CPPFLAGS += $(GAME_INCS) $(GAME_DEFS) -std=gnu11 -w
 game/game_glue.o game/game_glue.dep game/cdfile.o game/cdfile.dep fiber.o fiber.dep: CPPFLAGS += -I$(SDL)/src

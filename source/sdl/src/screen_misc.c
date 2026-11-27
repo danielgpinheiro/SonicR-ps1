@@ -2151,9 +2151,14 @@ static void *g_fileHandle2;             /* 0x00625C00 — transient file handle 
  * A slot is never given back, like the PC's. */
 static void *configSlotStorage(int slot)
 {
+#ifdef SONICR_PS1_CONSOLE
+    (void)slot;
+    return malloc(0x8a8);
+#else
     static uint32_t *s_slots[16];
     if (!s_slots[slot]) s_slots[slot] = malloc((0x8a8 / 4 + 1) * sizeof(uint32_t));
     return s_slots[slot];
+#endif
 }
 #else
 uint32_t __attribute__((aligned(32))) g_configSlotStorage[16][0x8a8 / 4 + 1]; /* 16 slots × 0x8a8 bytes */
@@ -2205,6 +2210,10 @@ int SaveConfigSlot(int slot)  /* EAX */
     fWrite(saveBuf, 554 * 4, 1, fp);
     fClose(fp);
 
+#ifdef SONICR_PS1_CONSOLE
+    extern int sr_cardCloseOK(void);
+    if (!sr_cardCloseOK()) return 0;
+#endif
     /* Allocate persistent slot if needed */
     if (g_configPtrTable[slot] == NULL) {
         g_configPtrTable[slot] = configSlotStorage(slot);
@@ -2307,6 +2316,10 @@ static void LoadSaveScreenInit(void)
         }
     }
 
+#ifdef SONICR_PS1_CONSOLE
+    extern void sr_cardDropCaches(void);
+    sr_cardDropCaches();
+#endif
     g_renderEnabled = 1;                                     /* [0x8FB81C] */
 }
 
@@ -2585,6 +2598,9 @@ int LoadSaveScreen(void)
             /* Free slot data and return */
             for (int i = 0; i < LS_NUM_SLOTS; i++) {            /* 0x48FA0D-2C */
                 if (g_configPtrTable[i] != NULL) {
+#ifdef SONICR_PS1_CONSOLE
+                    free(g_configPtrTable[i]);
+#endif
                     g_configPtrTable[i] = NULL;
                 }
             }

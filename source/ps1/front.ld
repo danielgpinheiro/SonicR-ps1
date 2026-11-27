@@ -18,6 +18,10 @@ __sr_front_at = __sr_arena_course + 192K; /* game/front.c SCENE_AT + SCENE_ROOM 
 SECTIONS {
     .front __sr_front_at : {
         __sr_front_start = .;
+        *save/device.o(.text.* .rodata*)
+        *ui/card.o(.text.* .rodata*)
+        *save/card.o(.text._ZN2sr* .text._ZN12_GLOBAL* .text._ZZ* .text.sr_card* .rodata*)
+        *memory-card-filesystem.o(.text._ZN5psyqo* .text._ZN12_GLOBAL* .rodata*)
         INCLUDE front_sections.ld
         . = ALIGN(4);
         __sr_front_end = .;

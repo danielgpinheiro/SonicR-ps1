@@ -3,6 +3,10 @@
 #include "srbuild.h"
 #include <psyqo/memory-card-filesystem.hh>
 #include <new>
+#include <psyqo/alloc.h>
+#include "libc/include/string.h"
+#include "save/storage.h"
+#include "pack_core.h"
 
 namespace {
 using FS = psyqo::MemoryCardFileSystem;
@@ -12,6 +16,22 @@ alignas(psyqo::MemoryCard) uint8_t rawCard[sizeof(psyqo::MemoryCard)];
 alignas(FS) uint8_t rawFs[sizeof(FS)];
 FS *fs;
 Port slot;
+constexpr char names[CardFiles][2][21] = {
+    {"BAHBRW-00009SAVE", "BAHBRW-00009SAVE2"}, {"BAHBRW-00009OPT", "BAHBRW-00009OPT2"},
+    {"BAHBRW-00009PAD", "BAHBRW-00009PAD2"}, {"BAHBRW-00009GHO", "BAHBRW-00009GHO2"}
+};
+constexpr const char *titles[] = {"Sonic R Save Data", "Sonic R Options", "Sonic R Pad Config", "Sonic R Ghosts"};
+constexpr FS::Icon icon =
+#include "save/icon.inc"
+;
+struct Header {
+    char magic[4];
+    uint16_t version, kind;
+    uint32_t generation, length, crc;
+};
+static_assert(sizeof(Header) == 20);
+bool present[CardFiles][2];
+constexpr unsigned limit[] = {22178, 168, 1136, 20480};
 template<class Start>
 Error waitCard(Start start) {
     bool done = false;
@@ -35,6 +55,7 @@ extern "C" uint32_t sr_consoleLiveFrames();
 extern "C" int sr_cardTimingRequested();
 #endif
 void sr::cardProbe() {
+    sr_cardMode = CardAbsent;
     for (Port port : {Port::Port0, Port::Port1}) {
         Error e = waitCard([&](auto cb) { fs->getCardState(port, cb); });
 #if SR_TEST
@@ -42,12 +63,10 @@ void sr::cardProbe() {
 #endif
         if (e == Error::NoCard) continue;
         slot = port;
-        if (e != Error::OK) return;
+        sr_cardMode = CardFull;
+        if (e != Error::OK) break;
 #if SR_TEST
         if (sr_cardTimingRequested()) {
-            static const FS::Icon icon =
-#include "save/icon.inc"
-            ;
             static uint8_t bytes[7936]; // complete first block minus title and icon frames
             constexpr char name[] = "BAHBRW-00009TEST";
             bool exists = false;
@@ -59,6 +78,121 @@ void sr::cardProbe() {
             g_srCardProbe[3] = sr_consoleLiveFrames() - start;
         }
 #endif
-        return;
+        FS::FileEntry entries[15];
+        uint32_t count = 0, free = 0;
+        e = waitCard([&](auto cb) { fs->listFiles(slot, entries, 15, &count, cb); });
+        if (e != Error::OK) break;
+        e = waitCard([&](auto cb) { fs->getFreeBlockCount(slot, &free, cb); });
+        if (e != Error::OK) break;
+        for (unsigned i = 0; i < count && i < 15; ++i)
+            for (int k = 0; k < CardFiles; ++k)
+                for (int g = 0; g < 2; ++g)
+                    if (!strcmp(entries[i].name, names[k][g])) present[k][g] = true;
+        unsigned core = 0;
+        for (int k = 0; k < CardGhost; ++k) core += !(present[k][0] || present[k][1]);
+        bool existingCore = core < 3;
+        if (existingCore || free >= core) {
+            sr_cardMode = (present[CardGhost][0] || present[CardGhost][1] || free >= core + 3)
+                ? CardNormal : CardRamGhosts;
+        }
+        break;
     }
+    if (sr_cardMode != CardNormal)
+        sr_cardMessage(sr_cardMode == CardAbsent ? CardNoCard : sr_cardMode == CardFull ? CardNoSave : CardNoGhost, 1);
+}
+
+CardMode sr_cardMode = CardAbsent;
+
+namespace {
+struct Copy {
+    Header h{};
+    uint8_t *buf = nullptr;
+    ~Copy() { if (buf) psyqo_free(buf); }
+};
+uint32_t checksum(const Header &h, const void *data) {
+    uint32_t crc = sr_crc32(reinterpret_cast<const uint8_t *>(&h), sizeof(Header) - 4, 0);
+    return sr_crc32(static_cast<const uint8_t *>(data), h.length, crc);
+}
+Error fetch(CardFile k, int side, Copy &copy) {
+    Header &h = copy.h;
+    auto read = [&](void *dst, unsigned n) {
+        uint32_t got = 0;
+        Error e = waitCard([&](auto cb) { fs->readFile(slot, names[k][side], dst, n, &got, cb); });
+        return e == Error::OK && got != n ? Error::BadData : e;
+    };
+    Error e = read(&h, sizeof(h));
+    if (e != Error::OK) return e;
+    if (memcmp(h.magic, "SRMC", 4) || h.kind != k || h.version != 1 || !h.generation ||
+        !h.length || h.length > limit[k]) return Error::BadData;
+    copy.buf = static_cast<uint8_t *>(psyqo_malloc(sizeof(h) + h.length));
+    if (!copy.buf) return Error::FileTooLarge;
+    e = read(copy.buf, sizeof(h) + h.length);
+    if (e != Error::OK) return e;
+    if (memcmp(copy.buf, &h, sizeof(h)) || h.crc != checksum(h, copy.buf + sizeof(h))) return Error::BadData;
+    return Error::OK;
+}
+void failed(Error e) {
+    sr_cardMessage(e == Error::OutOfSpace ? CardSpace : e == Error::BadData ? CardDamaged : CardRemoved, 1);
+}
+// Return the newest verified generation. Before writing also check apparently
+// absent names: a swapped card must never have an unrecognised file replaced.
+int generations(CardFile k, Copy (&copies)[2], int &newest, bool writing) {
+    newest = -1;
+    bool damaged = false;
+    for (int side = 0; side < 2; ++side) {
+        if (!writing && !present[k][side]) continue;
+        Error e = fetch(k, side, copies[side]);
+        if (e == Error::FileNotFound) { present[k][side] = false; continue; }
+        present[k][side] = true;
+        if (e == Error::BadData && !writing) { damaged = true; continue; }
+        if (e != Error::OK) { failed(e); return -1; }
+        if (newest < 0 || copies[side].h.generation > copies[newest].h.generation) newest = side;
+    }
+    if (damaged && newest < 0) { failed(Error::BadData); return -1; }
+    return 0;
+}
+}
+int sr_cardRead(CardFile k, void *dst, unsigned capacity) {
+    if (!present[k][0] && !present[k][1]) return 0;
+    Copy copies[2];
+    int newest;
+    if (generations(k, copies, newest, false) < 0) return -1;
+    if (newest < 0) return 0;
+    const Copy &c = copies[newest];
+    if (c.h.length > capacity) { failed(Error::BadData); return -1; }
+    memcpy(dst, c.buf + sizeof(Header), c.h.length);
+    return c.h.length;
+}
+
+int sr_cardStore(CardFile k, const void *data, unsigned size) {
+    if (!size || size > limit[k]) return 0;
+    sr_cardMessage(CardSaving, 0);
+    Copy old[2];
+    int newest;
+    if (generations(k, old, newest, true) < 0) return 0;
+    int target = newest < 0 ? 0 : 1 - newest;
+    Header h = {{'S','R','M','C'}, 1, uint16_t(k), newest < 0 ? 1u : old[newest].h.generation + 1u, size, 0};
+    h.crc = checksum(h, data);
+    Copy payload;
+    payload.buf = static_cast<uint8_t *>(psyqo_malloc(sizeof(h) + size));
+    if (!payload.buf || !h.generation) { failed(Error::OutOfSpace); return 0; }
+    memcpy(payload.buf, &h, sizeof(h));
+    memcpy(payload.buf + sizeof(h), data, size);
+    Error e = waitCard([&](auto cb) {
+        fs->writeFile(slot, names[k][target], titles[k], icon, payload.buf, sizeof(h) + size, cb);
+    });
+    if (e != Error::OK) { failed(e); return 0; }
+    present[k][target] = true;
+    Copy verify;
+    e = fetch(k, target, verify);
+    if (e != Error::OK || memcmp(verify.buf, payload.buf, sizeof(h) + size)) {
+        failed(e == Error::OK ? Error::BadData : e);
+        return 0;
+    }
+    if (newest >= 0) {
+        e = waitCard([&](auto cb) { fs->deleteFile(slot, names[k][newest], cb); });
+        if (e == Error::OK) present[k][newest] = false;
+    }
+    sr_cardNotice = CardQuiet;
+    return 1;
 }
