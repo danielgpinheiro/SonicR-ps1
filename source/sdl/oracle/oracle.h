@@ -22,7 +22,7 @@ typedef struct {
     char dump[ORACLE_PATH];        /* comma list of frames to write as PNG */
     long seed;              /* Random() seed (-1 = the game's own) */
     int race;               /* 1 = direct start with the fields below */
-    int course, character, mode, weather, tod, laps, players, autopilot, demo;
+    int course, character, mode, weather, tod, laps, players, autopilot, demo, ghostslots;
     int stop_at_finish;
     char path[ORACLE_PATH];        /* autopilot line (x z per line) */
     int lookahead, deadband;

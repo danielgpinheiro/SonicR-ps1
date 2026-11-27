@@ -24,6 +24,7 @@ ROOT=$PWD
 TAG=run
 TIMEOUT=300
 KEEP=0
+CHAIN=${KEEP_SAVES:-0}
 KEEP_SAVES=0
 BIN_DIR=build/oracle
 GAME_ARGS=
@@ -50,9 +51,17 @@ if [ "${ORACLE_SKIP_CHECK:-0}" != 1 ]; then
 fi
 
 RUN=$ROOT/build/oracle/runs/$TAG
-rm -rf "$RUN"
-mkdir -p "$RUN"
-cp -c -R "$DATA/" "$RUN/game" || { echo "oracle.sh: clone of the game folder failed" >&2; exit 2; }
+# Chained runs reuse only this tag's private clone. Explicitly reject path components.
+case "$TAG" in .|..) echo "oracle.sh: bad tag" >&2; exit 4 ;; esac
+if [ "$CHAIN" = 1 ] && [ -d "$RUN/game" ]; then
+    find "$RUN" -mindepth 1 -maxdepth 1 ! -name game -exec rm -rf {} +
+    KEEP_SAVES=1
+else
+    rm -rf "$RUN"
+    mkdir -p "$RUN"
+    cp -c -R "$DATA/" "$RUN/game" || { echo "oracle.sh: clone of the game folder failed" >&2; exit 2; }
+fi
+[ "$CHAIN" = 1 ] && KEEP=1
 if [ -n "$(find "$RUN/game" -type l -print -quit)" ]; then
     echo "oracle.sh: the clone contains symlinks (writes could reach the install)" >&2
     rm -rf "$RUN/game"

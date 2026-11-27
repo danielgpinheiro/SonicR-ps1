@@ -201,6 +201,7 @@ const OracleCfg *oracle_cfg(void)
         else if (!strcmp(k, "laps")) s_cfg.laps = atoi(v);
         else if (!strcmp(k, "players")) s_cfg.players = atoi(v);
         else if (!strcmp(k, "autopilot")) s_cfg.autopilot = atoi(v);
+        else if (!strcmp(k, "ghostslots")) s_cfg.ghostslots = !!atoi(v);
         else if (!strcmp(k, "demo")) s_cfg.demo = atoi(v);
         else if (!strcmp(k, "path")) copy_str(s_cfg.path, sizeof(s_cfg.path), v);
         else if (!strcmp(k, "lookahead")) s_cfg.lookahead = atoi(v);

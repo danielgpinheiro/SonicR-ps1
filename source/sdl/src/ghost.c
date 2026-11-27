@@ -35,59 +35,25 @@ extern int g_taBestTotalTime[];           /* 0x911A6C — best 3-lap total */
 extern int g_taBestLapTime[];             /* 0x911BFC — best single lap */
 
 
-/**
- * Helper: build ghost file path into buffer
- */
-static void BuildGhostPath(char *buf, const char *baseDir, int charIdx)
-{
-    char *dst = buf;
-
-    /* Copy base dir */
-    const char *src = baseDir;
-    while (*src) {
-        *dst++ = *src++;
-    }
-
-    *dst++ = PATH_SEP;
-
-#ifdef SONICR_DC
-    /* Dreamcast: collapse the character axis so there is one ghost per
-     * (lapConfig, track) — 2 * 5 = 10 slots — which fits the VMU. The name
-     * encodes the slot directly (G<NN>.GHO); the VMU shim in save_vmu.c
-     * (classify -> K_GHOST) parses that back into a slot index. Every
-     * character on a track therefore shares the one ghost/record. */
-    {
-        int slot = g_raceSubMode * 5 + (g_trackId - 1);   /* 0..9 */
-        *dst++ = 'G';
-        *dst++ = (char)('0' + slot / 10);
-        *dst++ = (char)('0' + slot % 10);
-        *dst++ = '.'; *dst++ = 'G'; *dst++ = 'H'; *dst++ = 'O';
-        *dst = '\0';
-    }
-    (void)charIdx;
+/* The Dreamcast and PS1 share a recording between characters. The host
+ * oracle can select the same naming scheme for a card round trip. */
+#if defined(SONICR_DC) || defined(SONICR_PS1_CONSOLE)
+#define SHARED_GHOST_SLOTS 1
+#elif defined(SONICR_ORACLE)
+#include "oracle.h"
+#define SHARED_GHOST_SLOTS (oracle_cfg()->ghostslots)
 #else
-    /* PC: full per-character matrix — lapConfigName/trackName/charName.gho */
-    src = g_raceSubModeNames[g_raceSubMode];
-    while (*src) {
-        *dst++ = *src++;
-    }
-
-    *dst++ = PATH_SEP;
-
-    src = g_trackDirNames[g_trackId];
-    while (*src) {
-        *dst++ = *src++;
-    }
-
-    *dst++ = PATH_SEP;
-
-    src = g_charGhoNames[charIdx];
-    while (*src) {
-        *dst++ = *src++;
-    }
-
-    *dst = '\0';
+#define SHARED_GHOST_SLOTS 0
 #endif
+
+static void ghostPath(char *buf, const char *dir, int direction, int course, int character)
+{
+    if (SHARED_GHOST_SLOTS) {
+        sprintf(buf, "%s/G%02d.GHO", dir, direction * 5 + course - 1);
+    } else {
+        sprintf(buf, "%s/%s/%s/%s", dir, g_raceSubModeNames[direction],
+                g_trackDirNames[course], g_charGhoNames[character]);
+    }
 }
 
 /**
@@ -121,7 +87,7 @@ void SaveGhostData(void)
 
     char path[256];
     short charId = g_playerBase->charId;
-    BuildGhostPath(path, s_ghostDir1, charId);
+    ghostPath(path, s_ghostDir1, g_raceSubMode, g_trackId, charId);
 
     s_ghostFile = (FILE *)fOpen(path, "wb");
     if (s_ghostFile != NULL) {
@@ -169,7 +135,7 @@ void LoadGhostData(void)
 {
     char path[256];
     short charId = g_playerBase->charId;
-    BuildGhostPath(path, s_ghostDir2, charId);
+    ghostPath(path, s_ghostDir2, g_raceSubMode, g_trackId, charId);
 
     FILE *fp = fOpen(path, "rb");
     int exists = (fp != NULL);
@@ -234,48 +200,7 @@ void LoadAllGhostTimes(void)
     for (int lapCfg = 0; lapCfg < 2; lapCfg++) {
         for (int trk = 0; trk < 5; trk++) {
             for (int chr = 0; chr < 10; chr++) {
-                /* Build path: GHOST/<lapConfigName>/<trackDirName>/<charGhoName> */
-                char *dst = pathBuf;
-                const char *src;
-
-                src = PATH_GHOST;
-                while (*src) {
-                    *dst++ = *src++;
-                }
-                *dst++ = '/';
-
-#ifdef SONICR_DC
-                /* DC: collapse to one ghost per (lapConfig, track) — see
-                 * BuildGhostPath. All 10 characters map to the same slot, so
-                 * every character's record for this track is filled from the
-                 * one shared G<NN>.GHO. */
-                {
-                    int slot = lapCfg * 5 + trk;   /* 0..9 */
-                    *dst++ = 'G';
-                    *dst++ = (char)('0' + slot / 10);
-                    *dst++ = (char)('0' + slot % 10);
-                    *dst++ = '.'; *dst++ = 'G'; *dst++ = 'H'; *dst++ = 'O';
-                    *dst = '\0';
-                }
-#else
-                src = g_raceSubModeNames[lapCfg];
-                while (*src) {
-                    *dst++ = *src++;
-                }
-                *dst++ = '/';
-
-                src = g_trackDirNames[trk + 1]; /* tracks 1-5 */
-                while (*src) {
-                    *dst++ = *src++;
-                }
-                *dst++ = '/';
-
-                src = g_charGhoNames[chr];
-                while (*src) {
-                    *dst++ = *src++;
-                }
-                *dst = '\0';
-#endif
+                ghostPath(pathBuf, PATH_GHOST, lapCfg, trk + 1, chr);
 
                 int taIdx = lapCfg * 50 + trk * 10 + chr;
 
