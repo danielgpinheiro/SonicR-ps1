@@ -599,8 +599,23 @@ sr_decoFaces:
     lw $t9, 0($s1)             /* i0 | i1 << 8 | i2 << 16 | i3 << 24 */
     lw $t8, 4($s1)             /* tref | flags << 16 | hi << 24 */
     nop
-    andi $a0, $t9, 0xff
     srl $t0, $t8, 24           /* hi: bit 8 of each index */
+    bnez $t0, .Ld_hi
+    sll $a0, $t9, 2            /* delay */
+    /* D63: no index past 255 (most faces): the byte offsets (index x 4) straight from the packed word */
+    andi $a0, $a0, 0x3fc
+    srl $a1, $t9, 6
+    andi $a1, $a1, 0x3fc
+    srl $a2, $t9, 14
+    andi $a2, $a2, 0x3fc
+    sll $at, $t8, 8            /* quad (flags bit 7) -> sign */
+    bgez $at, 2f
+    move $a3, $a2              /* triangle: slot 3 = slot 2 */
+    srl $a3, $t9, 22
+    b 2f
+    andi $a3, $a3, 0x3fc
+.Ld_hi:
+    andi $a0, $t9, 0xff
     andi $at, $t0, 1
     sll $at, $at, 8
     or $a0, $a0, $at
@@ -625,7 +640,7 @@ sr_decoFaces:
     sll $a1, $a1, 2
     sll $a2, $a2, 2
     sll $a3, $a3, 2
-    sw $a0, CX_TMP($s0)
+2:  sw $a0, CX_TMP($s0)
     sw $a1, CX_TMP + 4($s0)
     sw $a2, CX_TMP + 8($s0)
     sw $a3, CX_TMP + 12($s0)
