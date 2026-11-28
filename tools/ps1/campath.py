@@ -49,7 +49,14 @@ def main():
             end = r[ti["tick"]]
             break
     if start is None or end is None:
-        sys.exit("campath: lap 1 not found in the trace")
+        # A course whose input log never completes a lap (race_course4/5: the scripted run crashes or stalls, trace
+        # `p0_lapsCompleted` stays 0) still has a usable camera: every tick the log raced, countdown over.
+        start = next((t.row(i)[ti["tick"]] for i in range(t.rows)
+                      if t.row(i)[ti["race"]] == 1 and t.row(i)[ti["intro_countdown"]] == 0), None)
+        end = t.row(t.rows - 1)[ti["tick"]] if t.rows else None
+        if start is None or end is None or end <= start:
+            sys.exit("campath: lap 1 not found in the trace, and no race frames either")
+        print(f"campath: course {course}: no lap in the log, using its race frames {start}..{end}")
     pi = p.index
     rows = []
     for i in range(p.rows):
