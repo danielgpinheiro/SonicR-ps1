@@ -32,6 +32,10 @@
 #include "ter_types.h"
 #include "collect_effect.h"
 #include "sr_imath.h"
+#include "srbuild.h"
+#if SR_TEST
+extern volatile uint32_t g_srPaced; /* game/testmode.c: the paced record leaves the C references out */
+#endif
 
 extern OtherParticle g_particleArray[]; /* weather.c, 64 */
 extern PrecipParticle g_precipParticles[]; /* weather.c, 128: rain / snow */
@@ -726,6 +730,24 @@ static int balloons(int farDepth8, struct SrQuad *out, int max, struct SrObjStat
     return n;
 }
 
+#if SR_TEST
+/* D63's checks out of line (cold), so the measured frame's code keeps its size: the ring list = every object with
+ * rings; a ring the box rejects is never drawn */
+__attribute__((cold, noinline)) static void ringListCheck(const uint16_t *list, int count)
+{
+    int m = 0;
+    const char *o = (const char *)g_objectStructArray;
+    for (int k = 0; k < g_totalObjects; k++, o += 17 * 4)
+        if (*(const unsigned short *)(o + 0x36) && (m >= count || list[m++] != k)) __builtin_trap();
+    if (m != count) __builtin_trap();
+}
+__attribute__((cold, noinline)) static void ringBoxCheck(const int *e, int farDepth8)
+{
+    struct SrQuad q;
+    if (project(e[0], e[1], e[2], BILLBOARD_HALF, farDepth8, &q)) __builtin_trap();
+}
+#endif
+
 int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st)
 {
     int n = 0;
@@ -736,15 +758,49 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
     s_sprtGen = 0; /* the course pack's SPRT / TREF: looked up again on the first course-page particle this frame */
     /* rings */
     if (g_objectStructArray && g_ringSpawnArray && g_raceType != RACE_TIMEATTACK && g_raceSubMode != SUBMODE_TAG) {
-        const int *obj = (const int *)g_objectStructArray;
-        for (int k = 0; k < g_totalObjects; k++, obj += 17) {
-            if (*(const short *)((const char *)obj + 0x2E) != 0) continue;
-            const unsigned cnt = *(const unsigned short *)((const char *)obj + 0x36);
+        /* D63: the objects that own rings, listed once per course (BuildTrackObjects sets the counts at load,
+         * track_geometry.c; nothing changes them in a race): the walk over every object read two halfwords of each
+         * (~11 lines a frame on Regal Ruin's 992). A list that would not fit -> the walk. */
+        static const void *s_ringArr;
+        static int s_ringTotal = -1, s_ringN = -1;
+        static uint16_t s_ringObj[256];
+        if (s_ringArr != g_objectStructArray || s_ringTotal != g_totalObjects) {
+            s_ringArr = g_objectStructArray, s_ringTotal = g_totalObjects, s_ringN = 0;
+            const char *o = (const char *)g_objectStructArray;
+            for (int k = 0; k < g_totalObjects; k++, o += 17 * 4)
+                if (*(const unsigned short *)(o + 0x36)) {
+                    if (s_ringN == 256 || k > 0xffff) {
+                        s_ringN = -1;
+                        break;
+                    }
+                    s_ringObj[s_ringN++] = (uint16_t)k;
+                }
+        }
+#if SR_TEST
+        if (!g_srPaced && s_ringN >= 0) ringListCheck(s_ringObj, s_ringN);
+#endif
+        /* a ring further than twice the far distance on an axis is never drawn (a drawn point is within about 1.3 x
+         * the far distance: depth <= far, |x| < 0.63 depth + 12, |y| < 0.48 depth + 12), so it skips the projection */
+        const unsigned box = 2u * (unsigned)farDepth8 + 64u;
+        const int bx = g_camIntX - (int)box, by = g_camIntY - (int)box, bz = g_camIntZ - (int)box;
+        const int nObj = s_ringN >= 0 ? s_ringN : g_totalObjects;
+        for (int j = 0; j < nObj; j++) {
+            const int k = s_ringN >= 0 ? s_ringObj[j] : j;
+            const char *obj = (const char *)g_objectStructArray + k * 17 * 4;
+            if (*(const short *)(obj + 0x2E) != 0) continue;
+            const unsigned cnt = *(const unsigned short *)(obj + 0x36);
             if (!cnt) continue;
-            const unsigned first = *(const unsigned short *)((const char *)obj + 0x34);
+            const unsigned first = *(const unsigned short *)(obj + 0x34);
             const int *e = g_ringSpawnArray + first * 4;
             for (unsigned r = 0; r < cnt && n < max; r++, e += 4) {
-                if (e[3] != 0 || !project(e[0], e[1], e[2], BILLBOARD_HALF, farDepth8, &out[n])) continue;
+                if (e[3] != 0) continue;
+                if ((unsigned)(e[0] - bx) > 2 * box || (unsigned)(e[1] - by) > 2 * box || (unsigned)(e[2] - bz) > 2 * box) {
+#if SR_TEST
+                    if (!g_srPaced) ringBoxCheck(e, farDepth8);
+#endif
+                    continue;
+                }
+                if (!project(e[0], e[1], e[2], BILLBOARD_HALF, farDepth8, &out[n])) continue;
                 ringUV(&out[n++]);
                 st->rings++;
             }
