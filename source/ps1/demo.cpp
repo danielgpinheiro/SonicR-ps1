@@ -78,6 +78,11 @@ extern volatile uint32_t g_srPaced; /* game/testmode.c */
 extern "C" volatile uint32_t g_srFiberLines; /* fiber.cpp */
 constexpr unsigned kPerfRecs = 3600;
 volatile uint32_t *g_srPerfRec, g_srPerfRecCount;
+/* P16 WP0 step 1 (the 30 fps gate): one bit per record, set on the frames that draw the start grid or the post-race
+ * camera (g_introCountdown / g_postRaceCameraMode), so ps1_perf.py reports the racing frames alone and that
+ * transient as a named exception. Test kinds only: the release image has none of this. */
+volatile uint32_t g_srPerfGridMask[(kPerfRecs + 31) / 32];
+extern "C" int g_introCountdown, g_postRaceCameraMode;
 #endif
 #if SR_TEST && SR_GAME
 /* per shot: g_fadeLevel, iris quads, HUD quads, prim words left after the HUD, the world's words, its drops */
@@ -488,7 +493,10 @@ void DemoScene::frame() {
         }
         if (g_srPaced) {
             const uint16_t t4 = lines();
-            if (!g_srPerfRec) g_srPerfRec = static_cast<volatile uint32_t *>(psyqo_malloc(kPerfRecs * 12));
+            if (!g_srPerfRec) {
+                g_srPerfRec = static_cast<volatile uint32_t *>(psyqo_malloc(kPerfRecs * 12));
+                for (volatile uint32_t &w : g_srPerfGridMask) w = 0;
+            }
             if (g_srPerfRec && g_srPerfRecCount < kPerfRecs) {
                 volatile uint32_t *r = g_srPerfRec + 3 * g_srPerfRecCount;
                 r[0] = clampBits(m_logicLines, 10) | clampBits((uint16_t)(t1 - t0), 11) << 10 |
@@ -496,6 +504,9 @@ void DemoScene::frame() {
                 r[1] = clampBits((uint16_t)(t3 - t2), 10) | clampBits((uint16_t)(t4 - t3 + hudLines), 10) << 10;
                 r[2] = clampBits(g_srWorld[kWdWords] / 16, 11) << 4 | clampBits(g_srRacerStats[3] - racerDrops0, 9) << 15 |
                        clampBits(g_srWorld[kWdDropped] - worldDrops, 8) << 24;
+                const uint32_t k = g_srPerfRecCount, bit = 1u << (k & 31);
+                if (g_introCountdown != 0 || g_postRaceCameraMode != 0) g_srPerfGridMask[k >> 5] |= bit;
+                else g_srPerfGridMask[k >> 5] &= ~bit;
                 s_perfLast = (int)g_srPerfRecCount;
                 g_srPerfRecCount = g_srPerfRecCount + 1;
             }
