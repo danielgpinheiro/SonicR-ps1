@@ -76,3 +76,12 @@ print(f"  frames with racer faces dropped: {sum(1 for r in rows[:-1] if racing(r
 if n_trans:
     print(f"  the named exception: racer faces dropped {sum(1 for r in rows[:-1] if transient(r) and r[10])}, "
           f"world objects dropped {sum(1 for r in rows[:-1] if transient(r) and r[11])}")
+# D63: World::draw's stages and the test sink, means over the racing frames (demo.cpp g_srPerfSums)
+sums = sym.get("g_srPerfSums")
+if sums:
+    v = [word(sums + 4 * i) for i in range(7)]
+    if v[6]:
+        names = ["grid+backdrop", "cell walk", "cull", "parts", "decos+band"]
+        print("  world stages, mean lines a racing frame: "
+              + ", ".join(f"{nm} {v[i] / v[6]:.1f}" for i, nm in enumerate(names)))
+        print(f"  test sink (trace CRCs) inside logic, mean: {v[5] / v[6]:.1f} lines (test work; the release has none)")

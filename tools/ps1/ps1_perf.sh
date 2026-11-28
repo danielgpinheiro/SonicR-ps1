@@ -15,6 +15,9 @@ cd "$(dirname "$0")/../.."
 NAME=${1:?usage: ps1_perf.sh NAME [CSV]}
 CSV=${2:-build/ps1/perf_$NAME.csv}
 rm -rf build/ps1/gametest/ds
+# D63: the record runs with DuckStation's I-cache model on (the default charges no instruction fetch at all, so code
+# that misses the 4 KiB cache looked free: Regal Ruin clear 662 -> 697 lines with it). SR_ICACHE=0 measures without.
+if [ "${SR_ICACHE:-1}" = 1 ]; then export DS_SETTINGS="-setting CPU/RecompilerICache=true ${DS_SETTINGS:-}"; fi
 SR_PACED=1 tools/ps1/ps1_trace.sh "$NAME" --ds --vsyncs "${VSYNCS:-200000}" --timeout 1500
 python3 -I tools/ps1/ps1_perf.py build/ps1/gametest/sonicr.elf build/ps1/gametest/ds/game/ram.bin "$CSV"
 rm -rf build/ps1/gametest/ds

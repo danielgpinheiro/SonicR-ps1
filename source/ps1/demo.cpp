@@ -78,6 +78,12 @@ extern volatile uint32_t g_srPaced; /* game/testmode.c */
 extern "C" volatile uint32_t g_srFiberLines; /* fiber.cpp */
 constexpr unsigned kPerfRecs = 3600;
 volatile uint32_t *g_srPerfRec, g_srPerfRecCount;
+/* D63: sums over the paced run's racing frames (ps1_perf.py prints the means): [0..4] World::draw's stages
+ * (g_srStage), [5] the test sink's lines inside the logic window (the trace's CRCs: test work the release never
+ * does), [6] the frames summed */
+extern "C" volatile uint32_t g_srStage[5];   /* render/world.cpp */
+extern "C" volatile uint32_t g_srSinkLines;  /* game/testmode.c */
+volatile uint32_t g_srPerfSums[7];
 /* P16 WP0 step 1 (the 30 fps gate): one bit per record, set on the frames that draw the start grid or the post-race
  * camera (g_introCountdown / g_postRaceCameraMode), so ps1_perf.py reports the racing frames alone and that
  * transient as a named exception. Test kinds only: the release image has none of this. */
@@ -241,7 +247,7 @@ void DemoScene::frame() {
          * its frame wait, or this frame's first vertical blank has passed. The live counter: getFrameCount() is
          * latched once a frame (psyqo gpu.hh), so with it a load (and gametest's whole run) stayed in one frame */
 #if SR_TEST
-        const uint32_t logic0 = g_srFiberLines;
+        const uint32_t logic0 = g_srFiberLines, sink0 = g_srSinkLines;
 #endif
         FiberState st = fiberResume();
         while (st == kFiberWaitingFile && gpu().getLiveFrameCount() == flip) {
@@ -261,6 +267,7 @@ void DemoScene::frame() {
 #endif
 #if SR_TEST
         m_logicLines = g_srFiberLines - logic0;
+        m_sinkLines = g_srSinkLines - sink0;
 #endif
         if (st == kFiberDone) g_srGame = 2;
         const uint32_t waits = g_srFiber[2];
@@ -506,7 +513,12 @@ void DemoScene::frame() {
                        clampBits(g_srWorld[kWdDropped] - worldDrops, 8) << 24;
                 const uint32_t k = g_srPerfRecCount, bit = 1u << (k & 31);
                 if (g_introCountdown != 0 || g_postRaceCameraMode != 0) g_srPerfGridMask[k >> 5] |= bit;
-                else g_srPerfGridMask[k >> 5] &= ~bit;
+                else {
+                    g_srPerfGridMask[k >> 5] &= ~bit;
+                    for (unsigned j = 0; j < 5; j++) g_srPerfSums[j] = g_srPerfSums[j] + g_srStage[j];
+                    g_srPerfSums[5] = g_srPerfSums[5] + m_sinkLines;
+                    g_srPerfSums[6] = g_srPerfSums[6] + 1;
+                }
                 s_perfLast = (int)g_srPerfRecCount;
                 g_srPerfRecCount = g_srPerfRecCount + 1;
             }

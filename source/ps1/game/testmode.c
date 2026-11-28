@@ -263,7 +263,30 @@ static void logWrite(struct LineLog *l, const uint8_t *p, unsigned n)
     *l->crcOut = l->crc;
 }
 
+/* D63: lines spent in the sink (the trace's and sound log's CRCs, the ring copy), all of it inside the logic's fiber
+ * window: a paced run reports it (demo.cpp's record) so the logic column can be read without the test's own work */
+volatile uint32_t g_srSinkLines;
+static void sinkWriteBody(void *h, const void *buf, long n);
+static inline uint16_t sinkLines(void)
+{
+    volatile uint16_t *const c = (volatile uint16_t *)0xbf801110u;
+    uint16_t a, b;
+    do {
+        a = *c;
+        b = *c;
+    } while (a != b);
+    return a;
+}
+
 static long sinkWrite(void *h, const void *buf, long n)
+{
+    const uint16_t l0 = sinkLines();
+    sinkWriteBody(h, buf, n);
+    g_srSinkLines += (uint16_t)(sinkLines() - l0);
+    return n;
+}
+
+static void sinkWriteBody(void *h, const void *buf, long n)
 {
     switch ((uintptr_t)h) {
     case kSinkTrace: traceWrite((const uint8_t *)buf, (unsigned)n); break;
@@ -271,7 +294,6 @@ static long sinkWrite(void *h, const void *buf, long n)
     case kSinkMenu: logWrite(&s_menu, (const uint8_t *)buf, (unsigned)n); break;
     default: g_srTrace[kTrDropped] += (uint32_t)n; break;
     }
-    return n;
 }
 
 static const sr_fdev kSink = {sinkOpen, NULL, sinkWrite, NULL};

@@ -111,6 +111,31 @@ volatile uint32_t g_srGridLines[3]; /* PERF: the grid's block tests, corners (bu
     } while (0)
 #endif
 
+#if SR_TEST && SR_GAME
+extern "C" volatile uint32_t g_srPaced; /* game/testmode.c: a paced (measurement) run */
+/* D63: the per-object cross-checks below cost about as much as the tests they check; a paced run leaves them out so
+ * the record times the frame the release runs (the non-paced trace runs keep every check) */
+#define SR_XCHECK (!g_srPaced)
+#elif SR_TEST
+#define SR_XCHECK 1
+#endif
+#if SR_TEST && SR_GAME
+#include "../platform/perf.hh"
+/* D63: lines per stage of draw(), last frame (demo.cpp sums them over a paced run's racing frames): [0] the ground grid
+ * and the backdrop, [1] the cell walk, [2] cullBits and the moved pivots, [3] the parts, [4] the decorations and the band */
+extern "C" volatile uint32_t g_srStage[5];
+volatile uint32_t g_srStage[5];
+#define SR_STAGE(k)                              \
+    do {                                         \
+        const uint16_t now_ = lines();           \
+        g_srStage[k] = (uint16_t)(now_ - smark); \
+        smark = now_;                            \
+    } while (0)
+#else
+#define SR_STAGE(k) \
+    do {            \
+    } while (0)
+#endif
 #if SR_TEST
 volatile uint32_t g_srWorldTint;  /* poked by the harness */
 volatile uint32_t g_srWaterStill; /* 1: the water's ripple counters restart every frame (pictures that do not depend on
@@ -415,7 +440,7 @@ bool cullGte(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t radius
 inline bool cullVisible(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t radius) {
 #if SR_TEST
     const bool v = cullGte(c, ox, oy, oz, radius);
-    if (v != objectVisible(c, ox, oy, oz, radius)) sr::stop("world: GTE object test differs from the C one");
+    if (SR_XCHECK && v != objectVisible(c, ox, oy, oz, radius)) sr::stop("world: GTE object test differs from the C one");
     return v;
 #else
     return cullGte(c, ox, oy, oz, radius);
@@ -2318,7 +2343,7 @@ void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const
                     }
                 }
 #if SR_TEST
-                if (vis != objectVisible(cam, c[0], c[1], c[2], r)) sr::stop("world: GTE object test differs from the C one");
+                if (SR_XCHECK && vis != objectVisible(cam, c[0], c[1], c[2], r)) sr::stop("world: GTE object test differs from the C one");
 #endif
             }
             if (vis) {
@@ -2570,6 +2595,9 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     uint16_t mark = start;
 #endif
 
+#if SR_TEST && SR_GAME
+    uint16_t smark = lines();
+#endif
     /* track parts and the ground grid: world-position vertices under one translation */
     translate(cam, 0, 0, 0, x.tr);
 #if SR_PERF
@@ -2588,6 +2616,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     mark = lines();
     start += g_srWorldLines[5]; /* [4] stays the rest of draw(); the grid is [5] */
 #endif
+    SR_STAGE(0);
     x.bias = kRoadBias;
     x.affineZ = kAffineZ;
     const unsigned nparts = m_info->nparts;
@@ -2601,7 +2630,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
             if (a == b) continue;
             if (!cellVisible(cull, m_cellSphere[c])) {
 #if SR_TEST
-                for (unsigned k = a; k < b; k++) { /* the bound must hold: no member of a rejected cell passes */
+                for (unsigned k = a; SR_XCHECK && k < b; k++) { /* the bound must hold: no member of a rejected cell passes */
                     int32_t s[4];
                     objectSphere(m_cellIdx[k], s);
                     if (objectVisible(cull, s[0], s[1], s[2], s[3])) sr::stop("world: cell cull rejected a visible object");
@@ -2618,6 +2647,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     else {
         for (unsigned k = 0; k < (nall + 31) / 32; k++) cand[k] = ~0u;
     }
+    SR_STAGE(1);
     uint32_t easy[kMaxCellObjects / 32] = {};
     cullBits(cull, cand, 0, nparts, m_parts, easy, x.easyZ, 2);
     if (m_decos) cullBits(cull, cand, nparts, nall, m_decos, easy, x.easyZ, 5);
@@ -2641,6 +2671,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         }
     }
 #endif
+    SR_STAGE(2);
     /* the next visible object from i */
     auto next = [&](unsigned i, unsigned end) -> unsigned {
         while (i < end) {
@@ -2682,6 +2713,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         SR_LAP(2);
     }
 
+    SR_STAGE(3);
     x.bias = 0;
     const unsigned ndecs = m_info->ndecs;
     /* impostors (P05d): past impPct of the far distance; never with the band variant (its faded faces take the
@@ -2786,6 +2818,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         }
     }
 
+    SR_STAGE(4);
 #if SR_PERF
     SR_LAP(0);
     g_srWorldLines[0] = lap[0];

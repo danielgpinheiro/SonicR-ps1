@@ -77,6 +77,7 @@ class DemoScene final : public psyqo::Scene {
 #if SR_GAME
     bool m_raceFrame = false; /* P08 game kinds: this frame draws the race from the game's state */
     uint32_t m_logicLines = 0; /* P08 WP7: lines the fiber ran this frame (test kinds) */
+    uint32_t m_sinkLines = 0;  /* D63: of them, lines in the test sink (trace CRCs) */
     uint32_t m_fileWaits = 0; /* g_srFiber[2] at the last frame */
     uint32_t m_loadStart = 0; /* P08 WP6: the vertical blank a run of CD waits began at (0: no run) */
 #endif
