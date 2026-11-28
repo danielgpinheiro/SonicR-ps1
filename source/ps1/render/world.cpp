@@ -170,8 +170,12 @@ constexpr unsigned kMaxDepth = 7;
  * band (3) costs 2 % more and draws a rectangle edge across the sky; 1 (cull only) shows the pop. P09 tunes the tone. */
 constexpr unsigned kFadeDefault = 2;
 constexpr unsigned kLodPct = 40; /* P05b: ground blocks wholly past 40 % of the far distance come from the LOD page */
-/* P05d: impostors off by default until the look is approved (gate G2); the pictures are drawn for 40 % */
-constexpr unsigned kImpPct = 100;
+/* D61 (the user, 2026-11-28): the look levers that keep the far distance are taken — flat-textured faces past 70 % of
+ * the far distance, impostors past 40 %, the water at 6 rows. The far distance itself is a floor (D60) and does not
+ * move. The test runs' g_sr* knobs override: 0 = the value here, 100 (8 for the water) = the game's own detail. */
+constexpr unsigned kFlatPct = 70;
+constexpr unsigned kImpPct = 40;
+constexpr unsigned kWaterRowsDefault = 6;
 constexpr unsigned kImpHystPct = 5; /* back to the mesh this much nearer than the switch (no flicker at the switch) */
 
 enum : uint32_t { kLeft = 1, kRight = 2, kTop = 4, kBottom = 8, kNear = 16 };
@@ -2117,10 +2121,9 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
             link(x, q, 1, 0);
             x.used += 2;
         }
+        int nRows = (int)kWaterRowsDefault; /* D61: 6 */
 #if SR_TEST || SR_PERF
-        const int nRows = g_srWaterRows >= 2 && g_srWaterRows <= 8 ? (int)g_srWaterRows : 8;
-#else
-        constexpr int nRows = 8;
+        if (g_srWaterRows >= 2 && g_srWaterRows <= 8) nRows = (int)g_srWaterRows; /* 0 = the value above, 8 = the game's */
 #endif
         for (int j = 0; j < nRows; j++) {
             /* row j of nRows covers the game's rows 8 j / nRows .. 8 (j + 1) / nRows (the same water, sampled at
@@ -2540,10 +2543,13 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.fogK = (256 << 12) / (x.fog1 - x.fog0 > 0 ? x.fog1 - x.fog0 : 1);
     x.fadeZ = x.fade >= 2 ? x.fog0 : 0x7fffffff;
     x.outZ = x.fade >= 3 ? x.fog0 : 0x7fffffff;
-    x.flatZ = 0x7fffffff;
+    {
+        unsigned flatPct = kFlatPct; /* D61: 70 */
 #if SR_TEST || SR_PERF
-    if (g_srFlatPct > 0 && g_srFlatPct < 100) x.flatZ = x.far4 / 100 * (int32_t)g_srFlatPct;
+        if (g_srFlatPct) flatPct = g_srFlatPct; /* 0 = the value above, 100 = off */
 #endif
+        x.flatZ = flatPct >= 100 ? 0x7fffffff : x.far4 / 100 * (int32_t)flatPct;
+    }
     x.bandZ = (x.fog0 + x.fog1) / 2;
     x.hr = m_horizon & 0xff;
     x.hg = (m_horizon >> 8) & 0xff;

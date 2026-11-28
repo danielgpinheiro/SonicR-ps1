@@ -658,7 +658,7 @@ void RenderCharacterOnPodium(int xOff, int yOff, int zOffset, int angleC, int an
     d->model = m;
     d->nlimbs = (uint8_t)nl;
     d->depth = zOffset;
-    d->lodFar = 0, d->tint = 0, d->mirror = 0;
+    d->lodCut = 0, d->tint = 0, d->mirror = 0;
     d->tr = d->tg = d->tb = 0;
     s_podC[g_srFrontPodiumBuilding] = (int8_t)c;
     s_podRow[g_srFrontPodiumBuilding] = 0;

@@ -249,7 +249,7 @@ unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *o
         }
         for (unsigned l = 0; l < rd.nlimbs; l++) {
             const SrCharLimb &L = m.limbs[l];
-            if (rd.lodFar && L.fcount < 4) continue;
+            if (rd.lodCut && L.fcount < rd.lodCut) continue;
             if (!L.vcount || L.vfirst + L.vcount > nv) continue;
             setLimb(rd.limb[l]);
             transform(m.verts + L.vfirst, L.vcount, s_xy + L.vfirst, s_z + L.vfirst);

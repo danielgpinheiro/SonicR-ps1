@@ -392,6 +392,8 @@ static int modelShown(int i, const Player *p)
 
 int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
 {
+    /* D61: the racer LOD's distance: half the PC's own 0x200 (g_screenScale * cz>>3) */
+    const int kLodNear = 0x100;
     int count = 0;
     const int n = drawnCount();
     for (int i = 0; i < n; i++) {
@@ -413,7 +415,11 @@ int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
         if (scx - pr > 319 || scx + pr < 0 || scy - pr > 239 || scy + pr < 0) continue;
         struct SrRacerDraw *d = &out[count++];
         d->model = m;
-        d->lodFar = g_screenScale * (cz >> 3) > 0x200;
+        /* D61: the racer LOD. Past half the PC's own LOD distance (source/sdl/src/render_character_d3d.c:1047, 0x200)
+         * a racer's limbs of fewer than 24 faces are skipped — the far ones cover a few pixels; nearer, full detail.
+         * Measured on Regal Ruin: racers 110 -> 77 lines. */
+        const int lodDist = g_screenScale * (cz >> 3);
+        d->lodCut = lodDist > kLodNear ? 24 : 0;
         d->depth = cz;
         /* UpdateVertexLightingPhase's row (render_helpers.c), on this model's table */
         const int phase = g_lightingPhaseGlobal, idx = ((phase << 12) - phase) / 0xD00;

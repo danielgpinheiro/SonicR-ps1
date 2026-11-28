@@ -37,7 +37,7 @@ struct SrRacerDraw {
     const struct SrRacerModel *model;
     const uint16_t *light; /* this frame's lighting row */
     int depth;             /* camera depth of the racer's centre (world units) */
-    uint8_t lodFar, tint, mirror, nlimbs;
+    uint8_t lodCut, tint, mirror, nlimbs; /* lodCut: skip this racer's limbs of fewer faces (0 = full detail, D61) */
     int16_t tr, tg, tb;    /* the course's colour tint (bytes) when tint */
     struct SrRacerLimb limb[SR_RACER_LIMBS];
 };

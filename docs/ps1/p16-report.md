@@ -52,23 +52,26 @@ below, and the CSV keeps every frame with its `grid` flag:
 
 | Course | Weather | logic | world | racers | objects | HUD | CPU | GPU | late (racing) |
 |---|---|---|---|---|---|---|---|---|---|
-| 1 Resort Island | clear | 114 (124) | 331 (426) | 47 (73) | 55 (69) | 29 (31) | 585 (687) | 207 (246) | 2,201 / 2,891 |
-| 1 Resort Island | rain | 121 (132) | 264 (375) | 46 (113) | 76 (96) | 29 (30) | **523** (690) | 182 (244) | 1,652 / 3,390 |
-| 1 Resort Island | snow | 125 (135) | 296 (391) | 47 (117) | 81 (100) | 29 (30) | 588 (733) | 209 (268) | 2,231 / 3,390 |
-| 2 Radical City | clear | 121 (129) | 335 (439) | 47 (244) | 62 (75) | 29 (31) | 608 (812) | 207 (276) | 3,153 / 3,390 |
-| 2 Radical City | rain | 130 (138) | 317 (422) | 46 (156) | 87 (110) | 29 (30) | 625 (773) | 209 (267) | 2,906 / 3,390 |
-| 2 Radical City | snow | 134 (142) | 261 (413) | 46 (142) | 85 (105) | 29 (30) | 565 (771) | 181 (265) | 2,411 / 3,390 |
-| 3 Regal Ruin | clear | 140 (149) | 373 (454) | 110 (259) | 94 (108) | 29 (30) | 733 (891) | 231 (295) | 3,249 / 3,390 |
-| 3 Regal Ruin | rain | 150 (159) | 329 (414) | 46 (231) | 111 (134) | 29 (30) | 672 (909) | 190 (273) | 3,154 / 3,390 |
-| 3 Regal Ruin | snow | 154 (163) | 334 (405) | 47 (139) | 112 (130) | 29 (30) | 695 (815) | 196 (248) | 3,168 / 3,390 |
-| 4 Factory | clear | 128 (136) | 249 (411) | 44 (102) | 77 (95) | 26 (27) | **520** (729) | 149 (270) | 1,655 / 3,390 |
-| 4 Factory | rain | 139 (150) | 327 (449) | 44 (99) | 106 (119) | 25 (27) | 641 (798) | 208 (286) | 3,055 / 3,390 |
-| 4 Factory | snow | 144 (153) | 328 (455) | 44 (45) | 99 (111) | 26 (28) | 646 (777) | 211 (286) | 2,789 / 2,971 |
-| 5 Radiant Emerald | clear | 119 (126) | 323 (402) | 44 (145) | 70 (78) | 26 (27) | 587 (703) | 142 (182) | 2,444 / 3,390 |
-| 5 Radiant Emerald | rain | 119 (126) | 323 (402) | 44 (145) | 70 (78) | 26 (27) | 587 (703) | 142 (182) | 2,444 / 3,390 |
-| 5 Radiant Emerald | snow | 119 (126) | 323 (402) | 44 (145) | 70 (78) | 26 (27) | 587 (703) | 142 (182) | 2,444 / 3,390 |
+| 1 Resort Island | clear | 114 (124) | 312 (402) | 47 (48) | 55 (69) | 29 (31) | 565 (658) | 193 (226) | 2,041 / 2,891 |
+| 1 Resort Island | rain | 121 (132) | 250 (356) | 46 (97) | 76 (96) | 29 (30) | **503** (661) | 176 (229) | 1,425 / 3,390 |
+| 1 Resort Island | snow | 125 (135) | 282 (371) | 47 (97) | 81 (99) | 29 (30) | 570 (687) | 197 (244) | 2,167 / 3,390 |
+| 2 Radical City | clear | 121 (129) | 329 (423) | 47 (194) | 62 (75) | 29 (31) | 601 (762) | 199 (250) | 3,104 / 3,390 |
+| 2 Radical City | rain | 130 (138) | 310 (406) | 46 (148) | 87 (110) | 29 (30) | 616 (740) | 201 (248) | 2,875 / 3,390 |
+| 2 Radical City | snow | 134 (142) | 255 (399) | 46 (114) | 86 (105) | 29 (30) | 560 (746) | 177 (248) | 2,318 / 3,390 |
+| 3 Regal Ruin | clear | 140 (149) | 361 (434) | 77 (202) | 94 (108) | 29 (30) | 705 (849) | 213 (276) | 3,239 / 3,390 |
+| 3 Regal Ruin | rain | 150 (159) | 319 (401) | 46 (186) | 111 (134) | 29 (30) | 658 (840) | 180 (244) | 3,125 / 3,390 |
+| 3 Regal Ruin | snow | 154 (163) | 325 (390) | 47 (115) | 112 (130) | 29 (30) | 681 (781) | 186 (230) | 3,143 / 3,390 |
+| 4 Factory | clear | 128 (136) | 244 (396) | 44 (83) | 77 (95) | 26 (27) | **511** (700) | 143 (250) | 1,598 / 3,390 |
+| 4 Factory | rain | 139 (150) | 318 (431) | 44 (92) | 106 (119) | 25 (27) | 630 (766) | 199 (270) | 3,025 / 3,390 |
+| 4 Factory | snow | 144 (153) | 318 (435) | 44 (45) | 99 (111) | 26 (28) | 636 (755) | 200 (270) | 2,780 / 2,971 |
+| 5 Radiant Emerald | clear | 119 (126) | 316 (391) | 44 (121) | 70 (78) | 26 (27) | 580 (684) | 137 (170) | 2,422 / 3,390 |
+| 5 Radiant Emerald | rain | 119 (126) | 316 (391) | 44 (121) | 70 (78) | 26 (27) | 580 (684) | 137 (170) | 2,422 / 3,390 |
+| 5 Radiant Emerald | snow | 119 (126) | 316 (391) | 44 (121) | 70 (78) | 26 (27) | 580 (684) | 137 (170) | 2,422 / 3,390 |
 
 Radiant Emerald has no weather: its three rows are one run (P09), the sweep forces the weather for the log's name.
+This table is the **shipped look of D61** (flat past 70 %, impostors past 40 %, water at 6 rows, the racer LOD at half
+the PC's LOD distance); the same sweep without them read 585 / 523 / 588, 608 / 625 / 565, 733 / 672 / 695,
+520 / 641 / 646, 587.
 
 **The sweep completes.** All 15 rows ran on 2026-11-27 (the first attempt lost 11 to the GH3 port's `duckstation-regtest`;
 the re-run found the host free between its runs). Two rows are at or under the 526-line median (1 rain 523, 4 clear 520);
@@ -152,13 +155,22 @@ not an open door; and the object stage is RAM-load bound like every other C pass
 be *measured in halves* — split the 11.8 % with a counter first (the port already has `g_srWorldLines[]`), rewrite
 only the biggest slice, and keep it only if it clears 3 lines.
 
-**The far distance is a floor (D60, user 2026-11-28).** Nothing in this report is a candidate for shipping: the far rung
-is withdrawn — the draw distance stays at the game's own level 2 (60 %) and any line the exact work frees is spent
-*raising* it, never on buying lines back. What is left, each still the user's call (D17) because each changes what is
-drawn: a racer level of detail beyond the game's `lodFar` (Regal Ruin's 110-line median is the extreme), flat-textured
-faces past a share of far, impostors (D22, course 1 only), water rows 8 → 6, the ground LOD share, the clip path in
-assembly (no look change, −10…−15 at the 95th, §6 of the plan), or the opt-in frameskip for the frames over budget.
-Nothing shipped a look change: the globals keep 60 % far, flat off, impostors off, water at the game's 8 rows.
+**The far distance is a floor (D60, user 2026-11-28).** No far-distance cut is a candidate: the draw distance stays at
+the game's own level 2 (60 %) and any line the exact work frees is spent *raising* it.
+
+**The look levers that keep the distance ship (D61, user 2026-11-28).** Flat-textured faces past 70 % of the far
+distance (`kFlatPct`), impostors past 40 % (`kImpPct`, course 1 — the only pack with the page), the water at 6 rows
+(`kWaterRowsDefault`), and a racer LOD that skips limbs of fewer than 24 faces past half the PC's own LOD distance
+(`SrRacerDraw::lodCut`, `game/racers.c`). Per-lever evidence: flat + water on Regal Ruin −12 (`world` 373 → 361); the
+three together on Resort Island −19 (`world` 331 → 312, GPU 207 → 194); the racer LOD on Ruin `racers` 110 → 77 (the
+game's own `<4` rule, measured first, was worth 2 — the headroom is in the smaller limbs). All 15 rows above are that
+shipped look; the same sweep without it read 585 / 523 / 588, 608 / 625 / 565, 733 / 672 / 695, 520 / 641 / 646, 587.
+Traces still the oracle's exactly, `racer_drops` / `world_drops` 0. The impostor page needed no re-render: `srconv.py
+all` rebuilds every pack byte-identically, so `docs/ps1/look.md` §1's "old brightness" note is stale.
+
+What remains open, in value order: impostors on Radical City, Factory and Radiant Emerald (each needs a camera path and
+the pack room — Regal Ruin cannot take the page at all, its pack is exactly the arena), a coarser racer tier, and the
+object stage of `World::draw`.
 
 ## WP3 — long runs and robustness (queued behind the host)
 
