@@ -251,6 +251,32 @@ All six together are worth about −15 at the median and −25 at the 95th. Ruin
 stages show why: decorations 97 and parts 81 lines are faces in view near the camera, which no distance lever reaches.
 Pictures were not made for these: none is worth keeping on its own.
 
+**Round 3 (user 2026-11-28: "a middle detail level for racers seen up close, weather particles projected on the
+GTE, the simpler ground drawing starting a little nearer", and a profile of the near faces):**
+
+| Step | Commit | Ruin clear CPU, median (95th) |
+|---|---|---|
+| start | `bd0b1ba` | 629 (766) |
+| middle racer tier (limbs < 8 faces past 0x40) + ground LOD page from 30 % | `7a9d59c` | 618 (744); Ruin rain 579 (742) → 571 (731), course 4 rain 563 (699) → 555 (687) |
+| rings: a per-course list of ring objects (the walk read two halfwords of all 992 objects a frame) and a box of twice the far distance before the projection | `de027cb` | 618 (737); objects 96 → 89, the world +5 by code layout (cull 39 → 43 with no change to it) |
+
+Reverted: the precipitation on the GTE (RTPS for camera space, exact; one rounded reciprocal for the four divides,
+within 1 px, checked by a TEST trap on Ruin rain): objects 114 → 113, 110 → 109. The particles' cost is drawing
+them, not projecting them.
+
+Pictures (`ps1_shots.sh --ref race_course3 445,850,1385,2810`, before = `SR_LOOK="0 0 0 0 40 9999 0"`): rows 850 and
+2810 identical, 445 differs in 21 pixels, 1385 in 261, all in the far ground; the player's racer keeps full detail.
+
+**Where the scene's time goes (paced, I-cache on; `SR_PACED=1 ps1_trace.sh race_course3 --ds --prof-scene` with the
+new `SR_PROF_DETAIL`, shares of all scene samples, which include the paced GPU wait):** `World::draw` 10.1 % (its
+object cull, `world.cpp:2330-2361`, about 3 %), `sr_decoFaces` 6.9 % (the per-face front: index unpacking, depth
+sum and the far / fog tests, `hot.S:586-640`, 3.2 % — every face pays it, culled or not), `limbFaces` 6.1 %,
+`sr_objectsFrame` 5.2 % (3.4 % was the ring walk, fixed above), `sr_stripFaces` 5.0 %, `transform` 4.5 %,
+`projectWH` 4.2 %, `drawRacers` 4.1 %. Exact work left, each about 5–10 lines on Ruin: decoration faces with
+pre-unpacked indices (a pack format change), the object cull's screen tests on the GTE, the clip path in assembly.
+The record moves by ±5 lines with code layout alone (the 4 KiB I-cache), so steps under that size need a
+layout-fixed build to judge.
+
 ## WP3 — long runs and robustness (queued behind the host)
 
 Planned, not run: the attract soak (30 minutes, the strip's marks), the disc read error injection, the pad/card
