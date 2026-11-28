@@ -130,7 +130,7 @@ larger than any of the assembly loops:
 
 | Share | Function | Lines of the 606 |
 |---|---|---|
-| 11.8 % | `World::draw` (the per-face driver: zmin/zmax, far/fog/near, the hot-loop calls; `face()` is inlined into it) | ≈ 71 |
+| 11.8 % | `World::draw` — the per-**object** stage: the cell/PVS walk, `cullBits`' sphere tests for every candidate, the part and decoration dispatch. The per-face work is in the assembly loops below; `face()` belongs to the grid's tile path, not here | ≈ 71 |
 | 9.7 % | `sr_decoFaces` | ≈ 59 |
 | 8.1 % | `sr_stripFaces` | ≈ 49 |
 | 7.5 % | `limbFaces` | ≈ 45 |
@@ -143,10 +143,14 @@ larger than any of the assembly loops:
 | 2.1 % ×4 | `sr_gridLean`, `sr_racersFrame`, `drawGrid`, `cell` | 13 each |
 | 1.9 / 1.8 / 1.7 / 1.4 / 1.2 / 1.1 % | `gridCorners` / `easyDeco` / `loadIconFrame` / `faceOut` / `slowFace` / `gridTiles` | 12 / 11 / 10 / 8 / 7 / 7 |
 
-The ordering matters for what to do next: the **clip path** (`cell` + `slowFace` + `faceOut`, 4.7 % ≈ 28 lines) is
-smaller than the **C driver that hands faces to the hot loops** (11.8 % ≈ 71 lines), and the driver is where the next
-exact work belongs — not the clip path in assembly that P05c's §6 estimates at −10…−15. `objectVisible` (29),
-`setRotation` (16) and `projectWH` (14) are the next three, all C.
+The ordering matters for what to do next. `World::draw`'s 11.8 % is **per object, not per face**: two `cullBits`
+calls over every candidate (parts + decorations), the cell walk, and the part/decoration dispatch. That makes the next
+exact target *culling* — the object stage — not the clip path in assembly that P05c's §6 estimates at −10…−15
+(`cell` + `slowFace` + `faceOut` are 4.7 % ≈ 28 lines together). Two caveats before anyone starts: P05c already
+reverted per-cell PVS and decoration vertex LOD (a sub-step worth under 3 lines is reverted), so fewer candidates is
+not an open door; and the object stage is RAM-load bound like every other C pass here, so its assembly rewrite should
+be *measured in halves* — split the 11.8 % with a counter first (the port already has `g_srWorldLines[]`), rewrite
+only the biggest slice, and keep it only if it clears 3 lines.
 
 **The far distance is a floor (D60, user 2026-11-28).** Nothing in this report is a candidate for shipping: the far rung
 is withdrawn — the draw distance stays at the game's own level 2 (60 %) and any line the exact work frees is spent
