@@ -66,5 +66,6 @@ screen, not because of the weather. D32/D33: the frame is over the budget at eve
   far 50 % −40/−48, far 50 % + flat −48/−61; the clip path in assembly ≈ −10/−15 at the 95th (the one exact option
   below, costed, not done).
 - Exact (behaviour-free) options are the order of P16 WP0: the logic's hot functions (the PC sampler,
-  `ps1_trace.sh --prof`), the world's fixed passes, the racers' heavy frames, the HUD. Each is measured on this
-  record, one change at a time, with the trace suite after it.
+  `ps1_trace.sh --prof`: `UpdateRaceObjects` 14.7 % of the race logic, `roundPack` 12.9 %, `sr_isqrt64` 7.8 %,
+  `FindNearestWaypoint` 4.4 % on Resort Island's lap), the world's fixed passes, the racers' heavy frames, the HUD.
+  Each is measured on this record, one change at a time, with the trace suite after it.

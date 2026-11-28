@@ -69,7 +69,13 @@ limit. The work is CPU-bound in exactly the three places P05–P08 measured.
 
 The exact options (behaviour-free) are the logic's hot functions (the PC sampler: `ps1_trace.sh --prof`), the world's
 fixed passes, the racers' heavy frames and the HUD; each is measured with the record above and the trace suite after
-it. The look steps are the user's (D17/D18): P05c measured impostors past 40 % (−8/−10 lines), flat far faces past
+it.
+
+**The first profile** (`ps1_trace.sh race_course1 --prof`, PCSX-Redux, 137,677 samples = 15.7 % of the run in the race
+logic; the gametest build, so `sr_crc32`/`oracle_trace_tick` carry test-only weight): `UpdateRaceObjects` 14.7 %,
+`roundPack` 12.9 %, `sr_isqrt64` 7.8 %, `sr_sqrtF` 4.5 %, `FindNearestWaypoint` 4.4 %, `memcpy` 3.4 %,
+`ratioAtMostShift` 3.1 %, `PointInPolygon` 3.0 %, `UpdatePlayerMovement` 2.7 %. The candidates it names: the integer
+square root and the pack routine first (behaviour-free, exact-result rewrites), then the object update loop. The look steps are the user's (D17/D18): P05c measured impostors past 40 % (−8/−10 lines), flat far faces past
 70 % (−8/−12), far 50 % (−40/−48), far 50 % + flat (−48/−61); at 60 % far no combination reached 320 at the 95th. The
 gap at the median (≈ 50–150 lines) and at the 95th (≈ 270–400) is beyond an exact-only pass, so the phase cannot
 close its 30 fps gate without a look decision; the report hands the measured table back rather than pretend.
