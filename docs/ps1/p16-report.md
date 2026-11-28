@@ -310,6 +310,12 @@ At the median **11 of 15 rows pass** 526 (course 1 snow exactly at it); over are
 and Reactive Factory rain / snow (532, 532). The 95th is 581–715 on every row. Start of the day (the same record):
 5 of 15 at the median, Ruin clear 697 (838).
 
+**DEV disc for the console (2026-11-28):** `gamedbg` (debug overlay), port `1e8c1812`, `MUSIC=full`, in
+`~/Files/Sonic R PS1 DEV (1e8c1812)/` (`SonicR.bin` + `.cue`, `SHA256SUMS`). Sectors 0–11 carry `data/LICENSE.DAT`
+(subheaders and user data equal); it boots through SCPH-101 with the full BIOS intro to the attract race (24,100
+frames: `ds_boot.sh` 9 checks pass, 0 fail, the emulator never frontmost). The console run is the only proof of the
+frame times above (the hardware checklist stays NOT RUN until the user's report).
+
 ## WP3 — long runs and robustness (queued behind the host)
 
 Planned, not run: the attract soak (30 minutes, the strip's marks), the disc read error injection, the pad/card
