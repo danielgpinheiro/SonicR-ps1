@@ -124,6 +124,30 @@ barely touches them (Regal Ruin's 891 → 846 at far 50, 774 at far 40). The gap
 inefficiency: the *world*'s fixed near-geometry cost (249–373) plus five models drawn whole whenever the pack is inside
 the game's own `lodFar`.
 
+**Where a locked far distance leaves the frame** (`ps1_trace.sh race_course3 --prof-scene`, 319,541 PC samples of the
+scene while racing; share of the scene, which is 606 lines on that row). The C driver is now the largest single item —
+larger than any of the assembly loops:
+
+| Share | Function | Lines of the 606 |
+|---|---|---|
+| 11.8 % | `World::draw` (the per-face driver: zmin/zmax, far/fog/near, the hot-loop calls; `face()` is inlined into it) | ≈ 71 |
+| 9.7 % | `sr_decoFaces` | ≈ 59 |
+| 8.1 % | `sr_stripFaces` | ≈ 49 |
+| 7.5 % | `limbFaces` | ≈ 45 |
+| 6.1 % | `drawRacers` | ≈ 37 |
+| 4.8 % | `objectVisible` | ≈ 29 |
+| 4.3 % | `DrawTexturedQuad` | ≈ 26 |
+| 4.2 % | `transform` | ≈ 25 |
+| 4.0 % | `sr_objectsFrame` | ≈ 24 |
+| 2.6 % / 2.5 % / 2.3 % | `setRotation` / `drawBackdrop` / `projectWH` | 16 / 15 / 14 |
+| 2.1 % ×4 | `sr_gridLean`, `sr_racersFrame`, `drawGrid`, `cell` | 13 each |
+| 1.9 / 1.8 / 1.7 / 1.4 / 1.2 / 1.1 % | `gridCorners` / `easyDeco` / `loadIconFrame` / `faceOut` / `slowFace` / `gridTiles` | 12 / 11 / 10 / 8 / 7 / 7 |
+
+The ordering matters for what to do next: the **clip path** (`cell` + `slowFace` + `faceOut`, 4.7 % ≈ 28 lines) is
+smaller than the **C driver that hands faces to the hot loops** (11.8 % ≈ 71 lines), and the driver is where the next
+exact work belongs — not the clip path in assembly that P05c's §6 estimates at −10…−15. `objectVisible` (29),
+`setRotation` (16) and `projectWH` (14) are the next three, all C.
+
 **The far distance is a floor (D60, user 2026-11-28).** Nothing in this report is a candidate for shipping: the far rung
 is withdrawn — the draw distance stays at the game's own level 2 (60 %) and any line the exact work frees is spent
 *raising* it, never on buying lines back. What is left, each still the user's call (D17) because each changes what is
