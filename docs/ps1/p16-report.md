@@ -186,6 +186,54 @@ packs are back to their D61 hashes, and `campath.py`'s fallback stays.
 What remains open, in value order: a coarser racer tier (24 → 32+ faces, or a distance tier below `0x100`), the object
 stage of `World::draw` (11.8 %, measured per-object), and the clip path in assembly (4.7 %, −10…−15 estimated).
 
+## WP0 round 2 (D63, 2026-11-28) — an honest record, then exact work
+
+**The record first.** The paced record ran the TEST build's cross-checks in the timed frame: `objectVisible` for every
+member of every rejected cell and every candidate, `cullVisible`, `linkEasy` bounds. Those are now off when paced
+(`g_srPaced`; trace runs keep them). DuckStation's I-cache model is now on for the record (`ps1_perf.sh`
+`SR_ICACHE=1`, about +35 lines on Ruin; the console is slower still, since a line fill costs 1 tick a word there),
+and the world's stages and the test sink are counted (`g_srStage`, `g_srPerfSums`). `934ce75`.
+
+**Exact work, kept** (each measured on Ruin clear, trace = oracle, twin on all logs where shared code moved):
+
+| Step | Commit | Ruin clear CPU, median (95th) |
+|---|---|---|
+| honest record (I-cache on) | `934ce75` | 662 (803) → 697 (838) with the model |
+| racer work only for drawn limbs, billboards rejected before the divides, the race frame's code first in the link | `fdcef2b` | −14 layout noise removed, −8 |
+| object cull cells as a kd-tree of tight spheres (8 per leaf; 483 candidates, 91 visible, of 992) | `54da481` | world −20 |
+| RTPT loop loads the next vertices while RTPT runs | `402e686` | −4 |
+| `UpdateRaceObjects`: a ring with no player inside the item box's x window is skipped (exact: the ring window lies inside it) | `0204661` | **logic 155 → 119**, 665 (804) → 629 (766) |
+
+Measured and reverted (under 3 lines): NCLIP for the racers' back faces (0 / −1).
+
+**The sweep at `0204661`** (I-cache on; the WP1 table above had it off, so these rows are about 35 lines
+stricter):
+
+| Course | Weather | Time | logic | world | racers | objects | HUD | CPU | GPU | words | late | drops |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | clear | 0 | 112 (124) | 282 (378) | 48 (50) | 57 (72) | 30 (32) | 537 (638) | 194 (226) | 9584 (12368) | 1554/2891 | 0+0 |
+| 1 | rain | 0 | 119 (131) | 217 (329) | 47 (92) | 79 (100) | 30 (32) | 472 (638) | 176 (230) | 6848 (11456) | 1040/3390 | 0+0 |
+| 1 | snow | 0 | 123 (137) | 250 (352) | 48 (95) | 84 (103) | 30 (32) | 542 (660) | 197 (244) | 8768 (12080) | 1840/3390 | 0+0 |
+| 2 | clear | 0 | 112 (123) | 263 (367) | 48 (181) | 64 (77) | 30 (32) | 533 (681) | 199 (250) | 9936 (14464) | 1803/3390 | 0+0 |
+| 2 | rain | 0 | 120 (131) | 248 (348) | 48 (145) | 90 (113) | 30 (31) | 549 (669) | 201 (248) | 9712 (13632) | 2182/3390 | 0+0 |
+| 2 | snow | 0 | 126 (136) | 187 (337) | 47 (109) | 88 (108) | 30 (32) | 487 (676) | 177 (248) | 7248 (14240) | 1134/3390 | 0+0 |
+| 3 | clear | 0 | 119 (131) | 304 (386) | 66 (187) | 97 (111) | 30 (32) | 629 (766) | 213 (276) | 10688 (16304) | 2929/3390 | 0+0 |
+| 3 | rain | 0 | 128 (141) | 262 (347) | 47 (165) | 114 (138) | 30 (31) | 579 (742) | 180 (244) | 7984 (14448) | 2177/3390 | 0+0 |
+| 3 | snow | 0 | 132 (148) | 265 (335) | 48 (108) | 115 (134) | 30 (31) | 604 (706) | 186 (230) | 8192 (12464) | 2528/3390 | 0+0 |
+| 4 | clear | 0 | 110 (120) | 179 (344) | 45 (77) | 81 (99) | 27 (28) | 434 (626) | 144 (251) | 6000 (14416) | 833/3390 | 0+0 |
+| 4 | rain | 0 | 119 (135) | 263 (381) | 45 (86) | 110 (124) | 27 (28) | 563 (699) | 199 (270) | 9904 (15504) | 2230/3390 | 0+0 |
+| 4 | snow | 0 | 125 (138) | 262 (383) | 45 (47) | 102 (115) | 27 (29) | 566 (691) | 201 (270) | 10464 (15952) | 2065/2971 | 0+0 |
+| 5 | clear | 0 | 93 (104) | 265 (344) | 46 (120) | 72 (81) | 27 (29) | 505 (612) | 137 (171) | 5424 (8032) | 1183/3390 | 0+0 |
+| 5 | rain | 0 | 93 (104) | 265 (344) | 46 (120) | 72 (81) | 27 (29) | 505 (612) | 137 (171) | 5424 (8032) | 1185/3390 | 0+0 |
+| 5 | snow | 0 | 93 (104) | 265 (344) | 46 (120) | 72 (81) | 27 (29) | 505 (612) | 137 (171) | 5424 (8032) | 1185/3390 | 0+0 |
+
+At the median, 5 of 15 rows pass (course 1 rain 472, course 2 snow 487, course 4 clear 434, course 5 505); course 1
+clear / snow and course 2 clear are within 7–23. The 95th is 612–766 on every row. What is left is the world
+(179–304 median, 335–386 95th), the racers' 95th (up to 187, near racers at full detail) and the objects on the
+weather rows (up to 115). Exact work left (clip path in assembly, the limb loop in assembly, the HUD writer) is
+estimated at 10–25 lines in all, so the 95th needs the look levers (plan Step 9: user gate; D60 keeps the far
+distance).
+
 ## WP3 — long runs and robustness (queued behind the host)
 
 Planned, not run: the attract soak (30 minutes, the strip's marks), the disc read error injection, the pad/card
