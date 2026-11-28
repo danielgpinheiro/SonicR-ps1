@@ -281,8 +281,8 @@ layout-fixed build to judge.
 
 | Step | Commit | Ruin clear CPU, median (95th) |
 |---|---|---|
-| object tree depth 7 (6 left 16 objects a leaf on Ruin; candidates 483 → 378, +2 KiB bss) | (depth 7) | 618 (737) → 615 (733) |
-| decoration faces with no index past 255: offsets straight from the packed word (`world_ab` IDENTICAL) | | decos stage 97.1 → 94.1; CPU 614 (732), the cull +2 by layout |
+| object tree depth 7 (6 left 16 objects a leaf on Ruin; candidates 483 → 378, +2 KiB bss) | `e5f65cd` | 618 (737) → 615 (733) |
+| decoration faces with no index past 255: offsets straight from the packed word (`world_ab` IDENTICAL) | `fa32ac8` | decos stage 97.1 → 94.1; CPU 614 (732), the cull +2 by layout |
 | the world's bit loops count trailing zeros inline (libgcc's `__ctzsi2` was a far call with a RAM table load per candidate) | `9d6681b` | **604 (722)**; cull 36.9 → 30.8, grid 57.4 → 54.7 |
 | the ring loop tests the players' x span before the per-player window (shared code, exact, twin PASS) | `556be50` | logic 119 → 115; **600 (715)** |
 
