@@ -102,8 +102,8 @@ Not attempted, with the reason: 5.5's `blockOf` divides are 4 int64 divides **pe
 corners), ~0.5 line; 6.x (racers/objects/HUD micro-steps) is worth 3–10 lines in total, under this record's noise,
 and cannot change the verdict below.
 
-**The look ladder, measured** (`SR_LOOK=`, same rows, racing frames; the approved steps are 8.1 far 50, 8.2 impostors
-course 1 only, 8.3 flat 70, 8.4 water 6):
+**The look ladder, measured** (`SR_LOOK=`, same rows, racing frames; the 8.1 far rung is withdrawn by D60 — these runs
+are the measurement that withdrew it, and 8.2–8.4 keep the distance):
 
 | Row | Look | world | racers | CPU median | over 526 | CPU 95th | over 526 |
 |---|---|---|---|---|---|---|---|
@@ -117,16 +117,20 @@ through every retry. Their far-50 and far-40 rows below bound them (flat 70 and 
 P05c/P09).
 
 **The verdict.** The 30 fps gate (526 at the median *and* the 95th on every row) is **not reachable** with the exact
-work plus the approved ladder: the ladder's best row lands 7 lines over and Regal Ruin 140 over at far 50; even far
-40 % — twice D18's reserve step, outside what the user approved — leaves +38 and +93. The 95th is worse still: those
-are the frames where the near geometry and five whole models are on screen, and a far cut barely touches them (Regal
-Ruin's 891 → 846 at far 50, 774 at far 40). The gap is structural, not a leftover inefficiency: the *world*'s fixed
-near-geometry cost (249–373) plus five models drawn whole whenever the pack is inside the game's own `lodFar`.
+work, and the far distance is not where the answer is (D60): the ladder's best row lands 7 lines over and Regal Ruin
+140 over at far 50, and even far 40 % — a cut D60 forbids outright — leaves +38 and +93, its 95th at +157 / +248. The
+95th is worse still: those are the frames where the near geometry and five whole models are on screen, and a far cut
+barely touches them (Regal Ruin's 891 → 846 at far 50, 774 at far 40). The gap is structural, not a leftover
+inefficiency: the *world*'s fixed near-geometry cost (249–373) plus five models drawn whole whenever the pack is inside
+the game's own `lodFar`.
 
-What would close it is a **look decision the plan reserves for the user** (D17/D18), each measurable on this rig:
-far 30 %, a racer level of detail beyond the game's `lodFar` (Ruin's 110-line median is the extreme), or accepting the
-opt-in frameskip for the frames over budget. Nothing shipped a look change: the globals keep 60 % far, flat off,
-impostors off, water at the game's 8 rows.
+**The far distance is a floor (D60, user 2026-11-28).** Nothing in this report is a candidate for shipping: the far rung
+is withdrawn — the draw distance stays at the game's own level 2 (60 %) and any line the exact work frees is spent
+*raising* it, never on buying lines back. What is left, each still the user's call (D17) because each changes what is
+drawn: a racer level of detail beyond the game's `lodFar` (Regal Ruin's 110-line median is the extreme), flat-textured
+faces past a share of far, impostors (D22, course 1 only), water rows 8 → 6, the ground LOD share, the clip path in
+assembly (no look change, −10…−15 at the 95th, §6 of the plan), or the opt-in frameskip for the frames over budget.
+Nothing shipped a look change: the globals keep 60 % far, flat off, impostors off, water at the game's 8 rows.
 
 ## WP3 — long runs and robustness (queued behind the host)
 
