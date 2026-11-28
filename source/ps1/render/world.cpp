@@ -268,6 +268,16 @@ int32_t *s_z = s_zSp;
 inline uint32_t gpuColour(uint32_t w) { return ((w & 31) << 3) | ((w & 0x3e0) << 6) | ((w & 0x7c00) << 9); }
 inline int sx(uint32_t xy) { return (int16_t)(xy & 0xffff); }
 inline int sy(uint32_t xy) { return (int32_t)xy >> 16; }
+/* D63: trailing zeros of m != 0 inline (MIPS I has no clz: __builtin_ctz is a libgcc call with a table load from RAM,
+ * far from the loops in the I-cache) */
+inline unsigned ctz32(uint32_t m) {
+    unsigned k = 0;
+    if (!(m & 0xffff)) m >>= 16, k += 16;
+    if (!(m & 0xff)) m >>= 8, k += 8;
+    if (!(m & 0xf)) m >>= 4, k += 4;
+    if (!(m & 3)) m >>= 2, k += 2;
+    return k + (~m & 1);
+}
 /* A texture reference as GP0 words (pack v4): uv0 | CLUT, uv1 | texpage, uv2 | uv3 << 16. TREF is word-aligned. */
 inline const uint32_t *tw(const SrTexRef &t) { return reinterpret_cast<const uint32_t *>(&t); }
 inline uint32_t uv(const SrTexRef &t, unsigned k) {
@@ -1831,7 +1841,7 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
         const int32_t rowY = cm[4] * dy + cm[5] * dz;
         const int32_t rowZ = cm[7] * dy + cm[8] * dz;
         while (row) {
-            const unsigned bc = __builtin_ctz(row);
+            const unsigned bc = ctz32(row);
             row &= row - 1;
             const int32_t x0 = g.x0 + (int32_t)(bc * 4) * g.sx;
             const int32_t dx = ((x0 + 2 * g.sx) >> 4) - cull.x;
@@ -2327,7 +2337,7 @@ void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const
         const uint32_t m0_ = (base < lo ? ~0u << (lo - base) : ~0u) & (hi - base < 32 ? (1u << (hi - base)) - 1 : ~0u);
         uint32_t keep = bits[w] & ~m, ez_ = 0;
         while (m) {
-            const unsigned k = __builtin_ctz(m);
+            const unsigned k = ctz32(m);
             m &= m - 1;
             const T &o = obj[base + k - lo];
             const int32_t r = o.radius;
@@ -2768,7 +2778,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         while (i < end) {
             const uint32_t bits = cand[i >> 5] >> (i & 31);
             if (bits) {
-                i += __builtin_ctz(bits);
+                i += ctz32(bits);
                 return i < end ? i : end;
             }
             i = (i | 31) + 1;
