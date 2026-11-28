@@ -176,6 +176,15 @@ kinds): OK.
 Every DuckStation run above boots `data/bios/SCPH101.BIN` (the retail BIOS, `ds_boot.sh`), and the PCSX-Redux runs use
 the workspace's OpenBIOS image; the differences seen are the CD model's strays (WP3.5) only.
 
+**The user's test disc (2026-11-28).** `MUSIC=full tools/ps1/mkdisc.sh gamedbg` → `~/Files/Sonic R PS1 DEV
+(cb0cdc4f)/` (game.bin 695,317,056 B, sha256 `cb0cdc4f…`, stamp `gamedbg 85fb7829`, 21 tracks). Two facts that cost an
+hour to establish and belong in the harness: `mkdisc.sh release` is the **renderer demo** (no game code, 10 s of each
+track) and `mkdisc.sh game`/`gamedbg` are the playable kinds (full soundtrack); and `ds_boot.sh`'s
+`perf[1] != 2` assertion is the demo kinds' 30 Hz race pacing — a game kind boots to the front end (one vertical blank
+a frame) and, with no card and no input, waits on the "No memory card" warning, so that check is now gated on
+`not game` and both `game` and `gamedbg` boot PASS (`pass 09`, which is the game kinds' own check set, not the demo's
+`3f`).
+
 ## WP6 — the real console
 
 - The diagnostics strip: the `gamedbg` kind's overlay (P12e, D46) — FPS, RAM, VRAM, SPU; built with

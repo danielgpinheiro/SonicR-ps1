@@ -100,7 +100,10 @@ for row, name in enumerate([] if game else packs):  # g_srLoad[row][0] = status,
     print('ds_boot: load %s status %d, %d bytes, read %d vbl, check %d vbl' % (name, st, size, rd, ck))
     if st != 1: bad.append('%s status %d' % (name, st))
 if frame < 30: bad.append('frame counter')
-if perf[1] != 2: bad.append('frame is not 2 vertical blanks')
+if not game and perf[1] != 2: bad.append('frame is not 2 vertical blanks')
+# P16 WP0: a game kind boots to the front end, which flips once a vertical blank (60 Hz menus), and with no card and no
+# input it waits on the "No memory card" warning — measured 1 vblank a frame and build lines 6 on game and gamedbg,
+# while the bench/demo kinds reach their 30 Hz race (2). The assertion is the demo kinds' pacing, not the game's.
 if perf[10]: bad.append('stack guard')
 print('ds_boot: ' + ('FAIL: ' + '; '.join(bad) if bad else 'PASS'))
 sys.exit(1 if bad else 0)
