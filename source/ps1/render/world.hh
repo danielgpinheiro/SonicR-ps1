@@ -3,6 +3,10 @@
  */
 #pragma once
 
+#ifndef SR_TREE_DEPTH
+#define SR_TREE_DEPTH 6
+#endif
+
 #include <stdint.h>
 
 #include "srbuild.h"
@@ -111,13 +115,15 @@ class World {
      * the course, each cell bounded by a sphere that holds its objects' spheres for objectVisible's tests. A cell
      * that fails the test holds no object that passes, so its objects are not tested (built by bind; off when the
      * course has no object; a course pack holds at most kMaxCellObjects). Index k < nparts is part k, else decoration k - nparts. */
-    static constexpr unsigned kCells = 8, kMaxCellObjects = 1024;
+    static constexpr unsigned kMaxCellObjects = 1024;
+    /* D63: the object tree (buildCells): at most kTreeDepth levels below the root, leaves of about kTreeLeaf objects */
+    static constexpr unsigned kTreeDepth = SR_TREE_DEPTH, kTreeLeaf = 8;
+    unsigned m_treeDepth = 0;
     bool m_cellsOn = false;
     uint32_t m_impOn[kMaxCellObjects / 32] = {}; /* decoration k drawn as its impostor last time (hysteresis) */
     unsigned m_objects = 0;             /* parts and decorations not hidden (the `objects` counter) */
-    uint16_t m_cellStart[kCells * kCells + 1] = {};
-    uint16_t m_cellIdx[kMaxCellObjects] = {};
-    int32_t m_cellSphere[kCells * kCells][4] = {}; /* x, y, z, radius (world units) */
+    uint16_t m_cellIdx[kMaxCellObjects] = {};          /* the objects in the tree's order */
+    int32_t m_cellSphere[(2u << kTreeDepth) - 1][4] = {}; /* per node: x, y, z, radius (world units; -1 empty) */
     /* The rotating decorations (P12 WP2): the game moves some pivots (Reactive Factory's emeralds, the bobbing
      * boxes), so the cells and cullBits, which see the pack's pivot, are corrected at the live one each frame. */
     static constexpr unsigned kMaxRot = 96;

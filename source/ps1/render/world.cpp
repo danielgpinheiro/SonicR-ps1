@@ -40,6 +40,7 @@
 #include "../pack.hh"
 #include "../platform/arena.hh"
 
+#include <psyqo/alloc.h>
 #include <psyqo/fixed-point.hh>
 #include <psyqo/gte-kernels.hh>
 #include <psyqo/gte-registers.hh>
@@ -123,8 +124,8 @@ extern "C" volatile uint32_t g_srPaced; /* game/testmode.c: a paced (measurement
 #include "../platform/perf.hh"
 /* D63: lines per stage of draw(), last frame (demo.cpp sums them over a paced run's racing frames): [0] the ground grid
  * and the backdrop, [1] the cell walk, [2] cullBits and the moved pivots, [3] the parts, [4] the decorations and the band */
-extern "C" volatile uint32_t g_srStage[5];
-volatile uint32_t g_srStage[5];
+extern "C" volatile uint32_t g_srStage[8];
+volatile uint32_t g_srStage[8]; /* [5] cullBits' candidates, [6] those visible, [7] cells that pass */
 #define SR_STAGE(k)                              \
     do {                                         \
         const uint16_t now_ = lines();           \
@@ -2357,11 +2358,15 @@ void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const
 }
 }  // namespace
 
-/* The cells' spheres: centre = the middle of the members' centres' box, radius = 301 / 256 x the box's half
- * diagonal + the largest member radius + 4. objectVisible's screen tests are linear forms 256 cx -+ 159 cz (and
- * 256 cy -+ 119 / 120 cz) against 256 r, whose gradient is at most 301 long, so a member's form differs from the
- * cell's by at most 301 x its offset, which the radius covers; the far and behind tests by its offset alone; the
- * floors of the >> 12 by under 2 x (256 + 160), covered by the 4. */
+/* The object tree's spheres (D63; P05b had an 8 x 8 grid): centre = the middle of the members' centres' box, radius =
+ * the largest over the members of 301 / 256 x the member's offset from that centre + its radius + 4. objectVisible's
+ * screen tests are linear forms 256 cx -+ 159 cz (and 256 cy -+ 119 / 120 cz) against 256 r, whose gradient is at
+ * most 301 long, so a member's form differs from the node's by at most 301 x its offset, which the radius covers; the
+ * far and behind tests by its offset alone; the floors of the >> 12 by under 2 x (256 + 160), covered by the 4.
+ *
+ * The tree: the objects in m_cellIdx, each node the half of its parent's range split at the middle rank along the
+ * longer of x and z (a kd-tree with ranges re-derived by halving, so only the spheres are stored; node i has children
+ * 2i + 1 and 2i + 2). The grid it replaces put 949 of Regal Ruin's 992 objects in 4 of its 64 cells. */
 void World::buildCells() {
     m_cellsOn = false;
     const unsigned np = m_info->nparts, nd = m_decos ? m_info->ndecs : 0, n = np + nd;
@@ -2372,54 +2377,92 @@ void World::buildCells() {
             m_rot[m_nrot++] = (uint16_t)k;
         }
     m_objects = 0;
-    int32_t lo[3] = {0x7fffffff, 0x7fffffff, 0x7fffffff}, hi[3] = {-0x7fffffff, -0x7fffffff, -0x7fffffff};
     int32_t s[4];
     for (unsigned k = 0; k < n; k++) {
         objectSphere(k, s);
         if (s[3] == 0xffff) continue;
-        m_objects++;
-        for (unsigned a = 0; a < 3; a += 2) {
-            if (s[a] < lo[a]) lo[a] = s[a];
-            if (s[a] > hi[a]) hi[a] = s[a];
-        }
+        m_cellIdx[m_objects++] = (uint16_t)k;
     }
     if (m_objects == 0) return;
-    const int32_t w = (hi[0] - lo[0]) / (int32_t)kCells + 1, d = (hi[2] - lo[2]) / (int32_t)kCells + 1;
-    auto cellOf = [&](const int32_t *c) { return (unsigned)((c[2] - lo[2]) / d) * kCells + (unsigned)((c[0] - lo[0]) / w); };
-    uint16_t count[kCells * kCells] = {};
-    int32_t bl[kCells * kCells][3], bh[kCells * kCells][3], rmax[kCells * kCells] = {};
-    for (unsigned c = 0; c < kCells * kCells; c++)
-        for (unsigned a = 0; a < 3; a++) bl[c][a] = 0x7fffffff, bh[c][a] = -0x7fffffff;
-    for (unsigned k = 0; k < n; k++) {
-        objectSphere(k, s);
-        if (s[3] == 0xffff) continue;
-        const unsigned c = cellOf(s);
-        count[c]++;
-        for (unsigned a = 0; a < 3; a++) {
-            if (s[a] < bl[c][a]) bl[c][a] = s[a];
-            if (s[a] > bh[c][a]) bh[c][a] = s[a];
+    const unsigned m = m_objects;
+    unsigned depth = 0;
+    while (depth < kTreeDepth && (m >> depth) > kTreeLeaf) depth++;
+    m_treeDepth = depth;
+    int32_t *key = static_cast<int32_t *>(psyqo_malloc(n * 4));
+    if (!key) return; /* no tree: every object is a candidate (draw's other branch) */
+    uint16_t *const ord = m_cellIdx;
+    auto sortBy = [&](unsigned a, unsigned b, unsigned axis) { /* Shell sort of ord[a..b) by the axis, ties by index */
+        for (unsigned i = a; i < b; i++) {
+            objectSphere(ord[i], s);
+            key[ord[i]] = s[axis];
         }
-        if (s[3] > rmax[c]) rmax[c] = s[3];
+        static const unsigned gaps[] = {364, 121, 40, 13, 4, 1};
+        for (unsigned g : gaps)
+            for (unsigned i = a + g; i < b; i++) {
+                const uint16_t t = ord[i];
+                unsigned j = i;
+                while (j >= a + g && (key[ord[j - g]] > key[t] || (key[ord[j - g]] == key[t] && ord[j - g] > t))) {
+                    ord[j] = ord[j - g];
+                    j -= g;
+                }
+                ord[j] = t;
+            }
+    };
+    /* nodes level by level: a node's range is [a, b), its children's [a, (a + b) / 2) and [(a + b) / 2, b) */
+    const unsigned nodes = (2u << depth) - 1;
+    struct Range { uint16_t a, b; };
+    Range *rg = static_cast<Range *>(psyqo_malloc(nodes * sizeof(Range)));
+    if (!rg) {
+        psyqo_free(key);
+        return;
     }
-    m_cellStart[0] = 0;
-    for (unsigned c = 0; c < kCells * kCells; c++) {
-        m_cellStart[c + 1] = m_cellStart[c] + count[c];
-        if (!count[c]) continue;
-        uint64_t q = 0;
-        for (unsigned a = 0; a < 3; a++) {
-            m_cellSphere[c][a] = bl[c][a] + (bh[c][a] - bl[c][a]) / 2;
-            const uint64_t h = (uint64_t)(bh[c][a] - bl[c][a]) / 2 + 1;
-            q += h * h;
+    rg[0] = {0, (uint16_t)m};
+    for (unsigned i = 0; i < nodes; i++) {
+        const unsigned a = rg[i].a, b = rg[i].b;
+        int32_t lo[3] = {0x7fffffff, 0x7fffffff, 0x7fffffff}, hi[3] = {-0x7fffffff, -0x7fffffff, -0x7fffffff};
+        int32_t rmax = 0;
+        for (unsigned k = a; k < b; k++) {
+            objectSphere(ord[k], s);
+            for (unsigned ax = 0; ax < 3; ax++) {
+                if (s[ax] < lo[ax]) lo[ax] = s[ax];
+                if (s[ax] > hi[ax]) hi[ax] = s[ax];
+            }
+            if (s[3] > rmax) rmax = s[3];
         }
-        m_cellSphere[c][3] = (int32_t)((301 * (uint64_t)isqrt64(q) + 511) / 256) + rmax[c] + 4;
+        int32_t *sp = m_cellSphere[i];
+        if (a == b) {
+            sp[0] = sp[1] = sp[2] = 0, sp[3] = -1; /* empty: never visits */
+        } else {
+            uint64_t q = 0;
+            for (unsigned ax = 0; ax < 3; ax++) {
+                sp[ax] = lo[ax] + (hi[ax] - lo[ax]) / 2;
+                const uint64_t h = (uint64_t)(hi[ax] - lo[ax]) / 2 + 1;
+                q += h * h;
+            }
+            int32_t r = (int32_t)((301 * (uint64_t)isqrt64(q) + 511) / 256) + rmax + 4; /* the box bound (P05b's) */
+            int32_t rt = 0;                                                            /* the per-member bound */
+            for (unsigned k = a; k < b; k++) {
+                objectSphere(ord[k], s);
+                uint64_t qq = 0;
+                for (unsigned ax = 0; ax < 3; ax++) {
+                    const int64_t o = (int64_t)s[ax] - sp[ax];
+                    const uint64_t h = (uint64_t)(o < 0 ? -o : o) + 1;
+                    qq += h * h;
+                }
+                const int32_t rr = (int32_t)((301 * ((uint64_t)isqrt64(qq) + 1) + 511) / 256) + s[3] + 4;
+                if (rr > rt) rt = rr;
+            }
+            sp[3] = rt < r ? rt : r;
+        }
+        if (2 * i + 2 < nodes) { /* split this range for the children, along the longer horizontal axis */
+            const unsigned mid = (a + b) / 2;
+            if (b - a > 1) sortBy(a, b, hi[0] - lo[0] >= hi[2] - lo[2] ? 0 : 2);
+            rg[2 * i + 1] = {(uint16_t)a, (uint16_t)mid};
+            rg[2 * i + 2] = {(uint16_t)mid, (uint16_t)b};
+        }
     }
-    uint16_t fill[kCells * kCells];
-    for (unsigned c = 0; c < kCells * kCells; c++) fill[c] = m_cellStart[c];
-    for (unsigned k = 0; k < n; k++) {
-        objectSphere(k, s);
-        if (s[3] == 0xffff) continue;
-        m_cellIdx[fill[cellOf(s)]++] = (uint16_t)k;
-    }
+    psyqo_free(rg);
+    psyqo_free(key);
     m_cellsOn = true;
 }
 
@@ -2623,14 +2666,28 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     const unsigned nall = nparts + (m_decos ? m_info->ndecs : 0);
     /* the objects of the cells that pass (buildCells), in index order */
     uint32_t cand[kMaxCellObjects / 32];
+#if SR_TEST && SR_GAME
+    g_srStage[7] = 0;
+#endif
     if (m_cellsOn) {
         for (unsigned k = 0; k < (nall + 31) / 32; k++) cand[k] = 0;
-        for (unsigned c = 0; c < kCells * kCells; c++) {
-            const unsigned a = m_cellStart[c], b = m_cellStart[c + 1];
+        /* the object tree (buildCells), depth first: a node that fails the test holds no object that passes */
+        struct Visit { uint16_t node, a, b; };
+        Visit stack[kTreeDepth + 2];
+        unsigned sp = 0;
+        const unsigned firstLeaf = (1u << m_treeDepth) - 1;
+        stack[sp++] = {0, 0, (uint16_t)m_objects};
+        while (sp) {
+            const Visit v = stack[--sp];
+            const unsigned a = v.a, b = v.b;
             if (a == b) continue;
-            if (!cellVisible(cull, m_cellSphere[c])) {
+            const bool cv_ = cellVisible(cull, m_cellSphere[v.node]);
+#if SR_TEST && SR_GAME
+            if (cv_) g_srStage[7] = g_srStage[7] + 1;
+#endif
+            if (!cv_) {
 #if SR_TEST
-                for (unsigned k = a; SR_XCHECK && k < b; k++) { /* the bound must hold: no member of a rejected cell passes */
+                for (unsigned k = a; SR_XCHECK && k < b; k++) { /* the bound must hold: no member of a rejected node passes */
                     int32_t s[4];
                     objectSphere(m_cellIdx[k], s);
                     if (objectVisible(cull, s[0], s[1], s[2], s[3])) sr::stop("world: cell cull rejected a visible object");
@@ -2638,16 +2695,29 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
 #endif
                 continue;
             }
-            for (unsigned k = a; k < b; k++) {
-                const unsigned o = m_cellIdx[k];
-                cand[o >> 5] |= 1u << (o & 31);
+            if (v.node >= firstLeaf) {
+                for (unsigned k = a; k < b; k++) {
+                    const unsigned o = m_cellIdx[k];
+                    cand[o >> 5] |= 1u << (o & 31);
+                }
+                continue;
             }
+            const unsigned mid = (a + b) / 2;
+            stack[sp++] = {(uint16_t)(2 * v.node + 2), (uint16_t)mid, (uint16_t)b};
+            stack[sp++] = {(uint16_t)(2 * v.node + 1), (uint16_t)a, (uint16_t)mid};
         }
     }
     else {
         for (unsigned k = 0; k < (nall + 31) / 32; k++) cand[k] = ~0u;
     }
     SR_STAGE(1);
+#if SR_TEST && SR_GAME
+    {
+        unsigned nc = 0;
+        for (unsigned k = 0; k < (nall + 31) / 32; k++) nc += __builtin_popcount(cand[k]);
+        g_srStage[5] = nc;
+    }
+#endif
     uint32_t easy[kMaxCellObjects / 32] = {};
     cullBits(cull, cand, 0, nparts, m_parts, easy, x.easyZ, 2);
     if (m_decos) cullBits(cull, cand, nparts, nall, m_decos, easy, x.easyZ, 5);
@@ -2672,6 +2742,13 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     }
 #endif
     SR_STAGE(2);
+#if SR_TEST && SR_GAME
+    {
+        unsigned nv = 0;
+        for (unsigned k = 0; k < (nall + 31) / 32; k++) nv += __builtin_popcount(cand[k]);
+        g_srStage[6] = nv;
+    }
+#endif
     /* the next visible object from i */
     auto next = [&](unsigned i, unsigned end) -> unsigned {
         while (i < end) {

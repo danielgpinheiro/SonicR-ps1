@@ -81,9 +81,9 @@ volatile uint32_t *g_srPerfRec, g_srPerfRecCount;
 /* D63: sums over the paced run's racing frames (ps1_perf.py prints the means): [0..4] World::draw's stages
  * (g_srStage), [5] the test sink's lines inside the logic window (the trace's CRCs: test work the release never
  * does), [6] the frames summed */
-extern "C" volatile uint32_t g_srStage[5];   /* render/world.cpp */
+extern "C" volatile uint32_t g_srStage[8];   /* render/world.cpp */
 extern "C" volatile uint32_t g_srSinkLines;  /* game/testmode.c */
-volatile uint32_t g_srPerfSums[7];
+volatile uint32_t g_srPerfSums[11]; /* + [7] cullBits' candidates, [8] visible objects, [9] cells passed, [10] the course's objects */
 /* P16 WP0 step 1 (the 30 fps gate): one bit per record, set on the frames that draw the start grid or the post-race
  * camera (g_introCountdown / g_postRaceCameraMode), so ps1_perf.py reports the racing frames alone and that
  * transient as a named exception. Test kinds only: the release image has none of this. */
@@ -518,6 +518,10 @@ void DemoScene::frame() {
                     for (unsigned j = 0; j < 5; j++) g_srPerfSums[j] = g_srPerfSums[j] + g_srStage[j];
                     g_srPerfSums[5] = g_srPerfSums[5] + m_sinkLines;
                     g_srPerfSums[6] = g_srPerfSums[6] + 1;
+                    g_srPerfSums[7] = g_srPerfSums[7] + g_srStage[5];
+                    g_srPerfSums[8] = g_srPerfSums[8] + g_srStage[6];
+                    g_srPerfSums[9] = g_srPerfSums[9] + g_srStage[7];
+                    g_srPerfSums[10] = g_srWorld[kWdObjects];
                 }
                 s_perfLast = (int)g_srPerfRecCount;
                 g_srPerfRecCount = g_srPerfRecCount + 1;
