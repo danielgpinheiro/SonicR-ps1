@@ -213,9 +213,8 @@ fails on a HUD miss, a missing menu-pack frame or a dropped balloon face. Charac
 
 P16 (`docs/ps1/p16-report.md`, method `docs/ps1/performance.md`): in progress. The stock PCSX-Redux app's stray Complete is
 split out of the game's reads by the port's own action (`platform/cdread.cpp`: psyqo's read copied, a Complete before
-PAUSE_ACK dropped and counted in `g_ps1CdReadStray`), with `audio/cdda.cpp`'s `settleDrive()` after a music Pause
-(Getstat + a 1–3 vblank quiet wait) so it usually never meets the read; the release links both (a console never sends
-it). `tools/ps1/full_sweep.sh` measures every course × weather × time of day (paced on DuckStation; waits for the
+PAUSE_ACK dropped and counted in `g_ps1CdReadStray`), (a settle after the music Pause was tried and
+removed: it froze every run at vertical blank 3,421); the release links the read (a console never sends the stray). `tools/ps1/full_sweep.sh` measures every course × weather × time of day (paced on DuckStation; waits for the
 shared host, `SR_SWEEP_WAIT`); the 30 fps work is open (the D17/D18 look decisions) and the console checklist
 (`docs/ps1/hardware-checklist.md`) has no results yet.
 

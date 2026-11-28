@@ -33,8 +33,6 @@ extern psyqo::CDRomDevice *g_ps1CDRom; /* main.cpp */
 /* plays started, plays failed, loops (a looping track's end), once-only ends, stops for an unbracketed read, stops for
  * a hold (PauseCD), longest start (vertical blanks from the play command to the drive playing), the last start */
 volatile uint32_t g_srCda[8];
-/* P16 WP3.5: what the settle after a music Pause drained, and its cost in vertical blanks */
-volatile uint32_t g_ps1CdSettleDrains, g_ps1CdSettleVb;
 /* the first 64 play commands: track << 24 | sectors from the track's start << 8 (16 bits) | 1 when a resume */
 volatile uint32_t g_srCdaLog[64], g_srCdaLogN;
 volatile uint8_t g_srCdaStart[64];       /* each logged play's start, vertical blanks */
@@ -46,8 +44,6 @@ volatile uint32_t g_srCdaReadLba[8];     /* the first reads that stopped the mus
 namespace {
 
 constexpr uint32_t kIdleFrames = 4, kArmFrames = 8;
-/* P16 WP3.5, settleDrive: one quiet vertical blank after the last response at most, three in all */
-constexpr uint32_t kSettleQuietVb = 1, kSettleMaxVb = 3;
 enum Phys : uint8_t { kIdle, kStarting, kPlaying, kStopping, kMode };
 
 /* Setmode (psx-spx: command 0Eh -> INT3): the drive at audio speed (normal speed, AutoPause) while it waits, so a
@@ -195,40 +191,6 @@ extern "C" void sr_cdaVolume(int volume) {
     PS1SpuSetCdVolume((uint16_t)v, (uint16_t)v);
 }
 
-/* P16 WP3.5: PCSX-Redux before its October 2026 CD rewrite posts a response that arrives while another is queued
- * (upstream fix 7d3bf4bd0 "a CD response queued behind an older one is not posted"). The play our Pause leaves armed
- * then lands inside the next read's SETLOC/SETMODE interrupt, where psyqo's loop serves it to the read action in a
- * state that aborts - platform/irq_guard.cpp runs at interrupt entry only and cannot see it. While the drive has no
- * action registered, let it land and drain it: a Getstat round trip and a bounded quiet wait, the responses acked
- * here or by the guard's idle branch (an unmasked CD interrupt reaches it). A console and DuckStation present the
- * Getstat's own acknowledge and nothing else. */
-static void settleDrive() {
-    using namespace psyqo::Hardware;
-    if (!g_ps1CDRom || !g_ps1CDRom->isIdle()) return;
-    CDRom::Command.send(CDRom::CDL::NOP);
-    const uint32_t start = now();
-    uint32_t last = start;
-    for (;;) {
-        const uint8_t cause = CDRom::Cause;
-        if (cause & 7) {
-            CDRom::Cause = 7;
-            while (CDRom::Ctrl.access() & 0x20) CDRom::Response.throwAway();
-            if (cause & 0x18) CDRom::Cause = 0x18;
-            last = now();
-#if SR_TEST
-            g_ps1CdSettleDrains = g_ps1CdSettleDrains + 1;
-#endif
-        } else if (cause & 0x18) {
-            CDRom::Cause = 0x18;
-        }
-        const uint32_t t = now();
-        if (t - last >= kSettleQuietVb || t - start >= kSettleMaxVb) break;
-    }
-#if SR_TEST
-    g_ps1CdSettleVb = g_ps1CdSettleVb + (now() - start);
-#endif
-}
-
 /* game/cdfile.cpp, on the fiber, around each sector read */
 extern "C" void sr_cdaBeforeRead(uint32_t lba) {
     (void)lba;
@@ -245,7 +207,6 @@ extern "C" void sr_cdaBeforeRead(uint32_t lba) {
         stopPhys();
         while (s_phys != kIdle) sr_consoleFileWait();
         s_resume = 1;
-        settleDrive(); /* P16 WP3.5: the Pause's armed play response, before it can meet the read */
     }
 }
 

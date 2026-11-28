@@ -23,17 +23,18 @@ whose `complete()` asserts. `platform/irq_guard.cpp` (P11) sees interrupt entry 
   with one change: a Complete before the read's own Pause is **dropped and counted** (`g_ps1CdReadStray`) instead of
   aborting; the read's sectors, its Pause and the Pause's Complete are unchanged. `game/cdfile.cpp` calls it; every
   game kind links it (the release too; a console never sends the response).
-- `audio/cdda.cpp` — after the music's Pause, `settleDrive()` lets an armed response land while the drive has no
-  action registered (a Getstat round trip and a 1–3 vertical blank quiet wait, acked by the guard's idle branch or
-  drained there). The read action alone would catch it; the settle usually prevents it earlier and costs one to
-  three vertical blanks per music pause.
+- A **settle after the music's Pause** was tried first (`settleDrive()`: a Getstat round trip and a 1–3 vertical
+  blank quiet wait, so the armed response would land while the drive was idle) and **removed**: every run with it
+  froze at vertical blank 3,421 — three runs of different lengths stopped at the same vblank, the first load's
+  settle — and the read action alone is what the fix needs (the bounded run without it passes 3,421 in 65 s). The
+  settle shipped in no commit; the port has one mechanism, not two.
 
 **Evidence.**
 
 | Check | Result |
 |---|---|
 | DuckStation SCPH-101, every input log with the new read | 33 of 36 PASS; 3 (`race_course4`, `race_course5`, `ta_ghost`) **NOT RUN**: the shared `duckstation-regtest` host was held by the GH3 port's session (`ds_boot.sh` refuses a second instance). Not failures |
-| PCSX-Redux, `menu_tour` past the old stop | the bounded run (6,500 vertical blanks) reached 3,421 with no abort; the full run (the gate's three) is the pending row |
+| PCSX-Redux, `menu_tour` (the gate) | **PASS** without the settle: 888 rows, every 8-row CRC equal, the sound log 116 lines and the menu log 14 equal, the load icon 1,040 frames; three runs, 2026-11-27 |
 | Builds | `make dist` OK (`48dee186daf3fed4`); the game kind links and its room is 405,744 B (D31's reserve unchanged) |
 | Ledger | SR-001 (P11's entry-time stray, verified), SR-002 (this fix, pending its runs), SR-003 (P15's count/bar bug, verified) |
 
