@@ -195,7 +195,7 @@ constexpr unsigned kMaxDepth = 7;
  * wholly past 0.9 culled (the game's rule). Measured on the 20 poses: 43 % of the drawn faces fade, +7 % CPU; the
  * band (3) costs 2 % more and draws a rectangle edge across the sky; 1 (cull only) shows the pop. P09 tunes the tone. */
 constexpr unsigned kFadeDefault = 2;
-constexpr unsigned kLodPct = 40; /* P05b: ground blocks wholly past 40 % of the far distance come from the LOD page */
+constexpr unsigned kLodPct = 30; /* P05b: ground blocks wholly past this share of the far distance come from the LOD page (40 until D63, user 2026-11-28: a little nearer) */
 /* D61 (the user, 2026-11-28): the look levers that keep the far distance are taken — flat-textured faces past 70 % of
  * the far distance, impostors past 40 %, the water at 6 rows. The far distance itself is a floor (D60) and does not
  * move. The test runs' g_sr* knobs override: 0 = the value here, 100 (8 for the water) = the game's own detail. */

@@ -23,9 +23,8 @@
 #include "srbuild.h"
 
 #if SR_TEST || SR_PERF
-/* D63 lever measurement (ps1_perf.sh SR_LOOK fields 6 / 7): a middle racer tier past g_srRacerMid (lodDist units,
- * 0 = none) and nearer than the far tier, cutting limbs of fewer than g_srRacerMidCut faces (0 = 8); field 7 > 24
- * also raises the far tier's cut */
+/* D63 (ps1_perf.sh SR_LOOK fields 6 / 7): the middle racer tier's distance (lodDist units, 0 = kLodMid) and its cut
+ * (limbs of fewer faces skipped, 0 = kLodMidCut); a cut over 24 also raises the far tier's */
 volatile uint32_t g_srRacerMid, g_srRacerMidCut;
 #endif
 
@@ -402,6 +401,10 @@ int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
 {
     /* D61: the racer LOD's distance: half the PC's own 0x200 (g_screenScale * cz>>3) */
     const int kLodNear = 0x100;
+    /* D63 (user 2026-11-28): a middle tier for racers nearer than that but past a quarter of the PC's distance (0x40):
+     * limbs of fewer than 8 faces (fingers, eyes, small trim) are skipped; nearer, full detail. Ruin clear: racers
+     * 66 (187) -> 59 (172) */
+    const int kLodMid = 0x40, kLodMidCut = 8;
     int count = 0;
     const int n = drawnCount();
     for (int i = 0; i < n; i++) {
@@ -427,13 +430,12 @@ int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
          * a racer's limbs of fewer than 24 faces are skipped — the far ones cover a few pixels; nearer, full detail.
          * Measured on Regal Ruin: racers 110 -> 77 lines. */
         const int lodDist = g_screenScale * (cz >> 3);
-        d->lodCut = lodDist > kLodNear ? 24 : 0;
+        int mid = kLodMid, midCut = kLodMidCut;
 #if SR_TEST || SR_PERF
-        if (g_srRacerMid && lodDist > (int)g_srRacerMid) {
-            const int mc = g_srRacerMidCut ? (int)g_srRacerMidCut : 8;
-            if (!d->lodCut || mc > 24) d->lodCut = d->lodCut && mc < 24 ? 24 : mc;
-        }
+        if (g_srRacerMid) mid = (int)g_srRacerMid;
+        if (g_srRacerMidCut) midCut = (int)g_srRacerMidCut;
 #endif
+        d->lodCut = lodDist > kLodNear ? (midCut > 24 ? midCut : 24) : lodDist > mid ? midCut : 0;
         d->depth = cz;
         /* UpdateVertexLightingPhase's row (render_helpers.c), on this model's table */
         const int phase = g_lightingPhaseGlobal, idx = ((phase << 12) - phase) / 0xD00;

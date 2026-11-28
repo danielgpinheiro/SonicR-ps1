@@ -324,6 +324,20 @@ print(f"PC samples: {got} (of {total}); share of {what}:")
 for n, c in sorted(per.items(), key=lambda kv: -kv[1])[:30]:
     print(f"  {100 * c / max(got, 1):5.1f} %  {n[:90]}")
 print("  (a 128-byte bucket is split between the functions in it, so a small function's share is approximate)")
+# D63: SR_PROF_DETAIL="fn1 fn2": each named function's own buckets with the source line at the bucket's start
+import os
+for want in os.environ.get("SR_PROF_DETAIL", "").split():
+    hit = [f for f in funcs if f[2] == want or f[2].startswith(want + "(")]
+    if not hit: continue
+    s0, z, n = hit[0]
+    print(f"  {n[:60]}: {z} bytes")
+    for b in range((s0 - 0x80010000) // 128, (s0 + z - 0x80010000 + 127) // 128):
+        c = hist[b]
+        if not c: continue
+        lo = 0x80010000 + b * 128
+        src = subprocess.run(["mipsel-none-elf-addr2line", "-e", sys.argv[2], hex(max(lo, s0))], capture_output=True,
+                             text=True).stdout.strip().rsplit("/", 1)[-1]
+        print(f"    {lo:08x} {100 * c / max(got, 1):5.2f} %  {src}")
 PY
 fi
 [ $KEEP -eq 1 ] || [ -n "${SR_SHOTS:-}" ] || [ -n "${SR_PACED:-}" ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/$TK/ds
