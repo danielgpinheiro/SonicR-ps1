@@ -4,7 +4,7 @@
 #pragma once
 
 #ifndef SR_TREE_DEPTH
-#define SR_TREE_DEPTH 6
+#define SR_TREE_DEPTH 7 /* D63: 6 left Ruin's 992 objects 16 a leaf; 7 = 8 a leaf: candidates 483 -> 378, CPU -3 */
 #endif
 
 #include <stdint.h>
