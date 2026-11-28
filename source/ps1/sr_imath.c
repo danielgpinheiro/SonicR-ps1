@@ -182,13 +182,34 @@ int32_t SR_IMATH_API(sr_atan2Steps)(int32_t y, int32_t x, int spelling)
     return y < 0 ? -steps : steps;
 }
 
+/* P16 WP0: the same restoring square root as before (bit by bit, shifts and compares), started at the argument's
+ * own bit pairs instead of always 32 rounds, and in 32-bit arithmetic when the argument fits (the game's arguments
+ * are 32-bit sums; sr_sqrtF's shifted argument is below 2^48). Exact: the elided rounds would only shift zeros in. */
+static uint32_t isqrt32(uint32_t v)
+{
+    int pairs = 0;
+    for (uint32_t t = v >> 2; t; t >>= 2) pairs++;
+    uint32_t rem = 0, root = 0;
+    for (int i = pairs; i >= 0; i--) {
+        rem = (rem << 2) | ((v >> (2 * i)) & 3);
+        root <<= 1;
+        const uint32_t test = (root << 1) | 1;
+        if (rem >= test) {
+            rem -= test;
+            root |= 1;
+        }
+    }
+    return root;
+}
+
 uint32_t sr_isqrt64(uint64_t n)
 {
-    /* bit by bit: 32 rounds of shifts and compares */
+    if (n <= 0xffffffffu) return isqrt32((uint32_t)n);
+    int pairs = 0;
+    for (uint64_t t = n >> 2; t; t >>= 2) pairs++;
     uint64_t rem = 0, root = 0;
-    for (int i = 0; i < 32; i++) {
-        rem = (rem << 2) | (n >> 62);
-        n <<= 2;
+    for (int i = pairs; i >= 0; i--) {
+        rem = (rem << 2) | ((n >> (2 * i)) & 3);
         root <<= 1;
         const uint64_t test = (root << 1) | 1;
         if (rem >= test) {
@@ -206,12 +227,13 @@ int32_t SR_IMATH_API(sr_sqrtD)(int64_t n)
     return (int32_t)sr_isqrt64((uint64_t)n);
 }
 
+static int bitLen64(uint64_t v);
+
 /* n rounded to 24 significant bits, ties to even (the int -> float conversion) */
 static uint64_t toFloat24(uint64_t n)
 {
     if (n < (1ull << 24)) return n;
-    int sh = 0;
-    while ((n >> sh) >= (1ull << 24)) sh++;
+    int sh = bitLen64(n) - 24;
     const uint64_t q = n >> sh, rem = n & ((1ull << sh) - 1), half = 1ull << (sh - 1);
     uint64_t m = q;
     if (rem > half || (rem == half && (q & 1))) m++;
@@ -253,11 +275,14 @@ int32_t SR_IMATH_API(sr_sqrtF)(int64_t n)
 
 static int bitLen64(uint64_t v)
 {
-    int n = 0;
-    while (v) {
-        n++;
-        v >>= 1;
-    }
+    if (!v) return 0;
+    int n = 1; /* the highest bit */
+    if (v >> 32) { n += 32; v >>= 32; }
+    if (v >> 16) { n += 16; v >>= 16; }
+    if (v >> 8) { n += 8; v >>= 8; }
+    if (v >> 4) { n += 4; v >>= 4; }
+    if (v >> 2) { n += 2; v >>= 2; }
+    if (v >> 1) n += 1;
     return n;
 }
 
