@@ -71,8 +71,9 @@ the world area (x 70..300, y 40..175, without the HUD), console / reference:
 
 **Not yet following the rule.**
 
-- **Impostors** (P05d, off by default): their pictures were rendered at the old brightness and would need rendering
-  again before they are turned on.
+- **Impostors** (P05d; shipped past 40 % of the far distance, D61 2026-11-28): re-checked when they were turned on —
+  `python3 -I tools/ps1/srconv/srconv.py all` rebuilds every pack **byte-identically**, so the page is drawn from the
+  converted packs with the console's current texel, CLUT, key and colour rules and needs no re-render.
 - **srconv's preview**: it still draws the raw colours; it is a tool, not a reference.
 
 ## 2. Weather (WP2)
