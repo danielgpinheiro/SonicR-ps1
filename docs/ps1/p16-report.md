@@ -112,12 +112,16 @@ course 1 only, 8.3 flat 70, 8.4 water 6):
 | 3 clear | `40 0 100` — far 40, below the approved floor | 373 → 289 | 110 → 48 | 619 | +93 | 774 | +248 |
 | 2 rain | `40 0 100` — far 40 | 317 → 269 | 46 | 564 | +38 | 683 | +157 |
 
+Radical City's and Regal Ruin's whole-ladder rows stayed unmeasured: the shared host was held by the GH3 port's session
+through every retry. Their far-50 and far-40 rows below bound them (flat 70 and water 6 add ~10 lines between them,
+P05c/P09).
+
 **The verdict.** The 30 fps gate (526 at the median *and* the 95th on every row) is **not reachable** with the exact
-work plus the approved ladder: the ladder's best row lands 7 lines over, Regal Ruin 140 over, and even far 40 % — twice
-D18's reserve step, outside what the user approved — leaves +38 and +93. The 95th is worse still: those are the frames
-where the near geometry and five whole models are on screen, and a far cut barely touches them (Regal Ruin's 891 → 846
-at far 50, 774 at far 40). The gap is structural, not a leftover inefficiency: the *world*'s fixed near-geometry cost
-(249–373) plus five models drawn whole whenever the pack is inside the game's own `lodFar`.
+work plus the approved ladder: the ladder's best row lands 7 lines over and Regal Ruin 140 over at far 50; even far
+40 % — twice D18's reserve step, outside what the user approved — leaves +38 and +93. The 95th is worse still: those
+are the frames where the near geometry and five whole models are on screen, and a far cut barely touches them (Regal
+Ruin's 891 → 846 at far 50, 774 at far 40). The gap is structural, not a leftover inefficiency: the *world*'s fixed
+near-geometry cost (249–373) plus five models drawn whole whenever the pack is inside the game's own `lodFar`.
 
 What would close it is a **look decision the plan reserves for the user** (D17/D18), each measurable on this rig:
 far 30 %, a racer level of detail beyond the game's `lodFar` (Ruin's 110-line median is the extreme), or accepting the
