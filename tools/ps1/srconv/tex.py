@@ -46,7 +46,7 @@ SHARED_CLUT_YS = list(range(506, 511))
 CLUT_ROWS = len(CLUT_YS)
 FRAMEBUFFERS = ((0, 0, 320, 240), (0, 256, 320, 240))
 SKY_CLUT = (0, 511)
-IMPOSTOR_COURSES = (1,)  # courses with an impostor page (P05d, D22/D23; srconv.py)
+IMPOSTOR_COURSES = (1,)  # courses with an impostor page (P05d, D22/D23): D62 measured courses 2 and 4 at 0 lines (even at 25 % and 20 %) and Radiant Emerald has one candidate, so only course 1 keeps it
 SYSTEM_RECT = (SLOT_X[10], 0, 64, 48)  # the font; rows 48-255: the HUD atlas (hud.py, a course's texture pack)
 ATLAS_SLOTS = [(SLOT_X[c], 0) for c in range(8)]  # P08: row 1 c 0-6 hold the shared sets, row 0 c 8-9 ICON00
 # page, CLUT, depth. 8-bit: one 256-colour CLUT. 4-bit (MISC01: one slot left in row 1): a 16-colour CLUT per

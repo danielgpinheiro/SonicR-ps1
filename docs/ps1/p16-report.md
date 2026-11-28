@@ -168,9 +168,17 @@ shipped look; the same sweep without it read 585 / 523 / 588, 608 / 625 / 565, 7
 Traces still the oracle's exactly, `racer_drops` / `world_drops` 0. The impostor page needed no re-render: `srconv.py
 all` rebuilds every pack byte-identically, so `docs/ps1/look.md` §1's "old brightness" note is stale.
 
-What remains open, in value order: impostors on Radical City, Factory and Radiant Emerald (each needs a camera path and
-the pack room — Regal Ruin cannot take the page at all, its pack is exactly the arena), a coarser racer tier, and the
-object stage of `World::draw`.
+**Impostors on the other courses were built and measured, and pay nothing (D62).** The pages went into Radical City and
+Factory too (Radiant Emerald has one candidate, 0 faces a frame; Regal Ruin cannot take the page, its pack is exactly
+the arena; the camera paths came from `campath.py`'s new no-lap fallback, `race_course4/5` never completing a lap —
+`p0_lapsCompleted` stays 0). Coverage was real — Factory 81 % of the far-decoration faces in view, 28 a frame — but the
+record does not move: Factory rain `world` **316** with the page at 40 %, 25 % and 20 %, against 316 with it off
+(`cpu` 627 / 629); Radical City the same; only course 1 pays, −6/−7. The extension also put Radical City's pack at
+exactly the course arena (559,104 B, no slack) and Factory's 4 KiB up. It is withdrawn: `IMPOSTOR_COURSES = (1,)`, the
+packs are back to their D61 hashes, and `campath.py`'s fallback stays.
+
+What remains open, in value order: a coarser racer tier (24 → 32+ faces, or a distance tier below `0x100`), the object
+stage of `World::draw` (11.8 %, measured per-object), and the clip path in assembly (4.7 %, −10…−15 estimated).
 
 ## WP3 — long runs and robustness (queued behind the host)
 
