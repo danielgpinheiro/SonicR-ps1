@@ -109,9 +109,24 @@ include $(ROOT)/../nugget/psyqo/psyqo.mk
 CPPFLAGS += -msoft-float
 LDFLAGS += -msoft-float -lgcc
 
+# P16 WP0 step 2: the fast memory routines in nugget's memory-s.s (--wrap sends memcpy/memset there; the C ones are
+# the small versions, and memcpy was 3.4 % of the race logic's profile), and no zero-divisor trap: the port's integer
+# maths never divides by zero on a traced path, and the check is instructions around every div.
+LDFLAGS += -Wl,-wrap,memcpy -Wl,-wrap,memset
+CPPFLAGS += -mno-check-zero-division
+
 # The world renderer's inner loops: speed over size (P05); the hot face loops in assembly (P05b, WORLD_ASM=0 builds
 # the C reference loops instead).
 render/world.o: CPPFLAGS += -O2
+
+# P16 WP0 step 2: the rest of the race frame's code at -O2 (every TU is -Os otherwise): the maths and the draw passes
+# the profile puts at its top (docs/ps1/p16-report.md WP0), and the four shared game C files that profile names,
+# built through game_src/ wrappers. The front end, the parsers and the disc/card code stay -Os: the resident image
+# must not grow into D31's ~7 % reserve (docs/ps1/memory-map.md).
+SR_HOT_OBJS = sr_imath.o game/objects.o render/racers.o render/objects.o render/hud.o render/weather.o \
+              game_src/src_race_update.o game_src/src_track_surface_ai.o game_src/src_ground_collision.o \
+              game_src/src_player_movement.o
+$(SR_HOT_OBJS): CPPFLAGS += -O2
 CPPFLAGS += -DWORLD_ASM=$(WORLD_ASM)
 
 # Stock console: 2 MiB.
