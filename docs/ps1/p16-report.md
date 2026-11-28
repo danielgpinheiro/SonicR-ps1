@@ -277,6 +277,39 @@ pre-unpacked indices (a pack format change), the object cull's screen tests on t
 The record moves by ±5 lines with code layout alone (the 4 KiB I-cache), so steps under that size need a
 layout-fixed build to judge.
 
+**Round 4 (user 2026-11-28: "continue" with the exact items):**
+
+| Step | Commit | Ruin clear CPU, median (95th) |
+|---|---|---|
+| object tree depth 7 (6 left 16 objects a leaf on Ruin; candidates 483 → 378, +2 KiB bss) | (depth 7) | 618 (737) → 615 (733) |
+| decoration faces with no index past 255: offsets straight from the packed word (`world_ab` IDENTICAL) | | decos stage 97.1 → 94.1; CPU 614 (732), the cull +2 by layout |
+| the world's bit loops count trailing zeros inline (libgcc's `__ctzsi2` was a far call with a RAM table load per candidate) | `9d6681b` | **604 (722)**; cull 36.9 → 30.8, grid 57.4 → 54.7 |
+| the ring loop tests the players' x span before the per-player window (shared code, exact, twin PASS) | `556be50` | logic 119 → 115; **600 (715)** |
+
+**The sweep at `556be50`** (I-cache on):
+
+| Course | Weather | Time | logic | world | racers | objects | HUD | CPU | GPU | words | late | drops |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | clear | 0 | 111 (124) | 275 (367) | 40 (48) | 54 (69) | 30 (32) | 517 (614) | 191 (223) | 9232 (11920) | 1365/2891 | 0+0 |
+| 1 | rain | 0 | 119 (131) | 211 (317) | 46 (86) | 74 (98) | 30 (31) | 460 (619) | 174 (227) | 6640 (11056) | 851/3390 | 0+0 |
+| 1 | snow | 0 | 122 (137) | 241 (337) | 47 (91) | 81 (101) | 30 (32) | 526 (645) | 194 (241) | 8528 (11712) | 1694/3390 | 0+0 |
+| 2 | clear | 0 | 111 (123) | 252 (353) | 40 (163) | 53 (68) | 30 (32) | 500 (643) | 196 (246) | 9520 (13968) | 1291/3390 | 0+0 |
+| 2 | rain | 0 | 119 (129) | 234 (334) | 47 (124) | 81 (104) | 30 (31) | 521 (636) | 198 (246) | 9296 (13040) | 1535/3390 | 0+0 |
+| 2 | snow | 0 | 125 (135) | 177 (325) | 47 (97) | 75 (97) | 30 (32) | 460 (647) | 174 (244) | 6832 (13728) | 837/3390 | 0+0 |
+| 3 | clear | 0 | 115 (129) | 291 (370) | 59 (172) | 89 (105) | 30 (32) | 600 (715) | 209 (270) | 10128 (15424) | 2650/3390 | 0+0 |
+| 3 | rain | 0 | 125 (141) | 250 (335) | 47 (157) | 104 (134) | 30 (31) | 550 (709) | 178 (239) | 7616 (13584) | 1917/3390 | 0+0 |
+| 3 | snow | 0 | 128 (146) | 254 (323) | 47 (99) | 106 (129) | 30 (31) | 575 (678) | 184 (226) | 7952 (11744) | 2260/3390 | 0+0 |
+| 4 | clear | 0 | 108 (118) | 169 (331) | 38 (77) | 70 (87) | 27 (28) | 403 (590) | 142 (248) | 5808 (14016) | 576/3390 | 0+0 |
+| 4 | rain | 0 | 114 (131) | 249 (367) | 38 (78) | 101 (116) | 27 (28) | 532 (662) | 196 (267) | 9440 (15088) | 1780/3390 | 0+0 |
+| 4 | snow | 0 | 121 (136) | 249 (370) | 38 (46) | 93 (107) | 27 (29) | 532 (649) | 197 (266) | 10016 (15328) | 1581/2971 | 0+0 |
+| 5 | clear | 0 | 88 (101) | 261 (339) | 38 (107) | 62 (72) | 27 (29) | 478 (581) | 136 (169) | 5328 (7904) | 702/3390 | 0+0 |
+| 5 | rain | 0 | 88 (101) | 261 (339) | 38 (107) | 62 (72) | 27 (29) | 478 (581) | 136 (169) | 5328 (7904) | 703/3390 | 0+0 |
+| 5 | snow | 0 | 88 (101) | 261 (339) | 38 (107) | 62 (72) | 27 (29) | 478 (581) | 136 (169) | 5328 (7904) | 703/3390 | 0+0 |
+
+At the median **11 of 15 rows pass** 526 (course 1 snow exactly at it); over are Regal Ruin's three (600, 550, 575)
+and Reactive Factory rain / snow (532, 532). The 95th is 581–715 on every row. Start of the day (the same record):
+5 of 15 at the median, Ruin clear 697 (838).
+
 ## WP3 — long runs and robustness (queued behind the host)
 
 Planned, not run: the attract soak (30 minutes, the strip's marks), the disc read error injection, the pad/card
