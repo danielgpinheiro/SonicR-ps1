@@ -297,25 +297,39 @@ void transform(const SrVertex *v, unsigned n) {
     s_z = sp ? s_zSp : s_zRam;
     uint32_t *xy = s_xy;
     int32_t *z = s_z;
-    for (unsigned i = 0; i < n; i += 3, v += 3, xy += 3, z += 3) {
+    if (!n) return;
+    /* D63: the next three vertices are read into CPU registers while RTPT runs (main RAM is idle then; nothing is
+     * written to the GTE during the command) and moved in with mtc2; the stores wait for RTPT's results. Reads up to
+     * two vertices past the end, as before (inside the pack). */
+    const uint32_t *w = reinterpret_cast<const uint32_t *>(v);
+    uint32_t a0 = w[0], a1 = w[1], a2 = w[2], a3 = w[3], a4 = w[4], a5 = w[5];
+    for (unsigned i = 0; i < n; i += 3, xy += 3, z += 3) {
         __asm__ volatile(
-            "lwc2 $0, 0(%0)\n\t"
-            "lwc2 $1, 4(%0)\n\t"
-            "lwc2 $2, 8(%0)\n\t"
-            "lwc2 $3, 12(%0)\n\t"
-            "lwc2 $4, 16(%0)\n\t"
-            "lwc2 $5, 20(%0)\n\t"
+            "mtc2 %0, $0\n\t"
+            "mtc2 %1, $1\n\t"
+            "mtc2 %2, $2\n\t"
+            "mtc2 %3, $3\n\t"
+            "mtc2 %4, $4\n\t"
+            "mtc2 %5, $5\n\t"
             "nop\n\t"
             "nop\n\t"
             "cop2 0x0280030\n\t"
-            "swc2 $12, 0(%1)\n\t"
-            "swc2 $13, 4(%1)\n\t"
-            "swc2 $14, 8(%1)\n\t"
-            "swc2 $17, 0(%2)\n\t"
-            "swc2 $18, 4(%2)\n\t"
-            "swc2 $19, 8(%2)\n\t"
             :
-            : "r"(v), "r"(xy), "r"(z)
+            : "r"(a0), "r"(a1), "r"(a2), "r"(a3), "r"(a4), "r"(a5)
+            : "memory");
+        if (i + 3 < n) {
+            w += 6;
+            a0 = w[0], a1 = w[1], a2 = w[2], a3 = w[3], a4 = w[4], a5 = w[5];
+        }
+        __asm__ volatile(
+            "swc2 $12, 0(%0)\n\t"
+            "swc2 $13, 4(%0)\n\t"
+            "swc2 $14, 8(%0)\n\t"
+            "swc2 $17, 0(%1)\n\t"
+            "swc2 $18, 4(%1)\n\t"
+            "swc2 $19, 8(%1)\n\t"
+            :
+            : "r"(xy), "r"(z)
             : "memory");
     }
 }
