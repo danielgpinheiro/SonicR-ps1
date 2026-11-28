@@ -1,6 +1,6 @@
 # P16 report: performance, robustness, the suite, hardware
 
-Status: **in progress 2026-11-27** (fully autonomous; brief `docs/ports/sonic-r/execution/p16-performance-and-hardware.md`).
+Status: **in progress 2026-11-28** (fully autonomous; brief `docs/ports/sonic-r/execution/p16-performance-and-hardware.md`).
 What is done: WP3.5 (the stock PCSX-Redux CD stray — fixed), WP1 (the sweep, all 15 rows), WP0's exact work and the
 racing-frame gate (three steps kept, two measured and reverted; the 30 fps gate itself is out of reach — see WP0's
 verdict), WP6.2 (the console checklist), the ledger's first Sonic R rows. What is not: the look decision WP0 hands back
@@ -46,7 +46,7 @@ the course's input log, paced on the DuckStation host, the per-section clocks, G
 the late-frame count into one table. P09 established that a time of day changes colours only, so `SR_SWEEP_TIMES=0`
 runs one time of day per weather.
 
-**Measured rows** (`build/ps1/sweep/TABLE.md`, re-run 2026-11-27 with the racing-frame gate; median (95th), lines of
+**Measured rows** (`build/ps1/sweep/TABLE.md`, re-run 2026-11-27 and again 2026-11-28 with the racing-frame gate; median (95th), lines of
 64 µs, budget 526). These are the **racing frames** — the start grid and the post-race camera are the named exception
 below, and the CSV keeps every frame with its `grid` flag:
 
@@ -73,12 +73,17 @@ This table is the **shipped look of D61** (flat past 70 %, impostors past 40 %, 
 the PC's LOD distance); the same sweep without them read 585 / 523 / 588, 608 / 625 / 565, 733 / 672 / 695,
 520 / 641 / 646, 587.
 
+**Confirmed 2026-11-28** on the tree as shipped after D62 (the impostor pages withdrawn for courses 2, 4 and 5): all
+15 rows ran again in 754 s and every CPU median and 95th is identical or ±1 line, the sub-sections ±2 — the two rows at
+or under 526 are still 1 rain (503) and 4 clear (512), and nothing else moved.
+
 **The sweep completes.** All 15 rows ran on 2026-11-27 (the first attempt lost 11 to the GH3 port's `duckstation-regtest`;
-the re-run found the host free between its runs). Two rows are at or under the 526-line median (1 rain 523, 4 clear 520);
-the other thirteen are **+39 to +207** at the median and **+161 to +383** at the 95th. The GPU tail (142–231) is never the
-limit. The fixed near-geometry cost is the *world* (249–373); the logic is 114–154; the racers sit at 44–47 except
-Regal Ruin's 110 (its pack stays within the game's own `lodFar` — five models drawn whole — for most of the lap, not
-only at the start), and the objects peak on Ruin's rain/snow (111–112).
+the re-run found the host free between its runs), and again on 2026-11-28. Two rows are at or under the 526-line median
+(1 rain **503**, 4 clear **512**); the other thirteen are **+39 to +179** at the median and **+132 to +323** at the 95th.
+The GPU tail (137–231) is never the limit. The fixed near-geometry cost is the *world* (244–361); the logic is
+114–154; the racers sit at 44–47 except Regal Ruin's clear at 77 (95th 202 — its pack stays within the game's own
+`lodFar`, five models drawn whole, for most of the lap, not only at the start), and the objects peak on Ruin's
+rain/snow (111–112).
 
 ## WP0 — the 30 fps work (what was done, what it bought, and the limit)
 
@@ -90,7 +95,8 @@ only at the start), and the objects peak on Ruin's rain/snow (111–112).
 | 3.1 | `sr_imath.c`: the square roots start at the argument's own bit pairs, `bitLen64` is a binary search, `toFloat24` goes through it (exact) | logic 140 → 124 |
 | 2 | `build.mk`: the race frame's translation units at `-O2` (the maths, the draw passes the profile names, the four `game_src/` shared files), `-Wl,-wrap,memcpy/-memset`, `-mno-check-zero-division` | logic 125 → 114, racers 52 → 47, objects 58 → 55, HUD 40 → 29, world 331 (already `-O2`); CPU 615 (719) → **585 (687)** |
 
-Together the median fell by **28–48 lines on all 15 rows** (the first sweep's 615–781 against WP1's table's 520–733),
+Together the median fell by **28–48 lines on all 15 rows** (the first sweep's 615–781 against 585–733 before D61's
+look levers; the shipped table is 503–705 after them),
 every input log still the oracle's exactly, the twin green. The release's room is 405,488 B (was 405,744; the `-O2` text
 costs 256 B) and the course arena is untouched: D31's ~7 % reserve holds.
 
