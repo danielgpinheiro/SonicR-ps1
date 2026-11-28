@@ -63,6 +63,9 @@ Both fixed; the notice's picture above is the proof, and the two logs pass.
 
 ## What P15 leaves
 
+- **The user wants the split screen back later (2026-11-27)**: the cut holds until then; the three decisions it needs
+  (the per-view far, the ~86 KiB of RAM above D31's floor, the frame's growth) are written in
+  [split-screen.md](split-screen.md) § To re-open, with the reusable pieces listed.
 - The 30 fps speed work is P16's (D33); the split screen's numbers are here if the look decisions (D17/D18) and the
   RAM floor (D31) are ever re-opened: the mode needs a 10–15 % far and ~86 KiB of RAM before it can be built, i.e.
   three user decisions, not a port task.

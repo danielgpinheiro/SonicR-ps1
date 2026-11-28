@@ -1,6 +1,7 @@
 # Two-player split screen: the feasibility study (P15)
 
-Status: P15 WP1, measured 2026-11-27; the verdict is the cut (plan D58, report [p15-report.md](p15-report.md)).
+Status: P15 WP1, measured 2026-11-27; the cut (plan D58, report [p15-report.md](p15-report.md)) holds **until the
+user re-opens it — said 2026-11-27: "the split screen I want to back on this later"** (see "To re-open" below).
 Scope: the two-view cost on a stock PS1 and the look the reductions would need.
 
 ## What the original does
@@ -81,3 +82,32 @@ the lightest course is about 1.5× the frame at the median and ~1.9× at the 95t
 breaks the 7 % reserve. Making it fit would need a far distance below D18's floor by a factor of four, i.e. the
 game's look. P15 therefore closes with the cut (plan D58): the two-player mode is not offered, and the attract's
 Factory demo (the dataset's only 2P demo) draws its first player's view.
+
+## To re-open (the user's call, 2026-11-27)
+
+The mode is not offered until this section's three decisions are made; everything else is already there.
+
+**What exists and is reusable.** The game's 2P screens, their menu logic and `menu_vs` (the oracle's, tested); each
+viewport's camera block (`g_viewportConfigArray`, 0xC8 bytes); the data's only 2P demo (Factory, frames 11,032–14,092)
+and `gameCamera`'s re-selection of viewport 0 for it; the renderer's far/LOD switches per view (`SR_LOOK`'s pattern).
+The release reads pad 1 only (`sr_consolePadBits`, `platform_poll_gamepads` returns 0 slots) — a second pad is a
+poll-side change, not a game one.
+
+**The three decisions, in order.**
+
+1. **The look**: a far distance per view. The Dreamcast's split far (0.7 × the single-player, = 42 % of the PC's)
+   measures ~950 / ~1,130 lines against the 526 frame on the *lightest* course (the two worlds alone 802); fitting it
+   at 30 fps wants 10–15 % far (a sixth of D18's level 2, below the 50 % the user reserved as the last step) *plus*
+   the world's fixed-cost work of P16 WP0. A user-approved look here is the gate.
+2. **The RAM**: the second view's ordering table and primitives in flight need ~86 KiB; P14 left 143.6 KiB of room
+   (7.0 %) and the split would leave ~58 KiB (2.8 %), under D31's ~7 % floor. The levers are the user's (D31): the
+   ghost cap (D43), the course arena's slack, the prim buffers' parity count, or a raised floor for this mode.
+3. **The frame's growth**: the per-view prim buffers and OTs (two more tables, ~8 KiB) and the second HUD; measure
+   with `ps1_perf.sh` at the chosen far before committing to the mode.
+
+**The engineering sketch** (once 1–3 are answered): draw the world, racers, objects and HUD once per viewport with
+that viewport's camera block and clip rectangle (the renderer already takes a camera; the clip rectangle is
+`SetViewportClipRect`'s per-viewport geometry, already used by the game's own HUD code); split the far/fog per view;
+poll pad 2 and feed the game's second input slot (the menu's join flow exists and `menu_vs` proves it); keep the
+trace rule (drawing changes nothing in the game's state — `menu_vs` stays the oracle). The attract's Factory demo keeps
+drawing player 1's view (one view is all the release shows).
