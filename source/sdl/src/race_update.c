@@ -423,6 +423,20 @@ void UpdateRaceObjects(void)
         goto epilogue;         /* 0x496634: test eax; jle */
     }
 
+#ifdef SONICR_PS1
+    /* PS1 (plan D63): the players' x span widened by the item window: a ring outside it has no player in the window
+     * below (px in (rx - 500, rx + 500] => rx in [min - 500, max + 500)), so one compare replaces five loads */
+    unsigned xLo = 0, xSpan = 0;
+    if ((int)g_numPlayers > 0) {
+        int mn = playerX[0], mx = playerX[0];
+        for (int p = 1; p < (int)g_numPlayers; p++) {
+            mn = playerX[p] < mn ? playerX[p] : mn;
+            mx = playerX[p] > mx ? playerX[p] : mx;
+        }
+        xLo = (unsigned)mn - 500u;
+        xSpan = (unsigned)mx - (unsigned)mn + 1000u;
+    }
+#endif
     for (int r = 0; r < g_ringCount; r++, ring += 4) {                          /* 0x4967A4-B8 */
         int timer = ring[3];                     /* 0x4967BA: mov esi, [edx+0xc] */
         if (timer == 0) {
@@ -433,6 +447,9 @@ void UpdateRaceObjects(void)
 #ifdef SONICR_PS1
             /* PS1 (plan D63): no player within the item box's x window (the wider of the two) -> every player below
              * would `continue`; most rings are far from all five, so this skips their per-player loads */
+            if ((unsigned)ring[0] - xLo >= xSpan) {
+                continue;
+            }
             {
                 const unsigned rx = (unsigned)ring[0] + 500u;
                 int near = 0;
