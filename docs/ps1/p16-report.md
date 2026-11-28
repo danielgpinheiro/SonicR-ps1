@@ -234,6 +234,23 @@ weather rows (up to 115). Exact work left (clip path in assembly, the limb loop 
 estimated at 10–25 lines in all, so the 95th needs the look levers (plan Step 9: user gate; D60 keeps the far
 distance).
 
+**The look levers measured (D63, 2026-11-28)**, Regal Ruin clear, the same record (base 629 (766); world 304 (386),
+racers 66 (187)). `SR_LOOK` fields 6 / 7 are new: a middle racer tier past that LOD distance (0x100 = the far tier)
+cutting limbs of fewer than N faces (test kinds only; the game kind's code is byte-identical).
+
+| Lever (`SR_LOOK`) | world | racers | CPU | gain, median / 95th |
+|---|---:|---:|---:|---:|
+| middle racer tier past 128, limbs < 8 faces (`0 0 0 0 0 128 8`) | 304 (387) | 67 (181) | 629 (759) | 0 / −7 |
+| middle racer tier past 64, limbs < 8 faces (`… 64 8`) | 304 (387) | 59 (172) | 623 (748) | −6 / −18 |
+| far racer tier cuts limbs < 32 faces (`… 256 32`) | 305 (387) | 67 (173) | 626 (762) | −3 / −4 |
+| ground LOD page from 30 % (`0 0 0 0 30`; 40 now) | 300 (382) | 67 (189) | 626 (764) | −3 / −2 |
+| ground LOD page from 25 % (`0 0 0 0 25`) | 298 (379) | 67 (189) | 624 (762) | −5 / −4 |
+| flat faces from 50 % (`0 50`; 70 now) | 302 (383) | 67 (188) | 628 (765) | −1 / −1 |
+
+All six together are worth about −15 at the median and −25 at the 95th. Ruin needs −103 / −240. The world's
+stages show why: decorations 97 and parts 81 lines are faces in view near the camera, which no distance lever reaches.
+Pictures were not made for these: none is worth keeping on its own.
+
 ## WP3 — long runs and robustness (queued behind the host)
 
 Planned, not run: the attract soak (30 minutes, the strip's marks), the disc read error injection, the pad/card

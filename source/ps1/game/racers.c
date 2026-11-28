@@ -20,6 +20,14 @@
 #include "sonicr_types.h"
 #include "sonicr_globals.h"
 #include "player_struct.h"
+#include "srbuild.h"
+
+#if SR_TEST || SR_PERF
+/* D63 lever measurement (ps1_perf.sh SR_LOOK fields 6 / 7): a middle racer tier past g_srRacerMid (lodDist units,
+ * 0 = none) and nearer than the far tier, cutting limbs of fewer than g_srRacerMidCut faces (0 = 8); field 7 > 24
+ * also raises the far tier's cut */
+volatile uint32_t g_srRacerMid, g_srRacerMidCut;
+#endif
 
 extern int g_raceOrder[];
 extern int g_ghostToggle;
@@ -420,6 +428,12 @@ int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
          * Measured on Regal Ruin: racers 110 -> 77 lines. */
         const int lodDist = g_screenScale * (cz >> 3);
         d->lodCut = lodDist > kLodNear ? 24 : 0;
+#if SR_TEST || SR_PERF
+        if (g_srRacerMid && lodDist > (int)g_srRacerMid) {
+            const int mc = g_srRacerMidCut ? (int)g_srRacerMidCut : 8;
+            if (!d->lodCut || mc > 24) d->lodCut = d->lodCut && mc < 24 ? 24 : mc;
+        }
+#endif
         d->depth = cz;
         /* UpdateVertexLightingPhase's row (render_helpers.c), on this model's table */
         const int phase = g_lightingPhaseGlobal, idx = ((phase << 12) - phase) / 0xD00;
