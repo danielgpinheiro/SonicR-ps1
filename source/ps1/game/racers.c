@@ -449,6 +449,8 @@ int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
         if (p->animFrameIdx < 0 || e + (uint32_t)m->info->nlimbs > m->info->nentries) e = 0;
         d->nlimbs = nl;
         for (int l = 0; l < nl; l++) {
+            /* D63: a limb render/racers.cpp will not draw (the LOD's cut, no vertices) gets no matrix */
+            if ((d->lodCut && m->limbs[l].fcount < d->lodCut) || !m->limbs[l].vcount) continue;
             int f[6];
             if (wide) {
                 for (int k = 0; k < 6; k++) f[k] = ((const int32_t *)m->frames)[(e + l) * 6 + k];

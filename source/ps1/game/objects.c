@@ -81,7 +81,12 @@ static int projectWH(int x, int y, int z, int hw, int hh, int farDepth8, struct 
     const int cz = (int)(((long long)g_viewMtx02 * dx + (long long)g_viewMtx12 * dz + (long long)g_viewMtx22 * dy) >> 12);
     if (cz < 1 || cz > farDepth8) return 0;
     const int cx = (int)(((long long)g_viewMtx00 * dx + (long long)g_viewMtx10 * dz + (long long)g_viewMtx20 * dy) >> 12);
+    /* D63: the screen tests below before the divides, as multiplies (cz > 0; C's division truncates toward zero, so
+     * x0 > 319 <=> 256 (cx - hw) >= 160 cz, x1 < 0 <=> 256 (cx + hw) <= -161 cz, y0 > 239 <=> 256 (cy + hh) <= -120 cz,
+     * y1 < 0 <=> 256 (cy - hh) >= 121 cz): the same quads are kept, most off-screen ones cost no divide */
+    if (256 * (cx - hw) >= 160 * cz || 256 * (cx + hw) <= -161 * cz) return 0;
     const int cy = (int)(((long long)g_viewMtx01 * dx + (long long)g_viewMtx11 * dz + (long long)g_viewMtx21 * dy) >> 12);
+    if (256 * (cy + hh) <= -120 * cz || 256 * (cy - hh) >= 121 * cz) return 0;
     /* 320 x 240: the game's 640 x 480 projection halved (H 256, as the world) */
     const int x0 = 160 + (256 * (cx - hw)) / cz, x1 = 160 + (256 * (cx + hw)) / cz;
     const int y0 = 120 - (256 * (cy + hh)) / cz, y1 = 120 - (256 * (cy - hh)) / cz;

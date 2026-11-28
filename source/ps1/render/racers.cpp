@@ -227,10 +227,9 @@ unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *o
         fc.mirror = rd.mirror ? -1 : 0;
         const SrRacerModel &m = *rd.model;
         const unsigned nv = m.info->nverts < kMaxVerts ? m.info->nverts : kMaxVerts;
-        /* this frame's colours: the lighting row, plus the course's tint (UpdateVertexLightingPhase) */
-        if (!rd.tint) {
-            for (unsigned i = 0; i < nv; i++) s_rgb[i] = gpuColour(rd.light[i]);
-        } else {
+        /* this frame's colours: the lighting row, plus the course's tint (UpdateVertexLightingPhase); D63: untinted,
+         * each drawn limb converts its own vertices below (a far racer's LOD skips most of them) */
+        if (rd.tint) {
             const int key = (rd.tr & 0x3ff) | (rd.tg & 0x3ff) << 10 | (rd.tb & 0x3ff) << 20;
             if (key != s_tintKey) {
                 const int t[3] = {rd.tr, rd.tg, rd.tb};
@@ -252,6 +251,11 @@ unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *o
             if (rd.lodCut && L.fcount < rd.lodCut) continue;
             if (!L.vcount || L.vfirst + L.vcount > nv) continue;
             setLimb(rd.limb[l]);
+            if (!rd.tint) {
+                const uint16_t *lt = rd.light + L.vfirst;
+                uint32_t *o = s_rgb + L.vfirst;
+                for (unsigned i = 0; i < L.vcount; i++) o[i] = gpuColour(lt[i]);
+            }
             transform(m.verts + L.vfirst, L.vcount, s_xy + L.vfirst, s_z + L.vfirst);
             codes(L.vfirst, L.vcount, farSz);
             limbFaces(m.faces + L.ffirst, L.fcount, fc);

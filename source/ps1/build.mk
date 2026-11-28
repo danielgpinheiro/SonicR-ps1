@@ -103,6 +103,13 @@ ifneq ($(filter gametest gamedbg,$(KIND:gametestdbg=gametest)),)
 LDFLAGS += $(foreach e,libc_malloc libc_realloc libc_free _Znwj _Znaj _ZdlPv _ZdaPv _ZdlPvj _ZdaPvj,-Wl,--wrap=$(e))
 endif
 
+# D63: the race frame's code first in the link, one pass's files beside each other (the world and its assembly loops,
+# the racers, the objects, the HUD): the I-cache is 4 KiB direct mapped, and with these files anywhere in the list an
+# edit to an unrelated file moved them (Regal Ruin's world +14 lines for a change in the racers and objects alone)
+SR_FIRST := render/world.cpp render/hot.S game/racers.c render/racers.cpp game/objects.c render/objects.cpp \
+            game/hud.c render/hud.cpp
+SRCS := $(foreach f,$(SR_FIRST),$(filter $(f),$(SRCS))) $(filter-out $(SR_FIRST),$(SRCS))
+
 include $(ROOT)/../nugget/psyqo/psyqo.mk
 
 # The R3000A has no FPU: soft float and libgcc's helpers, after the include so it overrides common.mk's flags.
