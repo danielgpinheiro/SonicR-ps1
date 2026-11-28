@@ -430,6 +430,18 @@ void UpdateRaceObjects(void)
             if ((int)g_numPlayers <= 0) {
                 continue;                            /* 0x49664C */
             }
+#ifdef SONICR_PS1
+            /* PS1 (plan D63): no player within the item box's x window (the wider of the two) -> every player below
+             * would `continue`; most rings are far from all five, so this skips their per-player loads */
+            {
+                const unsigned rx = (unsigned)ring[0] + 500u;
+                int near = 0;
+                for (int p = 0; p < (int)g_numPlayers; p++) near |= rx - (unsigned)playerX[p] < 1000u;
+                if (!near) {
+                    continue;
+                }
+            }
+#endif
             for (int p = 0; p < (int)g_numPlayers; p++) {
                 Player *pl = &g_playerBase[p];
                 int effectState = (int)pl->itemEffectState;                  /* 0x496670 */
