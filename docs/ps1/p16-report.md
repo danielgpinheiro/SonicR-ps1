@@ -35,7 +35,7 @@ whose `complete()` asserts. `platform/irq_guard.cpp` (P11) sees interrupt entry 
 |---|---|
 | DuckStation SCPH-101, every input log with the new read | 33 of 36 PASS; 3 (`race_course4`, `race_course5`, `ta_ghost`) **NOT RUN**: the shared `duckstation-regtest` host was held by the GH3 port's session (`ds_boot.sh` refuses a second instance). Not failures |
 | PCSX-Redux, `menu_tour` (the gate) | **PASS** without the settle: 888 rows, every 8-row CRC equal, the sound log 116 lines and the menu log 14 equal, the load icon 1,040 frames; three runs, 2026-11-27 |
-| Builds | `make dist` OK (`48dee186daf3fed4`); the game kind links and its room is 405,744 B (D31's reserve unchanged) |
+| Builds | `make dist` OK (`461d8188bc1fd31f`, the stamp carries the commit); the game kind links and its room is 405,744 B (D31's reserve unchanged) |
 | Ledger | SR-001 (P11's entry-time stray, verified), SR-002 (this fix, pending its runs), SR-003 (P15's count/bar bug, verified) |
 
 ## WP1 — the sweep (tool done, table partial)
