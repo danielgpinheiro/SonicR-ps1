@@ -316,6 +316,67 @@ and Reactive Factory rain / snow (532, 532). The 95th is 581–715 on every row.
 frames: `ds_boot.sh` 9 checks pass, 0 fail, the emulator never frontmost). The console run is the only proof of the
 frame times above (the hardware checklist stays NOT RUN until the user's report).
 
+## WP0 round 5 (2026-11-28/29) — a steady record, then stacks on the scratchpad
+
+The speed plan of 2026-11-28 (what is done, what was tried, what is left; checked against Driver 2, SM64 PS1,
+GTA III PS1, psxzam and psx-spx) starts with the yardstick, then moves the C passes' stacks into the scratchpad
+(SM64's `scratchpad_call`): a RAM load is 7 cycles, a scratchpad load 1, and the passes reload their spills and
+saved registers from the stack.
+
+| Step | Commit | Ruin clear CPU | Ruin rain | Course 1 | What |
+|---|---|---:|---:|---:|---|
+| start | `0b553c5` | 600 (715) | 550 | 517 | round 4's record |
+| 0.2 + 0.3 | `ad01211` | 583 (698) | 533 | 500 | the race frame's hot block on 4 KiB boundaries (`render/hot_begin.S`, `hot_end.S`: an edit outside it no longer moves it in the I-cache); the record's logic column without the test-only trace copy and CRCs (`--wrap=oracle_trace_tick` in gametest, 17.2 lines a frame on Ruin: the release has none) |
+| racers | `4c01923` | 573 (678) | 528 | 494 | `sr_racersFrame` + `drawRacers` on the scratchpad stack (`render/spcall.h`): racers 59 / 172 → 50 / 147 |
+| objects | `381c383` | 555 (658) | 510 | 483 | `sr_objectsFrame` + `drawQuads` too (the gate trail's and the start flags' arrays made static: 1,152 → 592 bytes): objects 89 → 71 |
+| backdrop | `1cf43f5` | 549 (653) | 504 | 478 | `drawBackdrop` (no vertex array): world −5 |
+| grid | `772f279` | 545 (650) | 500 | 474 | `drawGrid` on the low stack (the corners' depths moved into `s_xySp`; the tiles' C clip path goes back to the RAM stack through `sr_faceOutRam`): world −5 |
+
+How the stacks work: the world's vertex arrays `s_zSp` / `s_xySp` (`render/world.cpp`, 0x1F8000BC–0x1F8003F4) are dead
+once `World::draw` returns, so the racers and the objects run with `$sp` = 0x1F8003F0 (820 bytes); inside the world
+the backdrop does too, and the grid uses the 396 bytes of `s_zSp` (`sr_spCallLow`, top 0x1F800248) while its corners
+sit in `s_xySp`. Exceptions never use the interrupted stack (psyqo's `vector.s` switches to 0x1000). The test kinds
+put a canary on the floor word and stop if a pass reaches it. `World::draw` itself needs about 1 KiB and stays in RAM.
+
+Traps (both found by the guard or the bench, not by the record):
+- A trampoline's clobber list must name every caller-saved register: without `$t9` the compiler kept the canary in it
+  across the call and the guard fired.
+- The 16 bytes above a stack top belong to the callee (its a0–a3 home words in the ABI). With the top at the end of
+  `s_zSp`, `drawGrid` stored its arguments into its own corners in `s_xySp` and the next load faulted (AdEL, found
+  with GDB on the world bench). Every top now leaves 16 bytes.
+- A stack depth count must follow tail calls (`j`): `drawGrid`'s real depth is 1,128 bytes through the clip path,
+  not the 328 a `jal`-only count gave.
+
+Open: with the 4 KiB markers the **test** kind (the world bench, not the game) jumped into `.bss` at its first
+world frame on PCSX-Redux; the markers are limited to the game kinds (the record and the release, every trace PASS
+with them) and the cause is not found yet.
+
+Checks at `772f279`: every trace above PASS (CRCs, sound and menu logs), `world_ab.sh` 20 poses IDENTICAL.
+
+The sweep at `772f279` (paced DuckStation, SCPH-101, I-cache on; median (95th) lines, 526 = one 30 fps frame):
+
+| Course | Weather | Time | logic | world | racers | objects | HUD | CPU | GPU | words | late | drops |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | clear | 0 | 93 (106) | 267 (359) | 34 (41) | 43 (56) | 30 (32) | 474 (571) | 191 (223) | 9232 (11920) | 743/2891 | 0+0 |
+| 1 | rain | 0 | 102 (113) | 203 (310) | 39 (74) | 62 (81) | 30 (32) | 420 (571) | 174 (227) | 6640 (11056) | 381/3390 | 0+0 |
+| 1 | snow | 0 | 105 (118) | 233 (329) | 40 (77) | 66 (84) | 30 (32) | 481 (593) | 194 (241) | 8528 (11712) | 1199/3390 | 0+0 |
+| 2 | clear | 0 | 94 (104) | 243 (344) | 34 (140) | 42 (54) | 30 (32) | 458 (582) | 196 (246) | 9520 (13968) | 693/3390 | 0+0 |
+| 2 | rain | 0 | 102 (110) | 224 (324) | 40 (106) | 67 (87) | 30 (31) | 472 (583) | 198 (246) | 9296 (13040) | 657/3390 | 0+0 |
+| 2 | snow | 0 | 108 (116) | 170 (316) | 40 (85) | 63 (81) | 30 (32) | 413 (595) | 174 (244) | 6832 (13728) | 527/3390 | 0+0 |
+| 3 | clear | 0 | 98 (111) | 281 (362) | 50 (147) | 71 (84) | 30 (32) | 545 (650) | 209 (271) | 10128 (15424) | 2042/3390 | 0+0 |
+| 3 | rain | 0 | 108 (124) | 241 (325) | 40 (134) | 86 (110) | 30 (31) | 500 (644) | 178 (239) | 7616 (13584) | 1335/3390 | 0+0 |
+| 3 | snow | 0 | 111 (129) | 245 (312) | 40 (84) | 87 (106) | 30 (31) | 522 (620) | 184 (226) | 7952 (11744) | 1616/3390 | 0+0 |
+| 4 | clear | 0 | 91 (100) | 159 (321) | 32 (65) | 57 (72) | 27 (28) | 361 (541) | 142 (248) | 5808 (14016) | 239/3390 | 0+0 |
+| 4 | rain | 0 | 97 (112) | 238 (357) | 33 (67) | 85 (98) | 27 (28) | 483 (610) | 196 (266) | 9440 (15088) | 1028/3390 | 0+0 |
+| 4 | snow | 0 | 105 (117) | 240 (360) | 32 (38) | 78 (90) | 27 (29) | 486 (604) | 197 (266) | 10016 (15328) | 1048/2971 | 0+0 |
+| 5 | clear | 0 | 71 (84) | 261 (340) | 32 (91) | 50 (59) | 27 (29) | 444 (543) | 136 (170) | 5328 (7904) | 299/3390 | 0+0 |
+| 5 | rain | 0 | 71 (84) | 261 (340) | 32 (92) | 50 (59) | 27 (29) | 444 (543) | 136 (170) | 5328 (7904) | 298/3390 | 0+0 |
+| 5 | snow | 0 | 71 (84) | 261 (340) | 32 (92) | 50 (59) | 27 (29) | 444 (543) | 136 (170) | 5328 (7904) | 298/3390 | 0+0 |
+
+At the median **14 of 15 rows pass** (round 4: 11); only Regal Ruin clear is over, at 545. The 95th is 541–650 on
+every row (round 4: 581–715). Next in the plan: the racer pass in assembly (the 95th's racers reach 147), the clip
+path in assembly, exact logic work (`UpdateRaceObjects`' ring scan, `FindNearestWaypoint`), then the console reading.
+
 ## WP3 — long runs and robustness (queued behind the host)
 
 Planned, not run: the attract soak (30 minutes, the strip's marks), the disc read error injection, the pad/card
