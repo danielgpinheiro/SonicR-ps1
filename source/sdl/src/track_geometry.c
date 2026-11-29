@@ -22,6 +22,9 @@
 #include "sonicr_paths.h"
 #include <stdio.h>
 #include "sr_pack.h"
+#ifdef SONICR_PS1
+void sr_ringIndexInvalidate(void);
+#endif
 
 /* Externs for globals set by LoadTrack3 */
 static int g_subEntryWriteIdx;  /* running index into g_ringSpawnArray, reset per load */
@@ -89,6 +92,9 @@ void LoadTrack3(void)
     g_vertexIndexRunning = g_modelVertexCount;
     g_polygonIndexRunning = g_modelPolygonCount;
     g_ringCount = 0;
+#ifdef SONICR_PS1
+    sr_ringIndexInvalidate(); /* race_update.c: the ring index is built again at the next tick */
+#endif
     g_objectVertexCount = 0;
     g_objectPolygonCount = 0;
     g_sceneryCount = 0;
@@ -562,6 +568,9 @@ static void LoadTrack3Pack(void)
     g_vertexIndexRunning = g_modelVertexCount;
     g_polygonIndexRunning = g_modelPolygonCount;
     g_ringCount = 0;
+#ifdef SONICR_PS1
+    sr_ringIndexInvalidate(); /* race_update.c: the ring index is built again at the next tick */
+#endif
     g_objectVertexCount = 0;
     g_objectPolygonCount = 0;
     g_sceneryCount = 0;

@@ -388,6 +388,185 @@ void UpdateRaceRings(void)
     }
 }
 
+#ifdef SONICR_PS1
+/* PS1 (plan D63, P16 round 6): the ring loop without the scan of every ring. Ring positions are written only by the
+ * course loads (track_geometry.c, which call sr_ringIndexInvalidate), timers only there (0) and below. So:
+ *   s_ringByX: the ring numbers sorted by x (built at the first tick after a load);
+ *   s_ringLive: bit r set <=> ring r's timer is not 0.
+ * A tick marks the collection candidates (each player's item window, px - 500 <= x < px + 500, which contains the
+ * ring window too) in a bitmask and walks both masks in ring order, so collections, particle slots, the collect /
+ * respawn positions ("last one wins") and the timers come out as the full loop's. A course of more than
+ * SR_RING_INDEX rings, or a ring or player x so large that the windows could wrap, takes the full loop. */
+#define SR_RING_INDEX 1024
+static uint16_t s_ringByX[SR_RING_INDEX];
+static uint32_t s_ringLive[SR_RING_INDEX / 32];
+static int s_ringIndexed = -1; /* the g_ringCount the index was built for; -1 = build at the next tick */
+static const int *s_ringIndexArray;
+void sr_ringIndexInvalidate(void) { s_ringIndexed = -1; }
+
+static int ringIndexBuild(void)
+{
+    const int n = g_ringCount;
+    const int *ring = g_ringSpawnArray;
+    if (n <= 0 || n > SR_RING_INDEX || !ring) return 0;
+    for (int r = 0; r < n; r++) {
+        const int x = ring[r * 4];
+        if (x < -0x10000000 || x > 0x10000000) return 0; /* the windows below must not wrap */
+    }
+    /* insertion sort by x (once per course; equal x keep ring order) */
+    for (int r = 0; r < n; r++) {
+        const int x = ring[r * 4];
+        int k = r;
+        while (k > 0 && ring[s_ringByX[k - 1] * 4] > x) {
+            s_ringByX[k] = s_ringByX[k - 1];
+            k--;
+        }
+        s_ringByX[k] = (uint16_t)r;
+    }
+    for (int w = 0; w < SR_RING_INDEX / 32; w++) s_ringLive[w] = 0;
+    for (int r = 0; r < n; r++)
+        if (ring[r * 4 + 3] != 0) s_ringLive[r >> 5] |= 1u << (r & 31);
+    s_ringIndexed = n;
+    s_ringIndexArray = ring;
+    return 1;
+}
+
+/* the first position in s_ringByX whose ring x >= v */
+static int ringLowerBound(const int *ring, int n, int v)
+{
+    int lo = 0, hi = n;
+    while (lo < hi) {
+        const int mid = (lo + hi) >> 1;
+        if (ring[s_ringByX[mid] * 4] < v) lo = mid + 1;
+        else hi = mid;
+    }
+    return lo;
+}
+
+static inline int ringCtz(uint32_t m)
+{
+    int k = 0;
+    if (!(m & 0xffff)) { m >>= 16; k += 16; }
+    if (!(m & 0xff)) { m >>= 8; k += 8; }
+    if (!(m & 0xf)) { m >>= 4; k += 4; }
+    if (!(m & 0x3)) { m >>= 2; k += 2; }
+    return k + (int)(~m & 1);
+}
+
+#if defined(__has_include)
+#if __has_include("srbuild.h")
+#include "srbuild.h" /* the console kinds: SR_TEST */
+#endif
+#endif
+#if defined(SR_TEST) && SR_TEST
+extern volatile uint32_t g_srPaced;
+void sr_consoleStop(const char *message);
+/* TEST: the live mask equals the timers and the index is sorted (cold, every 32nd tick when not paced) */
+__attribute__((noinline, cold)) static void ringIndexCheck(void)
+{
+    static unsigned tick;
+    if (g_srPaced || (++tick & 31)) return;
+    const int *ring = g_ringSpawnArray;
+    for (int r = 0; r < s_ringIndexed; r++) {
+        if (((s_ringLive[r >> 5] >> (r & 31)) & 1) != (ring[r * 4 + 3] != 0)) sr_consoleStop("ring index: live mask differs");
+        if (r && ring[s_ringByX[r - 1] * 4] > ring[s_ringByX[r] * 4]) sr_consoleStop("ring index: not sorted");
+    }
+}
+#endif
+
+/* the ring loop for the indexed course: returns the particle index after it */
+static int ringsIndexed(int tmp_particleIdx, const int *playerX, const int *playerY, const int *playerZ)
+{
+    int *const rings = g_ringSpawnArray;
+    const int n = s_ringIndexed;
+    uint32_t live[SR_RING_INDEX / 32], cand[SR_RING_INDEX / 32];
+    const int words = (n + 31) >> 5;
+    for (int w = 0; w < words; w++) live[w] = s_ringLive[w], cand[w] = 0;
+    if ((int)g_numPlayers > 0) {
+        for (int p = 0; p < (int)g_numPlayers; p++) {
+            const int px = playerX[p];
+            if (px < -0x10000000 || px > 0x10000000) {
+                for (int w = 0; w < words; w++) cand[w] = ~0u; /* a player far out: every ring is a candidate */
+                break;
+            }
+            for (int k = ringLowerBound(rings, n, px - 500); k < n; k++) {
+                const int r = s_ringByX[k];
+                if (rings[r * 4] >= px + 500) break;
+                cand[r >> 5] |= 1u << (r & 31);
+            }
+        }
+        if (n & 31) cand[words - 1] &= (1u << (n & 31)) - 1;
+    }
+    /* both masks in ring order: a candidate whose timer was 0 at the start of the tick may be collected; a ring whose
+     * timer was running counts down (never both: the full loop takes one branch per ring) */
+    for (int w = 0; w < words; w++) {
+        uint32_t m = (cand[w] & ~live[w]) | live[w];
+        while (m) {
+            const int b = ringCtz(m);
+            m &= m - 1;
+            const int r = (w << 5) | b;
+            int *ring = rings + r * 4;
+            if ((live[w] >> b) & 1) {
+                const int timer = ring[3];
+                ring[3] = timer - 1;                                             /* 0x4967C5-C8 */
+                if (timer - 1 == 0) {
+                    g_ringRespawnPos[0] = ring[0] << 8;                          /* 0x4967CF-D4 */
+                    g_ringRespawnPos[1] = -(ring[1]) << 8;                       /* 0x4967D9-E1 */
+                    g_ringRespawnPos[2] = ring[2] << 8;                          /* 0x4967E6-EC */
+                    s_ringLive[w] &= ~(1u << b);
+                }
+                continue;
+            }
+            /* the full loop's body for an active ring (timer 0), unchanged */
+            for (int p = 0; p < (int)g_numPlayers; p++) {
+                Player *pl = &g_playerBase[p];
+                int effectState = (int)pl->itemEffectState;
+                if (effectState > 0) {
+                    int dx = ring[0] - playerX[p];
+                    int dy = ring[1] - playerY[p];
+                    int dz = ring[2] - playerZ[p];
+                    if ((unsigned int)(dx + 500) >= 1000) continue;
+                    if ((unsigned int)(dy + 500) >= 1000) continue;
+                    if ((unsigned int)(dz + 500) >= 1000) continue;
+                    ring[3] = g_raceSpeedMult * 3;
+                    int *part = &g_ringChaseArray[tmp_particleIdx * 8];
+                    part[0] = ring[0] << 8;
+                    part[1] = -(ring[1]) << 8;
+                    part[2] = ring[2] << 8;
+                    part[3] = 0;
+                    part[4] = 0;
+                    part[5] = 0;
+                    part[6] = 0x12C;
+                    g_ringChaseTarget[tmp_particleIdx] = pl;
+                    part[7] = +1;
+                    tmp_particleIdx++;
+                    if (tmp_particleIdx == 0x20) tmp_particleIdx = 0;
+                    if (ring[3] != 0) s_ringLive[w] |= 1u << b;
+                    break;
+                } else {
+                    int dx = ring[0] - playerX[p];
+                    int dy = ring[1] - playerY[p];
+                    int dz = ring[2] - playerZ[p];
+                    if ((unsigned int)(dx + 50) >= 100) continue;
+                    if ((unsigned int)(dy + 100) >= 200) continue;
+                    if ((unsigned int)(dz + 50) >= 100) continue;
+                    pl->ringCount += 1;
+                    pl->renderState = 0x30001;
+                    g_ringCollectPos[0] = ring[0] << 8;
+                    g_ringCollectPos[1] = -(ring[1]) << 8;
+                    g_ringCollectPos[2] = ring[2] << 8;
+                    ring[3] = 0x5A;
+                    pl->sfxTrigger = 0x1D;
+                    s_ringLive[w] |= 1u << b;
+                    break;
+                }
+            }
+        }
+    }
+    return tmp_particleIdx;
+}
+#endif
+
 /**
  * UpdateRaceObjects — 0x004965C0 — 674 bytes
  * Per-frame: handles ring and item box collection for all players.
@@ -422,6 +601,15 @@ void UpdateRaceObjects(void)
     if (g_ringCount <= 0) {
         goto epilogue;         /* 0x496634: test eax; jle */
     }
+#ifdef SONICR_PS1
+    if ((s_ringIndexed == g_ringCount && s_ringIndexArray == ring) || ringIndexBuild()) {
+        tmp_particleIdx = ringsIndexed(tmp_particleIdx, playerX, playerY, playerZ);
+#if defined(SR_TEST) && SR_TEST
+        ringIndexCheck();
+#endif
+        goto epilogue;
+    }
+#endif
 
 #ifdef SONICR_PS1
     /* PS1 (plan D63): the players' x span widened by the item window: a ring outside it has no player in the window

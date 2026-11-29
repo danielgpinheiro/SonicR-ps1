@@ -331,6 +331,7 @@ saved registers from the stack.
 | objects | `381c383` | 555 (658) | 510 | 483 | `sr_objectsFrame` + `drawQuads` too (the gate trail's and the start flags' arrays made static: 1,152 → 592 bytes): objects 89 → 71 |
 | backdrop | `1cf43f5` | 549 (653) | 504 | 478 | `drawBackdrop` (no vertex array): world −5 |
 | grid | `772f279` | 545 (650) | 500 | 474 | `drawGrid` on the low stack (the corners' depths moved into `s_xySp`; the tiles' C clip path goes back to the RAM stack through `sr_faceOutRam`): world −5 |
+| rings | (this) | 541 (647) | 497 | 474 | `UpdateRaceObjects`' ring loop through an index sorted by x (built at the first tick after a course load, `sr_ringIndexInvalidate` in `track_geometry.c`) and a bitmask of running timers: only the players' item windows and the rings counting down are visited, in ring order, with the loop's own body (exact: twin PASS on every log, all 36 logs PASS on the console; TEST check of the mask and the order every 32nd unpaced tick; 2.1 KiB `.bss`). Logic 98 → 93 (Ruin clear), 108 → 102 (rain), 93 → 90 (course 1) |
 
 How the stacks work: the world's vertex arrays `s_zSp` / `s_xySp` (`render/world.cpp`, 0x1F8000BC–0x1F8003F4) are dead
 once `World::draw` returns, so the racers and the objects run with `$sp` = 0x1F8003F0 (820 bytes); inside the world
