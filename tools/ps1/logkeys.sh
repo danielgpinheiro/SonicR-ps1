@@ -20,7 +20,7 @@ else
     f=tests/ps1/inputs/$BASE.txt
     [ -f "$f" ] || { echo "logkeys.sh: no input log $f" >&2; exit 4; }
     grep -q -- '--unlock' "$f" && u=--unlock
-    k="input=$f frames=1700"; case "$BASE" in race_*) k="input=$f frames=30000 stop_at_finish=1" ;; esac
+    k="input=$f frames=1700"; case "$BASE" in race_*|vs_*) k="input=$f frames=30000 stop_at_finish=1" ;; esac
     h=$(sed -n 's/^# keys: *//p' "$f" | tr '\n' ' ')
     [ -n "$h" ] && k="$k ${h% }"
 fi

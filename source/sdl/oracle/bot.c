@@ -1,8 +1,9 @@
-/* Autopilot of the host oracle: produces pad words for player 1 that follow a
- * recorded line around the course (a polyline taken from a computer racer's
- * trace by `trace.py path`). It reads game state and writes only pad words, so
- * a run recorded with it replays as a plain input script. It exists to obtain
- * full-race input logs without a person at a window; it is not game logic.
+/* Autopilot of the host oracle: produces pad words for player 1 (and, in P15b,
+ * player 2 via autopilot2=1 path2=...) that follow a recorded line around the
+ * course (a polyline taken from a computer racer's trace by `trace.py path`).
+ * It reads game state and writes only pad words, so a run recorded with it
+ * replays as a plain input script. It exists to obtain full-race input logs
+ * without a person at a window; it is not game logic.
  *
  * P13 WP0 modes (run keys, all optional; a recorded log replays without them):
  *   targets=I,J,...  object indices of g_objectStructArray (tokens, emeralds) to collect
@@ -25,60 +26,70 @@
 #include <stdlib.h>
 #include <string.h>
 
-static int (*s_path)[2];
-static int s_points, s_at = -1;
-
 enum { MAX_TARGETS = 32 };
-static int s_tgt[MAX_TARGETS], s_ntgt;
-static int s_cur = -1, s_curFrames, s_rejoin, s_dir = 1;
-static double dist2w(const Player *p, int x, int z);
-static int s_jumpP, s_jumpR[4];
-static long s_raceFrame;
 
-static void load_path(void)
+typedef struct {
+    int (*path)[2];
+    int points, at;
+    int tgt[MAX_TARGETS], ntgt;
+    int cur, curFrames, rejoin, dir;
+    int jumpP, jumpR[4];
+    long raceFrame;
+    int skipAt[MAX_TARGETS + 17];
+    int lastX, lastZ, still, listed, ret, retX, retY, retZ, retFrames;
+} BotState;
+
+static BotState s_bot[2];
+
+static double dist2w(const Player *p, int x, int z);
+
+static void load_path(BotState *b, const char *pathFile)
 {
     const OracleCfg *c = oracle_cfg();
-    FILE *f = fopen(c->path, "r");
+    FILE *f = fopen(pathFile, "r");
     if (!f) {
-        fprintf(stderr, "oracle: cannot open path %s\n", c->path);
+        fprintf(stderr, "oracle: cannot open path %s\n", pathFile);
         exit(2);
     }
+    b->at = -1;
+    b->cur = -1;
+    b->dir = 1;
     int x, z, cap = 0;
     while (fscanf(f, "%d %d", &x, &z) == 2) {
-        if (s_points == cap) {
+        if (b->points == cap) {
             cap = cap ? cap * 2 : 1024;
-            s_path = realloc(s_path, (size_t)cap * sizeof(*s_path));
+            b->path = realloc(b->path, (size_t)cap * sizeof(*b->path));
         }
-        s_path[s_points][0] = x;
-        s_path[s_points][1] = z;
-        s_points++;
+        b->path[b->points][0] = x;
+        b->path[b->points][1] = z;
+        b->points++;
     }
     fclose(f);
-    if (s_points < 8) {
-        fprintf(stderr, "oracle: path %s is too short\n", c->path);
+    if (b->points < 8) {
+        fprintf(stderr, "oracle: path %s is too short\n", pathFile);
         exit(2);
     }
-    for (const char *t = c->targets; *t && s_ntgt < MAX_TARGETS;) {
+    for (const char *t = c->targets; *t && b->ntgt < MAX_TARGETS;) {
         char *e;
         long v = strtol(t, &e, 0);
         if (e == t) break;
-        s_tgt[s_ntgt++] = (int)v;
+        b->tgt[b->ntgt++] = (int)v;
         t = *e == ',' ? e + 1 : e;
     }
     if (c->jump[0]) {
-        int a = 0, b = 0, cc = 0, d = 0;
-        int n = sscanf(c->jump, "%d:%d-%d,%d-%d", &s_jumpP, &a, &b, &cc, &d);
-        if (n < 3 || s_jumpP <= 0) {
+        int a = 0, b1 = 0, cc = 0, d = 0;
+        int n = sscanf(c->jump, "%d:%d-%d,%d-%d", &b->jumpP, &a, &b1, &cc, &d);
+        if (n < 3 || b->jumpP <= 0) {
             fprintf(stderr, "oracle: jump=%s: want P:a-b[,c-d]\n", c->jump);
             exit(2);
         }
-        s_jumpR[0] = a, s_jumpR[1] = b, s_jumpR[2] = n >= 5 ? cc : 0, s_jumpR[3] = n >= 5 ? d : 0;
+        b->jumpR[0] = a, b->jumpR[1] = b1, b->jumpR[2] = n >= 5 ? cc : 0, b->jumpR[3] = n >= 5 ? d : 0;
     }
 }
 
-static double dist2(const Player *p, int i)
+static double dist2(const BotState *b, const Player *p, int i)
 {
-    double dx = (double)s_path[i][0] - p->posX, dz = (double)s_path[i][1] - p->posZ;
+    double dx = (double)b->path[i][0] - p->posX, dz = (double)b->path[i][1] - p->posZ;
     return dx * dx + dz * dz;
 }
 
@@ -94,26 +105,26 @@ static int obj_z(int i) { return *(int *)((char *)g_objectStructArray + i * 0x44
 static int obj_hidden(int i) { return *(unsigned short *)((char *)g_objectStructArray + i * 0x44 + 0x2C) == 0xFFFF; }
 
 /* Point target k (objects first, then the 17 balloon slots): 1 when it is still to be collected. */
-static int point(int k, int *x, int *z)
+static int point(const BotState *b, int k, int *x, int *z)
 {
-    if (k < s_ntgt) {
-        if (!g_objectStructArray || obj_hidden(s_tgt[k])) return 0;
-        *x = obj_x(s_tgt[k]), *z = obj_z(s_tgt[k]);
+    if (k < b->ntgt) {
+        if (!g_objectStructArray || obj_hidden(b->tgt[k])) return 0;
+        *x = obj_x(b->tgt[k]), *z = obj_z(b->tgt[k]);
         return 1;
     }
-    const int *b = (const int *)(g_balloonArray + (k - s_ntgt) * 0x2C);
-    if (b[6] != 0x5F) return 0;
-    *x = b[0], *z = b[2];
+    const int *bl = (const int *)(g_balloonArray + (k - b->ntgt) * 0x2C);
+    if (bl[6] != 0x5F) return 0;
+    *x = bl[0], *z = bl[2];
     return 1;
 }
 
 /* The line point nearest a world point. */
-static int line_index(int x, int z)
+static int line_index(const BotState *b, int x, int z)
 {
     int best = 0;
     double bd = -1;
-    for (int i = 0; i < s_points; i++) {
-        double dx = (double)s_path[i][0] - x * 4096.0, dz = (double)s_path[i][1] - z * 4096.0, d = dx * dx + dz * dz;
+    for (int i = 0; i < b->points; i++) {
+        double dx = (double)b->path[i][0] - x * 4096.0, dz = (double)b->path[i][1] - z * 4096.0, d = dx * dx + dz * dz;
         if (bd < 0 || d < bd) bd = d, best = i;
     }
     return best;
@@ -123,9 +134,7 @@ static int line_index(int x, int z)
  * Tokens, emeralds and balloons: followed on the line to the line point nearest them, then driven to directly;
  * a target not collected after 600 frames, or with the player stopped for 60, is left until the line has moved
  * 100 points past it. */
-static int s_skipAt[MAX_TARGETS + 17];
-static int s_lastX, s_lastZ, s_still, s_listed, s_ret, s_retX, s_retY, s_retZ, s_retFrames;
-static int pick_target(const Player *p, double *tx, double *tz)
+static int pick_target(BotState *b, const Player *p, double *tx, double *tz)
 {
     const OracleCfg *c = oracle_cfg();
     double best = -1;
@@ -144,129 +153,132 @@ static int pick_target(const Player *p, double *tx, double *tz)
             *tx = near->posX, *tz = near->posZ;
             return 1;
         }
-        if (s_at >= 0) {
-            int off = (line_index(near->posX >> 12, near->posZ >> 12) - s_at + s_points) % s_points;
-            s_dir = off <= s_points / 2 ? 1 : -1;
+        if (b->at >= 0) {
+            int off = (line_index(b, near->posX >> 12, near->posZ >> 12) - b->at + b->points) % b->points;
+            b->dir = off <= b->points / 2 ? 1 : -1;
         }
         return 0;
     }
-    const int n = s_ntgt + (c->balloons ? 17 : 0);
-    if (!n || s_at < 0) return 0;
+    const int n = b->ntgt + (c->balloons ? 17 : 0);
+    if (!n || b->at < 0) return 0;
     int x, z;
-    if (s_cur >= 0) {
+    if (b->cur >= 0) {
         const int r = c->reach > 0 ? c->reach : 40;
-        const int live = point(s_cur, &x, &z);
-        s_still = (abs(p->posX - s_lastX) + abs(p->posZ - s_lastZ) < 4096 * 4) ? s_still + 1 : 0;
+        const int live = point(b, b->cur, &x, &z);
+        b->still = (abs(p->posX - b->lastX) + abs(p->posZ - b->lastZ) < 4096 * 4) ? b->still + 1 : 0;
         const int done = !live || dist2w(p, x, z) < (double)r * r * 4096.0 * 4096.0;
-        if (done || ++s_curFrames > 600 || s_still > 60) {
-            oracle_log("bot: target %d %s after %d frames at frame %ld (player height %d)\n", s_cur,
-                       !live ? "collected" : done ? "reached" : "left", s_curFrames, oracle_frame(), -p->posY >> 12);
-            if (live) s_skipAt[s_cur] = done ? -1 : s_at + 1; /* reached: never again; left: after 100 points */
-            s_cur = -1;
-            s_ret = 1, s_retFrames = 0; /* back the way it came: the straight way to the line may be walled */
+        if (done || ++b->curFrames > 600 || b->still > 60) {
+            oracle_log("bot: target %d %s after %d frames at frame %ld (player height %d)\n", b->cur,
+                       !live ? "collected" : done ? "reached" : "left", b->curFrames, oracle_frame(), -p->posY >> 12);
+            if (live) b->skipAt[b->cur] = done ? -1 : b->at + 1; /* reached: never again; left: after 100 points */
+            b->cur = -1;
+            b->ret = 1, b->retFrames = 0; /* back the way it came: the straight way to the line may be walled */
         }
     }
-    s_lastX = p->posX, s_lastZ = p->posZ;
-    if (!s_listed) {
-        s_listed = 1;
+    b->lastX = p->posX, b->lastZ = p->posZ;
+    if (!b->listed) {
+        b->listed = 1;
         for (int k = 0; k < n; k++)
-            if (point(k, &x, &z)) {
-                int li = line_index(x, z);
-                double dx = s_path[li][0] / 4096.0 - x, dz = s_path[li][1] / 4096.0 - z;
+            if (point(b, k, &x, &z)) {
+                int li = line_index(b, x, z);
+                double dx = b->path[li][0] / 4096.0 - x, dz = b->path[li][1] / 4096.0 - z;
                 oracle_log("bot: point %d at (%d, %d) height %d: line index %d, %.0f units off the line\n", k, x, z,
-                           k < s_ntgt ? *(int *)((char *)g_objectStructArray + s_tgt[k] * 0x44 + 0x24)
-                                      : ((const int *)(g_balloonArray + (k - s_ntgt) * 0x2C))[1],
+                           k < b->ntgt ? *(int *)((char *)g_objectStructArray + b->tgt[k] * 0x44 + 0x24)
+                                       : ((const int *)(g_balloonArray + (k - b->ntgt) * 0x2C))[1],
                            li, sqrt(dx * dx + dz * dz));
             }
     }
-    if (s_cur < 0) {
+    if (b->cur < 0) {
         const double rad = (c->detour > 0 ? c->detour : 2600) * 4096.0;
         for (int k = 0; k < n; k++) {
-            if (!point(k, &x, &z)) continue;
-            if (s_skipAt[k] < 0) continue;
-            if (s_skipAt[k]) {
-                int moved = (s_at - (s_skipAt[k] - 1) + s_points) % s_points;
+            if (!point(b, k, &x, &z)) continue;
+            if (b->skipAt[k] < 0) continue;
+            if (b->skipAt[k]) {
+                int moved = (b->at - (b->skipAt[k] - 1) + b->points) % b->points;
                 if (moved < 100) continue;
-                s_skipAt[k] = 0;
+                b->skipAt[k] = 0;
             }
-            int off = (line_index(x, z) - s_at + s_points) % s_points;
+            int off = (line_index(b, x, z) - b->at + b->points) % b->points;
             if (c->approach && k == 0) { /* route.py: this target from this line point, whatever the distance */
-                int d = (c->approach - 1 - s_at + s_points) % s_points;
-                if (d <= 2 || d >= s_points - 2) best = 0, s_cur = 0;
+                int d = (c->approach - 1 - b->at + b->points) % b->points;
+                if (d <= 2 || d >= b->points - 2) best = 0, b->cur = 0;
                 continue;
             }
             if (c->approach) continue;
-            if (off > 6 && off < s_points - 30) continue; /* at its line point, or up to 30 points past it */
+            if (off > 6 && off < b->points - 30) continue; /* at its line point, or up to 30 points past it */
             double d = dist2w(p, x, z);
-            if (d < rad * rad && (best < 0 || d < best)) best = d, s_cur = k;
+            if (d < rad * rad && (best < 0 || d < best)) best = d, b->cur = k;
         }
-        if (s_cur >= 0) {
-            s_curFrames = 0, s_still = 0;
-            if (!s_ret) s_retX = p->posX, s_retY = p->posY, s_retZ = p->posZ; /* chained targets: the first one's start */
-            oracle_log("bot: target %d at %.0f units\n", s_cur, sqrt(best) / 4096.0);
+        if (b->cur >= 0) {
+            b->curFrames = 0, b->still = 0;
+            if (!b->ret) b->retX = p->posX, b->retY = p->posY, b->retZ = p->posZ; /* chained targets: the first one's start */
+            oracle_log("bot: target %d at %.0f units\n", b->cur, sqrt(best) / 4096.0);
         }
     }
-    if (s_cur < 0 && s_ret) {
-        double dx = (double)s_retX - p->posX, dz = (double)s_retZ - p->posZ;
+    if (b->cur < 0 && b->ret) {
+        double dx = (double)b->retX - p->posX, dz = (double)b->retZ - p->posZ;
         /* back: near the detour's start in plan and at its height (a lower level under it is not back) */
-        const int back = dx * dx + dz * dz < 150.0 * 150.0 * 4096.0 * 4096.0 && abs((s_retY - p->posY) >> 12) < 100;
-        if (back || ++s_retFrames > 400) {
-            s_ret = 0;
-            s_rejoin = 1;
+        const int back = dx * dx + dz * dz < 150.0 * 150.0 * 4096.0 * 4096.0 && abs((b->retY - p->posY) >> 12) < 100;
+        if (back || ++b->retFrames > 400) {
+            b->ret = 0;
+            b->rejoin = 1;
             if (back) oracle_log("bot: back on the line at frame %ld\n", oracle_frame());
             else oracle_log("bot: not back after 400 frames at frame %ld (%.0f units away, height %d)\n", oracle_frame(),
                             sqrt(dx * dx + dz * dz) / 4096.0, -p->posY >> 12);
             return 0;
         }
-        *tx = s_retX, *tz = s_retZ;
+        *tx = b->retX, *tz = b->retZ;
         return 1;
     }
-    if (s_cur < 0) return 0;
-    point(s_cur, &x, &z);
+    if (b->cur < 0) return 0;
+    point(b, b->cur, &x, &z);
     *tx = x * 4096.0, *tz = z * 4096.0;
     return 1;
 }
 
-unsigned short oracle_bot_pad(void)
+unsigned short oracle_bot_pad_for(int playerIdx)
 {
+    if (playerIdx < 0 || playerIdx > 1) return 0;
     const OracleCfg *c = oracle_cfg();
-    if (!s_path) load_path();
+    BotState *b = &s_bot[playerIdx];
+    const char *pf = playerIdx == 0 ? c->path : c->path2;
+    if (!b->path) load_path(b, pf);
     if (!oracle_in_race() || g_playerBase == NULL || g_demoMode != DEMO_NONE || oracle_frame() < c->from) return 0;
     if (g_introCountdown > 0) {
-        s_at = -1;
-        s_raceFrame = 0;
+        b->at = -1;
+        b->raceFrame = 0;
         return 0;
     }
-    const Player *p = &g_playerBase[0];
+    const Player *p = &g_playerBase[playerIdx];
     if (p->finishState != 0) return 0;
-    s_raceFrame++;
+    b->raceFrame++;
 
     double tx, tz;
-    if (!pick_target(p, &tx, &tz)) {
+    if (!pick_target(b, p, &tx, &tz)) {
         /* Nearest point: anywhere at the start, then only a little ahead of the
          * last one, so the line cannot be re-joined backwards or across the course.
          * After a detour: a wider window, a little behind to far ahead. */
-        int from = 0, n = s_points;
-        if (s_at >= 0) {
-            from = s_rejoin ? s_at - 20 + s_points : s_at;
-            n = s_rejoin ? 320 : 12;
-            if (c->chase) from = s_at - 12 + s_points, n = 25; /* chase: either direction along the line */
+        int from = 0, n = b->points;
+        if (b->at >= 0) {
+            from = b->rejoin ? b->at - 20 + b->points : b->at;
+            n = b->rejoin ? 320 : 12;
+            if (c->chase) from = b->at - 12 + b->points, n = 25; /* chase: either direction along the line */
         }
-        s_rejoin = 0;
-        int best = from % s_points;
-        double bd = dist2(p, best);
+        b->rejoin = 0;
+        int best = from % b->points;
+        double bd = dist2(b, p, best);
         for (int k = 1; k < n; k++) {
-            int i = (from + k) % s_points;
-            double d = dist2(p, i);
+            int i = (from + k) % b->points;
+            double d = dist2(b, p, i);
             if (d < bd) {
                 bd = d;
                 best = i;
             }
         }
-        s_at = best;
+        b->at = best;
         int look = c->lookahead > 0 ? c->lookahead : 4;
-        int t = (best + look * s_dir + s_points) % s_points;
-        tx = s_path[t][0], tz = s_path[t][1];
+        int t = (best + look * b->dir + b->points) % b->points;
+        tx = b->path[t][0], tz = b->path[t][1];
     }
     double dx = tx - p->posX, dz = tz - p->posZ;
     int want = (int)lround(atan2(dx, dz) * 4096.0 / 6.283185307179586) & 0xFFF;
@@ -278,14 +290,19 @@ unsigned short oracle_bot_pad(void)
     if (err > dead) pad |= PAD_RIGHT;
     else if (err < -dead) pad |= PAD_LEFT;
     if (abs(err) < 700) pad |= PAD_ACCEL;
-    if (s_jumpP) {
-        long m = s_raceFrame % s_jumpP;
-        if ((m >= s_jumpR[0] && m < s_jumpR[1]) || (m >= s_jumpR[2] && m < s_jumpR[3])) pad |= PAD_JUMP;
+    if (b->jumpP) {
+        long m = b->raceFrame % b->jumpP;
+        if ((m >= b->jumpR[0] && m < b->jumpR[1]) || (m >= b->jumpR[2] && m < b->jumpR[3])) pad |= PAD_JUMP;
     }
     /* tjump: the objects' triggers sit about a jump above the ground (3D, radius 128): jump on the way in */
     int ox, oz;
-    if (c->tjump > 0 && s_cur >= 0 && !s_ret && point(s_cur, &ox, &oz) &&
-        dist2w(p, ox, oz) < (double)c->tjump * c->tjump * 4096.0 * 4096.0 && s_raceFrame % 16 < 8)
+    if (c->tjump > 0 && b->cur >= 0 && !b->ret && point(b, b->cur, &ox, &oz) &&
+        dist2w(p, ox, oz) < (double)c->tjump * c->tjump * 4096.0 * 4096.0 && b->raceFrame % 16 < 8)
         pad |= PAD_JUMP;
     return pad;
+}
+
+unsigned short oracle_bot_pad(void)
+{
+    return oracle_bot_pad_for(0);
 }

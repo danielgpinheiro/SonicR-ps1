@@ -44,6 +44,9 @@ typedef struct {
     long from;              /* the autopilot starts at this frame (an input prefix drives before it) */
     int approach;           /* 1 + the line index where the first target is driven to directly (0 = unset) */
     int tjump;              /* jump (8 frames on, 8 off) while within this distance of the target (world units) */
+    /* P15b WP0: second autopilot for player 2 (pad 1) */
+    int autopilot2;
+    char path2[ORACLE_PATH];
 #endif
 } OracleCfg;
 
@@ -57,7 +60,8 @@ uint32_t oracle_clock_peek(void);             /* the same, not counted by the st
 void oracle_sleep_ms(int ms);                 /* the only thing that advances it */
 long oracle_frame(void);                      /* presented frames so far */
 void oracle_pads(unsigned short pad[4]);      /* pad words of the current frame */
-unsigned short oracle_bot_pad(void);          /* autopilot (bot.c) */
+unsigned short oracle_bot_pad(void);          /* autopilot for pad 0 (bot.c) */
+unsigned short oracle_bot_pad_for(int playerIdx); /* autopilot for pad playerIdx (bot.c) */
 void oracle_frame_end(const uint32_t *fb, int w, int h);
 
 void oracle_race_setup(void);                 /* before a course is loaded (main.c) */

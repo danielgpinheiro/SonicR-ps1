@@ -1,7 +1,7 @@
 # Two-player split screen: the feasibility study (P15)
 
-Status: P15 WP1, measured 2026-11-27; the cut (plan D58, report [p15-report.md](p15-report.md)) holds **until the
-user re-opens it — said 2026-11-27: "the split screen I want to back on this later"** (see "To re-open" below).
+Status: P15 WP1, measured 2026-11-27; cut in P15 (plan D58, report [p15-report.md](p15-report.md)); **re-opened
+2026-11-29 as P15b (plan D65–D68, report [p15b-report.md](p15b-report.md))**.
 Scope: the two-view cost on a stock PS1 and the look the reductions would need.
 
 ## What the original does
@@ -11,8 +11,10 @@ Scope: the two-view cost on a stock PS1 and the look the reductions would need.
   to **0.7×** per viewport, with the note that 3/4 was hand-tuned, *1/2 was locked at 30 fps but unplayable*.
   `render_grid_d3d.c`'s `GRID_SS_*` switches exist for a split-screen ground LOD but are compiled **off**.
 - Each viewport has its own camera block (`g_viewportConfigArray`, 0xC8 bytes each), its own clip rectangle
-  (`g_viewportArray`, 21 ints each: the horizontal split is the default, top half / bottom half) and the same
-  projection scale (the halves are squashed vertically, not a narrower field of view).
+  (`g_viewportArray`, 21 ints each: `g_splitScreenMode` defaults to `1` = vertical side-by-side in `init.c:149`, and
+  Options › Game toggles `0` = horizontal top/bottom vs `1` = vertical) and the same projection scale
+  (`g_dispProjScaleX`/`g_dispProjScaleY`), so **the halves crop the field of view rather than squashing it** (audited
+  in P15b WP0).
 - Two humans add geometry, not course data: a second camera, a second HUD, the same racers seen twice.
 
 ## The console's budget
@@ -83,9 +85,14 @@ breaks the 7 % reserve. Making it fit would need a far distance below D18's floo
 game's look. P15 therefore closes with the cut (plan D58): the two-player mode is not offered, and the attract's
 Factory demo (the dataset's only 2P demo) draws its first player's view.
 
-## To re-open (the user's call, 2026-11-27)
+## To re-open (answered 2026-11-29 — P15b, plan D65–D68)
 
-The mode is not offered until this section's three decisions are made; everything else is already there.
+**Answered by the user on 2026-11-29 (plan D65–D68, [p15b-report.md](p15b-report.md)):** two-player split screen is
+re-opened under three mode-only permissions (single player unchanged): (1) a 20 fps drawn floor (3 vertical blanks =
+789 lines) with 30 Hz exact logic via D64 frameskip forced on in two-player (D66); (2) a far distance below D60's 60 %
+floor in two-player only, chosen per course by measurement (D68); (3) other visual simplifications as needed. RAM
+shrinks by sharing one primitive buffer per frame parity with per-view caps (D67: only a second ordering-table range is
+added, ~8 KiB instead of ~86 KiB).
 
 **What exists and is reusable.** The game's 2P screens, their menu logic and `menu_vs` (the oracle's, tested); each
 viewport's camera block (`g_viewportConfigArray`, 0xC8 bytes); the data's only 2P demo (Factory, frames 11,032–14,092)

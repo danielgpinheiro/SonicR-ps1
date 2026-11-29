@@ -56,15 +56,15 @@ static void copy_str(char *dst, size_t n, const char *src)
 struct ScriptRun { unsigned short gap, count, w0, rest; };
 static struct ScriptRun *s_runs;
 static long s_nruns, s_runAt, s_runStart, s_runEnd;
-static unsigned short s_rest[16][3];
+static unsigned short s_rest[64][3];
 static int s_nrest;
 
 static int rest_index(const unsigned int w[4])
 {
     for (int i = 0; i < s_nrest; i++)
         if (s_rest[i][0] == w[1] && s_rest[i][1] == w[2] && s_rest[i][2] == w[3]) return i;
-    if (s_nrest == 16) {
-        fprintf(stderr, "oracle: input script: more than 16 distinct pad 2-4 words\n");
+    if (s_nrest == 64) {
+        fprintf(stderr, "oracle: input script: more than 64 distinct pad 2-4 words\n");
         exit(2);
     }
     s_rest[s_nrest][0] = (unsigned short)w[1], s_rest[s_nrest][1] = (unsigned short)w[2];
@@ -226,6 +226,8 @@ const OracleCfg *oracle_cfg(void)
         else if (!strcmp(k, "jump")) copy_str(s_cfg.jump, sizeof(s_cfg.jump), v);
         else if (!strcmp(k, "autopilot_from")) s_cfg.from = atol(v);
         else if (!strcmp(k, "approach")) s_cfg.approach = atoi(v) + 1;
+        else if (!strcmp(k, "autopilot2")) s_cfg.autopilot2 = atoi(v);
+        else if (!strcmp(k, "path2")) copy_str(s_cfg.path2, sizeof(s_cfg.path2), v);
 #endif
         else {
             fprintf(stderr, "oracle: unknown run-file key '%s'\n", k);
@@ -352,7 +354,10 @@ void oracle_pads(unsigned short pad[4])
 #else
         for (int k = 0; k < 4; k++) s_pad[k] = s_frame < s_scriptFrames ? s_script[s_frame][k] : 0;
 #endif
-        if (s_cfg.autopilot && s_cfg.path[0]) s_pad[0] |= oracle_bot_pad();
+        if (s_cfg.autopilot && s_cfg.path[0]) s_pad[0] |= oracle_bot_pad_for(0);
+#ifndef SONICR_PS1_CONSOLE
+        if (s_cfg.autopilot2 && s_cfg.path2[0]) s_pad[1] |= oracle_bot_pad_for(1);
+#endif
     }
     memcpy(pad, s_pad, sizeof(s_pad));
 }

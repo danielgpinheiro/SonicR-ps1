@@ -82,8 +82,8 @@ fi
     echo "out=$RUN"
     for kv in "$@"; do
         case "$kv" in
-        input=/*|path=/*) echo "$kv" ;;
-        input=*|path=*) echo "${kv%%=*}=$START_DIR/${kv#*=}" ;;
+        input=/*|path=/*|path2=/*) echo "$kv" ;;
+        input=*|path=*|path2=*) echo "${kv%%=*}=$START_DIR/${kv#*=}" ;;
         *=*) echo "$kv" ;;
         *) echo "oracle.sh: not key=value: $kv" >&2; exit 4 ;;
         esac
