@@ -1189,6 +1189,131 @@ static int RewindTrackSegment(Player *player, int *segPtr, int *wpPtr)
     return 0;
 }
 
+#ifdef SONICR_PS1
+/* PS1 (P16 round 6): FindNearestWaypoint without the scan of every waypoint. The spline waypoints are written only by
+ * the course loads (track_geometry.c, which call sr_waypointIndexInvalidate). s_wpX holds their x sorted, s_wpByX
+ * their numbers in that order (equal x keep waypoint order). The search walks outward from the search x and stops on
+ * a side once dx * dx > the best distance, so it finds the scan's smallest distance and, among equal ones, the
+ * smallest number (the scan's strict < keeps the first). That holds only while no distance wraps 32 bits: a search
+ * point whose farthest corner of the waypoints' box is 2^31 or more away, or a course of more than SR_WP_INDEX
+ * waypoints, takes the scan. Courses have 282-411 waypoints, at most 21,600 units across (twin, 2026-11-29). */
+#define SR_WP_INDEX 512
+static int s_wpX[SR_WP_INDEX];
+static uint16_t s_wpByX[SR_WP_INDEX];
+static const int *s_wpArray;
+static int s_wpCount = -1; /* -1: build at the next search */
+static int s_wpBox[6];      /* x0 x1 y0 y1 z0 z1 */
+void sr_waypointIndexInvalidate(void) { s_wpCount = -1; }
+
+static int waypointIndexBuild(const int *wp, int n)
+{
+    if (n <= 0 || n > SR_WP_INDEX) return 0;
+    int b[6] = {wp[0], wp[0], wp[1], wp[1], wp[2], wp[2]};
+    for (int i = 0; i < n; i++) {
+        const int *w = wp + 3 * i;
+        for (int a = 0; a < 3; a++) {
+            if (w[a] < -0x100000 || w[a] > 0x100000) return 0;
+            if (w[a] < b[2 * a]) b[2 * a] = w[a];
+            if (w[a] > b[2 * a + 1]) b[2 * a + 1] = w[a];
+        }
+        const int x = w[0];
+        int k = i;
+        while (k > 0 && s_wpX[k - 1] > x) {
+            s_wpX[k] = s_wpX[k - 1];
+            s_wpByX[k] = s_wpByX[k - 1];
+            k--;
+        }
+        s_wpX[k] = x;
+        s_wpByX[k] = (uint16_t)i;
+    }
+    for (int a = 0; a < 6; a++) s_wpBox[a] = b[a];
+    s_wpArray = wp;
+    s_wpCount = n;
+    return 1;
+}
+
+/* the farthest box corner's squared distance from the point is under 2^31 (64-bit, so it never wraps itself) */
+static int waypointNoWrap(int x, int y, int z)
+{
+    const int p[3] = {x, y, z};
+    unsigned long long s = 0;
+    for (int a = 0; a < 3; a++) {
+        if (p[a] < -0x100000 || p[a] > 0x100000) return 0;
+        const long long d0 = (long long)p[a] - s_wpBox[2 * a], d1 = (long long)s_wpBox[2 * a + 1] - p[a];
+        const long long d = d0 > d1 ? d0 : d1;
+        s += (unsigned long long)(d * d);
+    }
+    return s < 0x80000000ull;
+}
+
+static int waypointNearestIndexed(const int *wp, int n, int sx, int sy, int sz)
+{
+    int lo = 0, hi = n;
+    while (lo < hi) {
+        const int mid = (lo + hi) >> 1;
+        if (s_wpX[mid] < sx) lo = mid + 1;
+        else hi = mid;
+    }
+    int up = lo, down = lo - 1;
+    unsigned int bestDist = 0xFFFFFFFF;
+    int bestIdx = 0x7fffffff;
+    for (;;) {
+        int k;
+        unsigned int ddx;
+        const int haveUp = up < n, haveDown = down >= 0;
+        if (!haveUp && !haveDown) break;
+        const unsigned int du = haveUp ? (unsigned int)(s_wpX[up] - sx) : 0xFFFFFFFFu;
+        const unsigned int dd = haveDown ? (unsigned int)(sx - s_wpX[down]) : 0xFFFFFFFFu;
+        if (du <= dd) k = up++, ddx = du;
+        else k = down--, ddx = dd;
+        if (ddx * ddx > bestDist) {
+            /* every waypoint further out on this side is at least as far in x: close the side */
+            if (k + 1 == up) up = n;
+            else down = -1;
+            continue;
+        }
+        const int i = s_wpByX[k];
+        const int *w = wp + 3 * i;
+        const int dx = w[0] - sx, dy = w[1] - sy, dz = w[2] - sz;
+        const unsigned int dist = (unsigned int)(dx * dx + dy * dy + dz * dz);
+        if (dist < bestDist || (dist == bestDist && i < bestIdx)) {
+            bestDist = dist;
+            bestIdx = i;
+        }
+    }
+    return bestIdx;
+}
+
+#if defined(__has_include)
+#if __has_include("srbuild.h")
+#include "srbuild.h" /* the console kinds: SR_TEST */
+#endif
+#endif
+#if defined(SR_TEST) && SR_TEST
+extern volatile uint32_t g_srPaced;
+void sr_consoleStop(const char *message);
+/* TEST: every 32nd search outside the paced runs is compared with the scan (cold) */
+__attribute__((noinline, cold)) static void waypointCheck(const int *wp, int sx, int sy, int sz, int n, int got)
+{
+    unsigned int bestDist = 0xFFFFFFFF;
+    int bestIdx = 0;
+    for (int i = 0; i < n; i++) {
+        const int dx = wp[3 * i] - sx, dy = wp[3 * i + 1] - sy, dz = wp[3 * i + 2] - sz;
+        const unsigned int dist = (unsigned int)(dx * dx + dy * dy + dz * dz);
+        if (dist < bestDist) bestDist = dist, bestIdx = i;
+    }
+    if (bestIdx != got) sr_consoleStop("waypoint index: differs from the scan");
+}
+static int waypointNearestChecked(const int *wp, int sx, int sy, int sz, int n)
+{
+    static unsigned calls;
+    const int got = waypointNearestIndexed(wp, n, sx, sy, sz);
+    if (!g_srPaced && !(++calls & 31)) waypointCheck(wp, sx, sy, sz, n, got);
+    return got;
+}
+#endif
+#endif
+
 /**
  * FindNearestWaypoint - 0x00496544 - 123 bytes
  * Searches waypoint array (3 ints per entry: X, Y, Z) for the nearest
@@ -1225,6 +1350,16 @@ int FindNearestWaypoint(int *waypoints, int searchX, int searchY, int searchZ, i
     return bestIdx;
 
 #else
+#ifdef SONICR_PS1
+    if (((s_wpCount == count && s_wpArray == waypoints) || waypointIndexBuild(waypoints, count)) &&
+        waypointNoWrap(searchX, searchY, searchZ)) {
+#if defined(SR_TEST) && SR_TEST
+        return waypointNearestChecked(waypoints, searchX, searchY, searchZ, count);
+#else
+        return waypointNearestIndexed(waypoints, count, searchX, searchY, searchZ);
+#endif
+    }
+#endif
     unsigned int bestDist = 0xFFFFFFFF;
     int bestIdx = 0;
 

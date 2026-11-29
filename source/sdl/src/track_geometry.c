@@ -24,6 +24,7 @@
 #include "sr_pack.h"
 #ifdef SONICR_PS1
 void sr_ringIndexInvalidate(void);
+void sr_waypointIndexInvalidate(void);
 #endif
 
 /* Externs for globals set by LoadTrack3 */
@@ -94,6 +95,7 @@ void LoadTrack3(void)
     g_ringCount = 0;
 #ifdef SONICR_PS1
     sr_ringIndexInvalidate(); /* race_update.c: the ring index is built again at the next tick */
+    sr_waypointIndexInvalidate(); /* track_surface_ai.c: the waypoint index, at the next search */
 #endif
     g_objectVertexCount = 0;
     g_objectPolygonCount = 0;
@@ -570,6 +572,7 @@ static void LoadTrack3Pack(void)
     g_ringCount = 0;
 #ifdef SONICR_PS1
     sr_ringIndexInvalidate(); /* race_update.c: the ring index is built again at the next tick */
+    sr_waypointIndexInvalidate(); /* track_surface_ai.c: the waypoint index, at the next search */
 #endif
     g_objectVertexCount = 0;
     g_objectPolygonCount = 0;
