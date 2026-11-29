@@ -619,3 +619,12 @@ same decisions and arithmetic in the same order.
   emulator never frontmost).
 
 It replaces `f4c2d773` for the console test; the hardware checklist stays NOT RUN.
+
+### Frameskip On by default (the user, 2026-11-29; plan D64 amended)
+
+- **Default:** the game kinds start with Options › Graphics › Frameskip **On** (`g_srFrameskip = 1`). The test kinds
+  still start Off, so the record, the sweep and the traces measure every frame drawn; `SR_FSKIP=1` turns it on there.
+- **Saved:** `SONICR.INF` byte 33 now reads 2 = Off and anything else = On, so an older file's 0 becomes On, while a
+  player's Off is kept.
+- **Checks:** twin PASS, the 36 logs PASS on DuckStation, `card_roundtrip.sh` and `card_cases.sh` PASS.
+- **Unchanged:** 30 fps with every frame drawn stays the target of record.

@@ -115,11 +115,17 @@ volatile uint32_t g_srLapSum[sr::kWdCount + 17]; /* + g_srCyc[0..7] */ /* + g_sr
 #endif
 volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
 #if SR_GAME
-/* P16 (plan D64): Options > Graphics > Frameskip, off by default (the user's option, never the target of record):
- * when a race frame came late (3+ vertical blanks), the next frame runs one more game tick before it draws, so the
- * game keeps its speed; at most one tick is skipped a frame, never across a load. Saved in SONICR.INF word 33. */
+/* P16 (plan D64): Options > Graphics > Frameskip, On by default since 2026-11-29 (the user; never the target of
+ * record): when a race frame came late (3+ vertical blanks), the next frame runs one more game tick before it draws,
+ * so the game keeps its speed; at most one tick is skipped a frame, never across a load. Saved in SONICR.INF word 33
+ * (save.c: 2 = Off). The test kinds start Off, so the record and the traces measure every frame drawn
+ * (ps1_trace.sh SR_FSKIP=1 turns it on there). */
 extern "C" {
+#if SR_TEST
 int g_srFrameskip = 0;
+#else
+int g_srFrameskip = 1;
+#endif
 }
 #if SR_TEST
 /* P16 round 7 (step D2, tools/ps1/racers_ab.sh): the racers' primitive words of every race frame folded into one
