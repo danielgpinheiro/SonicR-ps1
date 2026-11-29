@@ -393,8 +393,9 @@ void UpdateRaceRings(void)
  * course loads (track_geometry.c, which call sr_ringIndexInvalidate), timers only there (0) and below. So:
  *   s_ringByX: the ring numbers sorted by x (built at the first tick after a load);
  *   s_ringLive: bit r set <=> ring r's timer is not 0.
- * A tick marks the collection candidates (each player's item window, px - 500 <= x < px + 500, which contains the
- * ring window too) in a bitmask and walks both masks in ring order, so collections, particle slots, the collect /
+ * A tick marks the collection candidates (each player's window in x for its mode: px - 500 <= x < px + 500 while its
+ * item effect runs, else px - 50 <= x < px + 50; a ring outside every window has no player that does not `continue`)
+ * in a bitmask and walks both masks in ring order, so collections, particle slots, the collect /
  * respawn positions ("last one wins") and the timers come out as the full loop's. A course of more than
  * SR_RING_INDEX rings, or a ring or player x so large that the windows could wrap, takes the full loop. */
 #define SR_RING_INDEX 1024
@@ -489,9 +490,11 @@ static int ringsIndexed(int tmp_particleIdx, const int *playerX, const int *play
                 for (int w = 0; w < words; w++) cand[w] = ~0u; /* a player far out: every ring is a candidate */
                 break;
             }
-            for (int k = ringLowerBound(rings, n, px - 500); k < n; k++) {
+            /* the player's own window: the item box's (+-500) while its item effect runs, else the ring's (+-50) */
+            const int half = (int)g_playerBase[p].itemEffectState > 0 ? 500 : 50;
+            for (int k = ringLowerBound(rings, n, px - half); k < n; k++) {
                 const int r = s_ringByX[k];
-                if (rings[r * 4] >= px + 500) break;
+                if (rings[r * 4] >= px + half) break;
                 cand[r >> 5] |= 1u << (r & 31);
             }
         }
