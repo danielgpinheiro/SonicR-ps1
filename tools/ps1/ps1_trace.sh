@@ -327,7 +327,7 @@ print("  (a 128-byte bucket is split between the functions in it, so a small fun
 # D63: SR_PROF_DETAIL="fn1 fn2": each named function's own buckets with the source line at the bucket's start
 import os
 for want in os.environ.get("SR_PROF_DETAIL", "").split():
-    hit = [f for f in funcs if f[2] == want or f[2].startswith(want + "(")]
+    hit = [f for f in funcs if f[2] == want or f[2].startswith(want + "(") or ("::" + want + "(") in f[2]]  # bare C++ name too
     if not hit: continue
     s0, z, n = hit[0]
     print(f"  {n[:60]}: {z} bytes")
