@@ -187,6 +187,29 @@ Temporary `build/census/vs_*` CSVs were deleted after summarising.
   30 %), and `vs_course5` (row 600, 45 %); all 5 courses render cleanly with zero drops, intact HUDs, and crisp
   split borders; temporary PNGs deleted.
 
+## WP5 — Memory (D67)
+
+- **Shared primitive buffer (`s_prims[2][23424]`, 183.0 KiB, 0 B added):**
+  - VP0 is capped at half of `kPrimWordsHere - 640` (11,392 words); VP1 inherits the remainder; full-screen overlays
+    keep 640 words reserved.
+  - Across all 15 two-player rows + `vs_horiz`, peak combined usage is **15,648 / 23,424 words** (Reactive Factory
+    rain, 66.8 % of buffer), leaving **7,776 words (33.2 %) free**, with **0 racer faces dropped** and **0 world
+    objects dropped** on every course and weather.
+- **Shared ordering table (`m_ot[2]`, 2,048 buckets per parity, 0 B added):**
+  - VP0 uses `m_table[1026..2048]` (1,023 buckets + front `1025`); VP1 uses `m_table[3..1024]` (1,022 buckets + front
+    `2`); full-screen overlays use `m_table[1]`. At `kOtShift = 6`, 1,022 buckets cover up to 50 % far with full depth
+    precision (longest 2P far is 45 % on Course 5).
+- **2 MiB RAM map (`memmap.py` & `ovlgraph.py`):**
+  - `game` (release): image end `0x8011a4f8` (1,129.2 KiB incl. 64 KiB BIOS), **368.8 KiB heap** at 2 MiB up to the
+    550 KiB course arena (`0x80176800`); overlay 96.6 KiB (`ovlgraph: PASS`).
+  - `gamedbg` (DEV): image end `0x8011e0b8` (1,144.2 KiB), **353.8 KiB heap**; `ovlgraph: PASS` (24 jumps, overlay
+    96.6 KiB).
+  - Measured 2P heap peaks (`gametest`, stock 2 MiB): Courses 1–4 peak **124.1–129.3 KiB** (~240 KiB / **11.7 %** of
+    2 MiB free in release); Course 5 (unlocked roster) peaks **218.2 KiB** (~150 KiB / **7.3 %** free in release);
+    heaviest 1P (`attract`) peaks **248.6 KiB** in `gametest` (~148 KiB / **7.2 %** free in release). D31's ≥ ~7 %
+    reserve holds in both 1P and 2P across every course.
+
+
 
 
 
