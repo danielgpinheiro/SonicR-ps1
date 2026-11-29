@@ -333,7 +333,7 @@ saved registers from the stack.
 | grid | `772f279` | 545 (650) | 500 | 474 | `drawGrid` on the low stack (the corners' depths moved into `s_xySp`; the tiles' C clip path goes back to the RAM stack through `sr_faceOutRam`): world −5 |
 | rings | `8b10298` | 541 (647) | 497 | 474 | `UpdateRaceObjects`' ring loop through an index sorted by x (built at the first tick after a course load, `sr_ringIndexInvalidate` in `track_geometry.c`) and a bitmask of running timers: only the players' item windows and the rings counting down are visited, in ring order, with the loop's own body (exact: twin PASS on every log, all 36 logs PASS on the console; TEST check of the mask and the order every 32nd unpaced tick; 2.1 KiB `.bss`). Logic 98 → 93 (Ruin clear), 108 → 102 (rain), 93 → 90 (course 1) |
 | waypoints | `bd9631e` | 534 (641) | 490 | 467 | `FindNearestWaypoint` through the waypoints sorted by x (built at the first search after a course load, `sr_waypointIndexInvalidate`): outward from the search x, a side closes once dx² > the best; the smallest distance and, among equal ones, the smallest number, as the scan's strict `<` gives. Exact only while no distance wraps 32 bits: a search point whose farthest corner of the waypoints' box is 2³¹ or more away takes the scan (courses: 282–411 waypoints, at most 21,600 units across). Twin PASS, 36 logs PASS; TEST compares every 32nd unpaced search with the scan; 3 KiB `.bss`. Logic 93 → 86 / 102 → 96 / 90 → 84 |
-| ring windows | (this) | 516 (625) | 472 | 458 | the ring index's candidates by each player's own window: ±50 in x unless its item effect runs (±500); the item window for every player had made most of Ruin's rings candidates, and the per-player body was 18 % of the logic samples. Exact (a ring outside every window meets only `continue`s): twin PASS, 36 logs PASS. Logic 86 → 67 / 96 → 78 / 84 → 76. Tried and reverted: `memcpy` / `memset` as builtins in the shared code (nugget's `-fno-builtin` makes `floatOf`'s 4-byte copy a call): logic −1 |
+| ring windows | `c84b2bd` | 516 (625) | 472 | 458 | the ring index's candidates by each player's own window: ±50 in x unless its item effect runs (±500); the item window for every player had made most of Ruin's rings candidates, and the per-player body was 18 % of the logic samples. Exact (a ring outside every window meets only `continue`s): twin PASS, 36 logs PASS. Logic 86 → 67 / 96 → 78 / 84 → 76. Tried and reverted: `memcpy` / `memset` as builtins in the shared code (nugget's `-fno-builtin` makes `floatOf`'s 4-byte copy a call): logic −1 |
 
 How the stacks work: the world's vertex arrays `s_zSp` / `s_xySp` (`render/world.cpp`, 0x1F8000BC–0x1F8003F4) are dead
 once `World::draw` returns, so the racers and the objects run with `$sp` = 0x1F8003F0 (820 bytes); inside the world
@@ -423,3 +423,29 @@ a frame) and, with no card and no input, waits on the "No memory card" warning, 
 2. WP0's exact pass on the profiler's targets, then the look ladder's decisions with the user.
 3. The suite driver for `tests/`, and the soak/robustness runs.
 4. The console checklist's results, recorded as they are.
+
+### Round 6 (2026-11-29): exact logic, the sweep at `c84b2bd`
+
+The three logic steps above (ring index, waypoint index, ring windows) took Ruin clear's logic 98 → 67 and the CPU
+545 → 516. **Every row is at or under 526 at the median now** (worst Ruin clear 516); at the 95th, 4 of 15 rows are
+under (course 4 clear 522, course 5 524–525) and the rest 554–625, the world (309–363) and the racers (up to 147) the
+largest stages there. Logic is 53–87 lines at the median. Next: the 95th — the clip path in assembly (plan phase 3)
+and the racer pass (phase 2's assembly half).
+
+| Course | Weather | Time | logic | world | racers | objects | HUD | CPU | GPU | words | late | drops |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| 1 | clear | 0 | 76 (85) | 267 (359) | 34 (41) | 43 (56) | 31 (32) | 458 (556) | 191 (223) | 9232 (11920) | 460/2891 | 0+0 |
+| 1 | rain | 0 | 84 (93) | 203 (309) | 39 (75) | 62 (81) | 30 (32) | 401 (554) | 173 (227) | 6640 (11056) | 296/3390 | 0+0 |
+| 1 | snow | 0 | 87 (98) | 233 (329) | 40 (77) | 67 (84) | 30 (32) | 463 (575) | 195 (241) | 8528 (11712) | 966/3390 | 0+0 |
+| 2 | clear | 0 | 72 (80) | 243 (344) | 34 (140) | 42 (54) | 31 (32) | 434 (567) | 196 (246) | 9520 (13968) | 407/3390 | 0+0 |
+| 2 | rain | 0 | 80 (88) | 224 (325) | 40 (105) | 67 (86) | 30 (32) | 450 (565) | 198 (246) | 9296 (13040) | 394/3390 | 0+0 |
+| 2 | snow | 0 | 83 (92) | 170 (316) | 40 (84) | 63 (81) | 30 (32) | 392 (572) | 174 (244) | 6832 (13728) | 355/3390 | 0+0 |
+| 3 | clear | 0 | 67 (76) | 281 (363) | 50 (147) | 72 (85) | 31 (32) | 516 (625) | 209 (271) | 10128 (15424) | 1469/3390 | 0+0 |
+| 3 | rain | 0 | 78 (89) | 241 (325) | 40 (134) | 87 (111) | 30 (32) | 472 (622) | 178 (239) | 7616 (13584) | 867/3390 | 0+0 |
+| 3 | snow | 0 | 80 (90) | 244 (312) | 40 (84) | 88 (107) | 30 (32) | 492 (588) | 184 (226) | 7952 (11744) | 901/3390 | 0+0 |
+| 4 | clear | 0 | 66 (74) | 159 (322) | 33 (65) | 57 (72) | 27 (29) | 338 (522) | 142 (248) | 5808 (14016) | 150/3390 | 0+0 |
+| 4 | rain | 0 | 77 (88) | 238 (357) | 33 (66) | 85 (98) | 27 (28) | 464 (591) | 196 (267) | 9440 (15088) | 778/3390 | 0+0 |
+| 4 | snow | 0 | 82 (91) | 240 (360) | 32 (38) | 79 (90) | 28 (30) | 464 (584) | 197 (266) | 10016 (15328) | 808/2971 | 0+0 |
+| 5 | clear | 0 | 53 (59) | 261 (340) | 32 (92) | 50 (59) | 27 (29) | 428 (524) | 136 (170) | 5328 (7904) | 162/3390 | 0+0 |
+| 5 | rain | 0 | 53 (59) | 261 (340) | 32 (92) | 50 (59) | 27 (29) | 428 (525) | 136 (170) | 5328 (7904) | 159/3390 | 0+0 |
+| 5 | snow | 0 | 53 (59) | 261 (340) | 32 (92) | 50 (59) | 27 (29) | 428 (525) | 136 (170) | 5328 (7904) | 159/3390 | 0+0 |
