@@ -84,6 +84,7 @@ class World {
   private:
     unsigned drawGrid(const Camera &cam, WorldCtx &w);
     unsigned drawBackdrop(const Camera &cam, WorldCtx &w);
+    static uint32_t gridOnSp(void *args);     /* P16 phase 1: drawGrid on the scratchpad stack */
     static uint32_t backdropOnSp(void *args); /* P16 phase 1: drawBackdrop on the scratchpad stack */
     void drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const SrDeco &d);
     bool drawImpostor(const Camera &cam, WorldCtx &w, const SrDeco &d, unsigned i, int32_t impZ, int32_t hyst);

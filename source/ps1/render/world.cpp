@@ -302,12 +302,7 @@ inline int32_t crossGte(uint32_t a, uint32_t b, uint32_t c) {
 
 /* RTPT over n vertices (8-byte SrVertex: VXY = word 0, VZ = low half of word 1) -> s_xy, s_z. Reads up to two
  * vertices past the end (inside the pack or the arena; never stored past index kMaxVerts + 2 of its array). */
-void transform(const SrVertex *v, unsigned n) {
-    const bool sp = n <= kSpVerts;
-    s_xy = sp ? s_xySp : s_xyRam;
-    s_z = sp ? s_zSp : s_zRam;
-    uint32_t *xy = s_xy;
-    int32_t *z = s_z;
+__attribute__((always_inline)) inline void transformTo(const SrVertex *v, unsigned n, uint32_t *xy, int32_t *z) {
     if (!n) return;
     /* D63: the next three vertices are read into CPU registers while RTPT runs (main RAM is idle then; nothing is
      * written to the GTE during the command) and moved in with mtc2; the stores wait for RTPT's results. Reads up to
@@ -344,6 +339,16 @@ void transform(const SrVertex *v, unsigned n) {
             : "memory");
     }
 }
+void transform(const SrVertex *v, unsigned n) {
+    const bool sp = n <= kSpVerts;
+    s_xy = sp ? s_xySp : s_xyRam;
+    s_z = sp ? s_zSp : s_zRam;
+    transformTo(v, n, s_xy, s_z);
+}
+/* P16 phase 1: the grid's corner depths in s_xySp past its 25 + 2 SXY words, so that s_zSp is free for the grid
+ * pass's stack (render/spcall.h SR_SP_TOP_LOW) */
+extern "C" { uint32_t g_srRamSp; }
+int32_t *const s_zGrid = reinterpret_cast<int32_t *>(s_xySp + 32);
 
 /* hot.S reads and writes fields by the offsets of render/hot_abi.h (checked below the struct) */
 struct Ctx {
@@ -1873,7 +1878,9 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
                 lv[1] = {(int16_t)xb, 0, (int16_t)za, g.rgb};
                 lv[2] = {(int16_t)xa, 0, (int16_t)zb, g.rgb};
                 lv[3] = {(int16_t)xb, 0, (int16_t)zb, g.rgb};
-                transform(lv, 4);
+                s_xy = s_xySp;
+                s_z = s_zGrid;
+                transformTo(lv, 4, s_xySp, s_zGrid);
                 if (lodBlock(x, bc, br, colour, lodClut, lodPage)) {
                     SR_GLAP(2);
                     continue;
@@ -1883,8 +1890,8 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
 #if WORLD_ASM
             /* built in registers and transformed at once (hot.S): the same records and SXY / SZ as below */
             s_xy = s_xySp;
-            s_z = s_zSp;
-            const SrGridCorners gc = {x0, z0, g.sx, g.sz, (uint32_t)g.rgb << 16, gv, s_xySp, s_zSp};
+            s_z = s_zGrid;
+            const SrGridCorners gc = {x0, z0, g.sx, g.sz, (uint32_t)g.rgb << 16, gv, s_xySp, s_zGrid};
             sr_gridCorners(&gc);
 #else
             SrVertex *v = gv;
@@ -1898,7 +1905,9 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
                     v->rgb = g.rgb;
                 }
             }
-            transform(gv, 25);
+            s_xy = s_xySp;
+            s_z = s_zGrid;
+            transformTo(gv, 25, s_xySp, s_zGrid);
 #endif
             SR_GLAP(1);
             const uint8_t *tm = m_tmap + (br * 4) * 256 + bc * 4;
@@ -2071,6 +2080,12 @@ void World::setSkyStats(unsigned x, unsigned y, unsigned clutX, unsigned clutY, 
  * the flat fill below them. Horizon and scroll from the view matrix: BuildViewMatrix puts (cos h, 0, sin h) in the
  * x row and (cos e, sin e) in the y and z rows' middle, so horizon = 120 + 256 tan e and the panorama heading is
  * h. Returns the primitives. */
+uint32_t World::gridOnSp(void *args) {
+    struct GridArgs { World *self; const Camera *cam; WorldCtx *w; };
+    GridArgs &a = *static_cast<GridArgs *>(args);
+    return a.self->drawGrid(*a.cam, *a.w);
+}
+
 uint32_t World::backdropOnSp(void *args) {
     struct BackArgs { World *self; const Camera *cam; WorldCtx *w; };
     BackArgs &a = *static_cast<BackArgs *>(args);
@@ -2679,7 +2694,16 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     const uint16_t slow0 = x.slowLines;
 #endif
     const unsigned slowBefore = x.near + x.big + x.split, cellsBefore = x.cells;
-    const unsigned gridBlocks = m_grid ? drawGrid(cam, w) : 0;
+    /* P16 phase 1: the grid on the scratchpad stack below s_xySp (its corners are all in s_xySp, s_zGrid) */
+    struct GridArgs { World *self; const Camera *cam; WorldCtx *w; } gridArgs{this, &cam, &w};
+    sr_spGuardSet();
+#if WORLD_ASM
+    const unsigned gridBlocks = m_grid ? sr_spCallLow(gridOnSp, &gridArgs) : 0;
+#else
+    const unsigned gridBlocks = m_grid ? drawGrid(cam, w) : 0; /* the C reference calls the clip path itself */
+    (void)gridArgs;
+#endif
+    sr_spGuardCheck("grid");
     x.otLast = buckets - 1;
     /* P16 phase 1: the backdrop's stack on the scratchpad (render/spcall.h): it uses no vertex array, only s_wctx */
     struct BackArgs { World *self; const Camera *cam; WorldCtx *w; } backArgs{this, &cam, &w};

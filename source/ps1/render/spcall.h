@@ -11,7 +11,8 @@
 
 #include <stdint.h>
 
-/* the stack's top (8-byte aligned, below the end of s_xySp) and its floor (the start of s_zSp) */
+/* the stack's top (8-byte aligned; its 16 argument home words above it end at the scratchpad's end) and its floor
+ * (the start of s_zSp) */
 #define SR_SP_TOP 0x1F8003F0u
 #define SR_SP_FLOOR 0x1F8000BCu
 
@@ -27,6 +28,29 @@ static inline uint32_t sr_spCall(uint32_t (*fn)(void *), void *arg)
         "move $sp, $s0\n"
         : "=r"(r), "+r"(a)
         : [fn] "r"(fn), [top] "i"(SR_SP_TOP)
+        : "$ra", "$v1", "$a1", "$a2", "$a3", "$t0", "$t1", "$t2", "$t3", "$t4", "$t5", "$t6", "$t7", "$t8", "$t9", "$s0",
+          "$at", "hi", "lo", "memory");
+    return r;
+}
+
+/* the same with $sp = SR_SP_TOP_LOW, 16 bytes below the end of s_zSp (396 bytes): for a pass that keeps data in
+ * s_xySp. The 16 bytes above a top are the argument home words a callee may store its a0-a3 in (the caller's frame
+ * in the ABI): with the top at 0x1F800258 drawGrid's home words overwrote its own corners in s_xySp. */
+#define SR_SP_TOP_LOW 0x1F800248u
+extern "C" uint32_t g_srRamSp; /* render/world.cpp: the RAM stack pointer at the last sr_spCallLow (hot.S reads it) */
+static inline uint32_t sr_spCallLow(uint32_t (*fn)(void *), void *arg)
+{
+    register uint32_t r __asm__("$v0");
+    register void *a __asm__("$a0") = arg;
+    __asm__ volatile(
+        "lui $t0, %%hi(g_srRamSp)\n"
+        "sw $sp, %%lo(g_srRamSp)($t0)\n"
+        "move $s0, $sp\n"
+        "li $sp, %[top]\n"
+        "jalr %[fn]\n"
+        "move $sp, $s0\n"
+        : "=r"(r), "+r"(a)
+        : [fn] "r"(fn), [top] "i"(SR_SP_TOP_LOW)
         : "$ra", "$v1", "$a1", "$a2", "$a3", "$t0", "$t1", "$t2", "$t3", "$t4", "$t5", "$t6", "$t7", "$t8", "$t9", "$s0",
           "$at", "hi", "lo", "memory");
     return r;

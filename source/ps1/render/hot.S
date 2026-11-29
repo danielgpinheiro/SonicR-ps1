@@ -1162,7 +1162,7 @@ sr_gridTiles:
     lw $t0, CX_FACES($s0)
     move $a0, $s0
     sw $t0, CX_TMP + 12($s0)
-    jal sr_faceOut
+    jal sr_faceOutRam          /* P16: on the RAM stack (the grid's is on the scratchpad) */
     li $a1, 1
     lw $t0, CX_FACES($s0)
     lw $t1, CX_TMP + 12($s0)
@@ -1235,3 +1235,30 @@ sr_gridCorners:
     jr $ra
     nop
     .size sr_gridCorners, . - sr_gridCorners
+
+/* P16 phase 1: the grid pass runs with its stack on the scratchpad (render/spcall.h sr_spCallLow, 412 bytes), but
+ * the general face's C path (sr_faceOut: slowFace, cell, emitPoly) needs about 800 more: the grid's tiles call it
+ * through here, on the RAM stack the pass left (g_srRamSp, stored by sr_spCallLow), with sr_faceOut's three stack
+ * arguments copied. */
+    .section .text.sr_faceOutRam, "ax", @progbits
+    .global sr_faceOutRam
+    .type sr_faceOutRam, @function
+sr_faceOutRam:
+    lui $t0, %hi(g_srRamSp)
+    lw $t0, %lo(g_srRamSp)($t0)
+    lw $t1, 16($sp)
+    addiu $t0, $t0, -40
+    lw $t2, 20($sp)
+    sw $t1, 16($t0)
+    lw $t1, 24($sp)
+    sw $t2, 20($t0)
+    sw $t1, 24($t0)
+    sw $ra, 32($t0)
+    sw $sp, 36($t0)
+    jal sr_faceOut
+    move $sp, $t0
+    lw $ra, 32($sp)
+    lw $sp, 36($sp)
+    jr $ra
+    nop
+    .size sr_faceOutRam, . - sr_faceOutRam
