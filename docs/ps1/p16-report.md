@@ -575,9 +575,10 @@ same decisions and arithmetic in the same order.
   - the test kind folds the objects' words into `g_srObjAb` next to the racers' `g_srRacerAb`;
   - `racers_ab.sh` compares both;
   - `AB_VAR=NAME` builds any switch at 1 against 0.
-- **Code layout inside the hot block:** not measurable on the timing of record. DuckStation's paced record has no
-  I-cache model: P05's lesson, and why round 6's `.text.hot` measured 0. An order chosen from the profile could only
-  show on the console (`docs/ps1/hardware-checklist.md`), so it waits for the console results.
+- **Code layout inside the hot block:** not built this round. The record has DuckStation's I-cache model on
+  (D63, `SR_ICACHE=1`), and layout alone moves it by about ±5 lines (round 5), about the size of the gain a reorder
+  could show. Round 6's `.text.hot` step was measured with the model off, so that 0 does not settle it. A reorder
+  from the paced profile needs several sweeps per order to tell it from that noise, and stays open.
 
 
 ### Round 7 (2026-11-29): the sweep at `0ad601f`
