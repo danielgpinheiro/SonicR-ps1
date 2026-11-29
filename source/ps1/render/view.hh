@@ -24,7 +24,21 @@ struct ViewCfg {
     uint8_t racerMid;      /* 0 = default (0x40), else middle LOD distance */
     uint8_t racerMidCut;   /* 0 = default (8), else limb face cut */
     uint8_t precipStep;    /* 0 or 1 = all precipitation particles, 2 = half */
-    uint8_t nearShadows;   /* 1 = skip far pickup / foot shadows past half the view's far distance */
+    uint8_t nearShadows;   /* 1 = half-far pickup/foot shadows, 2 = also skip footprints in 2P */
+};
+
+/* D68 (P15b WP4): per-course two-player look table (measured on DuckStation SCPH-101 with I-cache on; single player
+ * never reads this table and keeps D60 60% far + D61 defaults unchanged). */
+struct SplitLook {
+    uint8_t farPct, flatPct, lodPct, impPct, waterRows, skySimple, racerMid, racerMidCut, precipStep, nearShadows;
+};
+constexpr SplitLook kSplitLook[6] = {
+    /* 0 fallback */         {32, 45, 15, 25, 4, 0, 32, 16, 2, 2},
+    /* 1 Resort Island */    {36, 45, 15, 25, 4, 0, 32, 16, 2, 2},
+    /* 2 Radical City */     {28, 25, 10, 20, 2, 0, 32, 16, 2, 2},
+    /* 3 Regal Ruin */       {30, 25, 10,  0, 2, 0, 24, 16, 2, 2},
+    /* 4 Reactive Factory */ {30, 25, 10, 20, 2, 0, 32, 16, 2, 2},
+    /* 5 Radiant Emerald */  {45, 45,  0,  0, 0, 0, 32, 16, 0, 0},
 };
 
 /* GP0 drawing-area and drawing-offset words (progressive back-buffer origin: fbX = 0, fbY = parity ? 0 : 256). */

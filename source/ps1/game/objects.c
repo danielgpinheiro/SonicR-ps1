@@ -994,7 +994,7 @@ int sr_objectsFrameView(struct SrQuad *out, int max, int farDepth8, struct SrObj
         for (int i = 0; i < 16 && n < max; i++)
             if (g_renderStateBlock[i] != 0 && splash(&g_particleSlots[i], g_particleAge[i], farDepth8, &out[n]))
                 n++, st->splashes++;
-    if (g_postRaceCameraMode == 0) {
+    if (g_postRaceCameraMode == 0 && nearShadows < 2) {
         const int *c = g_footShadowCtrl, *v = g_footShadowVerts;
         for (int i = 0; i < 80 && n < max; i++, c += 4, v += 64)
             if (c[3] != 0 && groundQuad(v + 5, 16, 0x1C, shadowFar, &out[n])) n++, st->footprints++;

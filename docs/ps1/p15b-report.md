@@ -137,5 +137,56 @@ Temporary `build/census/vs_*` CSVs were deleted after summarising.
   - Note: `SR_REALTIME=1` still pays ~18 lines/tick (~36 lines on 2-tick frames) for `testmode.c` trace CRCs that the
     release build does not pay, so passing `SR_REALTIME=1` carries built-in headroom for release.
 
+## WP4 — Measure, then choose look per course (D68)
+
+- **Methodology:**
+  - Added `VS=1` real-time sweep mode to `tools/ps1/full_sweep.sh` (5 courses × clear/rain/snow = 15 rows, DuckStation
+    SCPH-101 with I-cache on, `SR_REALTIME=1` overlapped CPU+GPU + forced 2P frameskip).
+  - Recorded 7 genuine 3-lap rain and snow 2P input logs (`vs_course{1,2,4}_rain.txt`, `vs_course{1,2,3,4}_snow.txt`,
+    in addition to `vs_course3_rain.txt`) so weather-driven grip changes never send pre-recorded clear inputs off-track;
+    all 7 pass `twin_suite.sh` with 0 differences.
+  - Added a bit-exact 2P water-ripple cache in `render/world.cpp` (view 1 reuses view 0's `nx/ny` sine table for the
+    same `m_waterScroll` counters; single player untouched) and `nearShadows == 2` in `game/objects.c` (skips far
+    pickup shadows and 80-slot footprint loop in 2P only).
+- **Chosen per-course 2P table (`kSplitLook` in `source/ps1/render/view.hh`, plan D68; single player untouched):**
+
+| Course | Far % | Flat % | Ground LOD % | Impostor % | Water rows | Racer mid / cut | Precip step | Shadows |
+|---|---:|---:|---:|---:|---:|---|---:|---|
+| 1 Resort Island | 36 | 45 | 15 | 25 | 4 | 32 / 16 | /2 | near, no footprints |
+| 2 Radical City | 28 | 25 | 10 | 20 | 2 | 32 / 16 | /2 | near, no footprints |
+| 3 Regal Ruin | 30 | 25 | 10 | — | 2 | 24 / 16 | /2 | near, no footprints |
+| 4 Reactive Factory | 30 | 25 | 10 | 20 | 2 | 32 / 16 | /2 | near, no footprints |
+| 5 Radiant Emerald | 45 | 45 | — | — | — | 32 / 16 | — | full |
+
+  - Horizontal split (`g_viewportIndex == 0`, courses 1–4): trims far by 6 % (4 % when ≤ 30 %) and uses the tighter
+    `flat 25 / lod 10 / imp 20 / water 2 / nearShadows 2` tier to compensate for the wider 320px FOV (~50 lines heavier
+    than vertical split) without penalizing vertical split.
+- **Full 15-row 2P real-time sweep (shipping D68 defaults, SCPH-101 I-cache on, `SR_REALTIME=1`):**
+
+| Course | Weather | logic | world | racers | objects | HUD | CPU | words (95th / worst) | 30fps% | <=3vbl% | mean fps | 1s min | logic Hz | drops | Gate |
+|---:|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|
+| 1 | clear | 53 (110) | 316 (420) | 61 (90) | 51 (66) | 42 (44) | 528 (658) | 7984 (10832 / 12288) | 79.6% | 100.00% | 27.22 | 20 | 30.00 | 0+0 | PASS |
+| 1 | rain | 65 (135) | 340 (432) | 61 (65) | 61 (74) | 41 (45) | 579 (700) | 8384 (10032 / 11696) | 65.4% | 100.00% | 25.58 | 20 | 30.01 | 0+0 | PASS |
+| 1 | snow | 67 (139) | 307 (409) | 61 (66) | 60 (78) | 41 (45) | 544 (674) | 7952 (10048 / 11568) | 75.0% | 100.00% | 26.67 | 21 | 30.01 | 0+0 | PASS |
+| 2 | clear | 45 (58) | 263 (379) | 61 (119) | 46 (55) | 42 (44) | 461 (613) | 6336 (9552 / 11888) | 92.3% | 100.00% | 28.89 | 21 | 30.00 | 0+0 | PASS |
+| 2 | rain | 57 (105) | 262 (373) | 61 (119) | 56 (67) | 41 (43) | 481 (635) | 6512 (9264 / 10832) | 89.8% | 100.00% | 28.55 | 20 | 30.00 | 0+0 | PASS |
+| 2 | snow | 60 (121) | 262 (375) | 61 (120) | 56 (64) | 41 (43) | 486 (667) | 6544 (9872 / 11632) | 87.5% | 99.97% | 28.24 | 20 | 30.00 | 0+0 | PASS |
+| 3 | clear | 45 (90) | 299 (365) | 61 (118) | 79 (93) | 41 (44) | 530 (633) | 6528 (8896 / 12752) | 81.8% | 99.97% | 27.49 | 20 | 30.00 | 0+0 | PASS |
+| 3 | rain | 59 (122) | 300 (370) | 61 (119) | 89 (105) | 41 (45) | 563 (672) | 7248 (9216 / 13040) | 70.9% | 100.00% | 26.19 | 21 | 30.00 | 0+0 | PASS |
+| 3 | snow | 64 (127) | 271 (346) | 43 (59) | 91 (103) | 44 (48) | 516 (615) | 5248 (7792 / 11184) | 86.7% | 100.00% | 28.13 | 22 | 30.00 | 0+0 | PASS |
+| 4 | clear | 50 (102) | 279 (383) | 62 (121) | 67 (84) | 41 (44) | 513 (680) | 7648 (11504 / 15536) | 80.9% | 100.00% | 27.38 | 20 | 30.00 | 0+0 | PASS |
+| 4 | rain | 63 (128) | 281 (371) | 61 (120) | 77 (89) | 41 (45) | 530 (665) | 7472 (10944 / 15648) | 79.4% | 99.98% | 27.19 | 20 | 30.00 | 0+0 | PASS |
+| 4 | snow | 64 (130) | 296 (379) | 61 (118) | 82 (96) | 42 (45) | 555 (672) | 8640 (11152 / 14304) | 72.9% | 100.00% | 26.42 | 20 | 30.00 | 0+0 | PASS |
+| 5 | clear | 39 (79) | 358 (445) | 59 (75) | 88 (102) | 42 (45) | 592 (694) | 7136 (9344 / 11264) | 61.2% | 100.00% | 25.13 | 20 | 29.99 | 0+0 | PASS |
+| 5 | rain | 39 (80) | 358 (445) | 59 (75) | 88 (102) | 42 (45) | 592 (694) | 7136 (9360 / 11264) | 61.2% | 100.00% | 25.13 | 20 | 29.99 | 0+0 | PASS |
+| 5 | snow | 39 (80) | 358 (445) | 59 (75) | 88 (102) | 42 (45) | 592 (694) | 7136 (9360 / 11264) | 61.2% | 100.00% | 25.13 | 20 | 29.99 | 0+0 | PASS |
+| 1 (horiz) | clear | 52 (108) | 315 (421) | 61 (88) | 48 (62) | 41 (44) | 524 (654) | 7088 (9280 / 10736) | 80.9% | 100.00% | 27.38 | 20 | 30.01 | 0+0 | PASS |
+
+- **Visual check (`ps1_shots.sh --ref` on shipping D68 defaults):** inspected side-by-side REFPIC vs PS1 frames for
+  `vs_course1` (row 450, 36 %), `vs_course2` (row 600, 28 %), `vs_course3` (row 600, 30 %), `vs_course4` (row 600,
+  30 %), and `vs_course5` (row 600, 45 %); all 5 courses render cleanly with zero drops, intact HUDs, and crisp
+  split borders; temporary PNGs deleted.
+
+
 
 

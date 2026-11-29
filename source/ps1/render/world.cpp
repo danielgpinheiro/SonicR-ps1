@@ -2188,40 +2188,46 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
         /* ripple tables (FUN_0045ca28): five scroll counters, eight octaves of four samples; noise index
          * 1 + 4 row + (sub & 3), row 0 reads zeros. Amplitude screenScale (320 / 640) x (0.2 + 0.1 octave), in
          * 1/256 pixel: 128 (2 + octave) / 10 */
-        uint16_t *sc = m_waterScroll;
+        static int16_t s_nx[37], s_ny[37];
+        static bool s_waterBuilt;
+        if (s_viewIdx == 0 || !s_waterBuilt) {
+            uint16_t *sc = m_waterScroll;
 #if SR_TEST
-        if (g_srWaterStill) sc[0] = sc[1] = sc[2] = sc[3] = sc[4] = 0;
+            if (g_srWaterStill) sc[0] = sc[1] = sc[2] = sc[3] = sc[4] = 0;
 #endif
-        /* the game skips the step while paused or in snow (the lake is frozen: its ripple holds still); in 2P advance
-         * once a frame (view 0 only) */
-        if (s_viewIdx == 0
+            /* the game skips the step while paused or in snow (the lake is frozen: its ripple holds still); in 2P
+             * advance once a frame (view 0 only) and reuse the identical ripple table in view 1 */
+            if (s_viewIdx == 0
 #if SR_GAME
-            && g_isPaused == 0 && g_weatherType != 2
+                && g_isPaused == 0 && g_weatherType != 2
 #endif
-        ) {
-            sc[0] = (sc[0] + 0x13) & 0xfff;
-            sc[1] = (sc[1] - 0x22) & 0xfff;
-            sc[2] = (sc[2] + 0x19) & 0xfff;
-            sc[3] = (sc[3] - 0x2A) & 0xfff;
-            sc[4] = (sc[4] + 0x1B) & 0xfff;
-        }
-        int32_t sA = sc[0], sB = sc[1], sC = sc[2], sD = sc[3], sE = sc[4];
-        int16_t nx[37] = {}, ny[37] = {};
-        for (int f = 0; f < 8; f++) {
-            const int32_t amp = 128 * (2 + f) / 10;
-            for (int sp = 0; sp < 4; sp++) {
-                sA = (sA + 0x190) & 0xfff;
-                sB = (sB - 0x385) & 0xfff;
-                sC = (sC + 0x58D) & 0xfff;
-                const int32_t v1 = kSin[((sA << 2) + (sB << 1) + sC * 3) & 0xfff] / 2048;
-                sD = (sD - 0x4B) & 0xfff;
-                sE = (sE + 0x1EA) & 0xfff;
-                const int32_t v2 = kSin[((sE << 2) + sD) & 0xfff] / 2048;
-                const int idx = (f + 1) * 4 + sp + 1;
-                ny[idx] = (int16_t)((v1 * amp) >> 8); /* x displacement (the game's noiseY) */
-                nx[idx] = (int16_t)((v2 * amp) >> 8); /* y displacement (noiseX) */
+            ) {
+                sc[0] = (sc[0] + 0x13) & 0xfff;
+                sc[1] = (sc[1] - 0x22) & 0xfff;
+                sc[2] = (sc[2] + 0x19) & 0xfff;
+                sc[3] = (sc[3] - 0x2A) & 0xfff;
+                sc[4] = (sc[4] + 0x1B) & 0xfff;
             }
+            int32_t sA = sc[0], sB = sc[1], sC = sc[2], sD = sc[3], sE = sc[4];
+            s_nx[0] = s_ny[0] = s_nx[1] = s_ny[1] = s_nx[2] = s_ny[2] = s_nx[3] = s_ny[3] = s_nx[4] = s_ny[4] = 0;
+            for (int f = 0; f < 8; f++) {
+                const int32_t amp = 128 * (2 + f) / 10;
+                for (int sp = 0; sp < 4; sp++) {
+                    sA = (sA + 0x190) & 0xfff;
+                    sB = (sB - 0x385) & 0xfff;
+                    sC = (sC + 0x58D) & 0xfff;
+                    const int32_t v1 = kSin[((sA << 2) + (sB << 1) + sC * 3) & 0xfff] / 2048;
+                    sD = (sD - 0x4B) & 0xfff;
+                    sE = (sE + 0x1EA) & 0xfff;
+                    const int32_t v2 = kSin[((sE << 2) + sD) & 0xfff] / 2048;
+                    const int idx = (f + 1) * 4 + sp + 1;
+                    s_ny[idx] = (int16_t)((v1 * amp) >> 8); /* x displacement (the game's noiseY) */
+                    s_nx[idx] = (int16_t)((v2 * amp) >> 8); /* y displacement (noiseX) */
+                }
+            }
+            s_waterBuilt = true;
         }
+        const int16_t *const nx = s_nx, *const ny = s_ny;
         /* bottom fill: from the lowest reach of row 7's bottom corners to the view's bottom */
         int fillTop = horizon + 8 * kRowH;
         int mn = nx[29];

@@ -37,7 +37,7 @@
 #endif
 extern "C" unsigned sr_courseTexAnim(uint32_t *words, unsigned room); /* P12b: game/sr_course.c */
 extern "C" void sr_courseDoors(void);                                  /* P12c: game/sr_course.c */
-extern "C" int g_numHumans, g_viewportIndex;                           /* P15b: split-screen mode */
+extern "C" int g_numHumans, g_viewportIndex, g_trackId;                /* P15b: split-screen mode & D68 course table */
 #include "audio/sr_sound.h"
 #include "render/envmap.hh"
 #if SR_TEST
@@ -542,9 +542,31 @@ void DemoScene::frame() {
             constexpr unsigned kOverlayReserve = 640u;
             const unsigned avail = kPrimWordsHere - kOverlayReserve;
             unsigned used = 0;
+            const SplitLook &lk = kSplitLook[(g_trackId >= 1 && g_trackId <= 5) ? g_trackId : 0];
             for (unsigned vp = 0; vp < 2; vp++) {
                 ViewCfg vc = {};
+                vc.farPct = lk.farPct;
+                vc.flatPct = lk.flatPct;
+                vc.lodPct = lk.lodPct;
+                vc.impPct = lk.impPct;
+                vc.waterRows = lk.waterRows;
+                vc.skySimple = lk.skySimple;
+                vc.racerMid = lk.racerMid;
+                vc.racerMidCut = lk.racerMidCut;
+                vc.precipStep = lk.precipStep;
+                vc.nearShadows = lk.nearShadows;
+                if (g_viewportIndex == 0 && g_trackId != 5) {
+                    /* Horizontal split (full 320px width) is ~50 lines heavier than vertical; tighten far & levers so
+                     * both orientations pass WP3 without penalizing vertical split. */
+                    vc.farPct = vc.farPct > 30 ? (uint8_t)(vc.farPct - 6) : (uint8_t)(vc.farPct > 24 ? vc.farPct - 4 : vc.farPct);
+                    vc.flatPct = 25;
+                    vc.lodPct = 10;
+                    if (vc.impPct) vc.impPct = 20;
+                    vc.waterRows = 2;
+                    vc.nearShadows = 2;
+                }
 #if SR_TEST
+                if (g_srFarPct != 60) vc.farPct = (uint8_t)g_srFarPct;
                 if (g_srPrecipStep) vc.precipStep = (uint8_t)g_srPrecipStep;
                 if (g_srNearShadows) vc.nearShadows = (uint8_t)g_srNearShadows;
                 if (g_srSkySimple) vc.skySimple = (uint8_t)g_srSkySimple;
