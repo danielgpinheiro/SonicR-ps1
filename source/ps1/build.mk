@@ -109,8 +109,10 @@ endif
 # the racers, the objects, the HUD): the I-cache is 4 KiB direct mapped, and with these files anywhere in the list an
 # edit to an unrelated file moved them (Regal Ruin's world +14 lines for a change in the racers and objects alone)
 # P16 0.2: render/hot_begin.S and hot_end.S put the block on 4 KiB boundaries (kept by -u through --gc-sections)
+ifneq ($(filter game gametest gamedbg gametestdbg,$(KIND)),)
 SRCS += render/hot_begin.S render/hot_end.S
 LDFLAGS += -Wl,-u,sr_hot_begin -Wl,-u,sr_hot_end
+endif
 SR_FIRST := render/hot_begin.S render/world.cpp render/hot.S game/racers.c render/racers.cpp game/objects.c \
             render/objects.cpp game/hud.c render/hud.cpp render/hot_end.S
 SRCS := $(foreach f,$(SR_FIRST),$(filter $(f),$(SRCS))) $(filter-out $(SR_FIRST),$(SRCS))

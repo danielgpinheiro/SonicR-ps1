@@ -117,6 +117,7 @@ volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
 
 namespace sr {
 
+#if SR_GAME
 namespace {
 /* P16 phase 1: the racers' pass (sr_racersFrame + drawRacers), run on the scratchpad stack by sr_spCall */
 struct RacersPass {
@@ -148,6 +149,7 @@ uint32_t objectsPass(void *v)
     return 0;
 }
 }  // namespace
+#endif
 
 namespace {
 

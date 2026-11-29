@@ -39,6 +39,7 @@
 
 #include "../pack.hh"
 #include "../platform/arena.hh"
+#include "spcall.h"
 
 #include <psyqo/alloc.h>
 #include <psyqo/fixed-point.hh>
@@ -2070,6 +2071,12 @@ void World::setSkyStats(unsigned x, unsigned y, unsigned clutX, unsigned clutY, 
  * the flat fill below them. Horizon and scroll from the view matrix: BuildViewMatrix puts (cos h, 0, sin h) in the
  * x row and (cos e, sin e) in the y and z rows' middle, so horizon = 120 + 256 tan e and the panorama heading is
  * h. Returns the primitives. */
+uint32_t World::backdropOnSp(void *args) {
+    struct BackArgs { World *self; const Camera *cam; WorldCtx *w; };
+    BackArgs &a = *static_cast<BackArgs *>(args);
+    return a.self->drawBackdrop(*a.cam, *a.w);
+}
+
 unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
     Ctx &x = w.c;
     const int16_t *m = cam.m;
@@ -2674,7 +2681,14 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     const unsigned slowBefore = x.near + x.big + x.split, cellsBefore = x.cells;
     const unsigned gridBlocks = m_grid ? drawGrid(cam, w) : 0;
     x.otLast = buckets - 1;
-    const unsigned backPrims = m_sky ? drawBackdrop(cam, w) : 0;
+    /* P16 phase 1: the backdrop's stack on the scratchpad (render/spcall.h): it uses no vertex array, only s_wctx */
+    struct BackArgs { World *self; const Camera *cam; WorldCtx *w; } backArgs{this, &cam, &w};
+    sr_spGuardSet();
+#ifndef SR_SP_BACKDROP
+#define SR_SP_BACKDROP 1
+#endif
+    const unsigned backPrims = !m_sky ? 0 : SR_SP_BACKDROP ? sr_spCall(backdropOnSp, &backArgs) : drawBackdrop(cam, w);
+    sr_spGuardCheck("backdrop");
     x.otLast = buckets - 2;
     const unsigned gridSlow = x.near + x.big + x.split - slowBefore, gridCells = x.cells - cellsBefore;
 #if SR_PERF
