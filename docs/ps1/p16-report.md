@@ -380,6 +380,12 @@ At the median **14 of 15 rows pass** (round 4: 11); only Regal Ruin clear is ove
 every row (round 4: 581–715). Next in the plan: the racer pass in assembly (the 95th's racers reach 147), the clip
 path in assembly, exact logic work (`UpdateRaceObjects`' ring scan, `FindNearestWaypoint`), then the console reading.
 
+**DEV disc for the console (2026-11-29):** `gamedbg` (debug overlay), port `f4c2d773` (round 6: every row at or
+under 526 at the median on the record), `MUSIC=full`, in `~/Files/Sonic R PS1 DEV (f4c2d773)/` (`SonicR.bin` +
+`.cue`, `SHA256SUMS`). Sectors 0–11 carry `data/LICENSE.DAT` (subheaders and user data equal); it boots through
+SCPH-101 with the full BIOS intro to the attract race (24,100 frames: `ds_boot.sh` 9 checks pass, 0 fail, the
+emulator never frontmost). It replaces `1e8c1812` for the console test; the hardware checklist stays NOT RUN.
+
 ## WP3 — long runs and robustness (queued behind the host)
 
 Planned, not run: the attract soak (30 minutes, the strip's marks), the disc read error injection, the pad/card
