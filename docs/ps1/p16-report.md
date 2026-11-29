@@ -578,3 +578,43 @@ same decisions and arithmetic in the same order.
 - **Code layout inside the hot block:** not measurable on the timing of record. DuckStation's paced record has no
   I-cache model: P05's lesson, and why round 6's `.text.hot` measured 0. An order chosen from the profile could only
   show on the console (`docs/ps1/hardware-checklist.md`), so it waits for the console results.
+
+
+### Round 7 (2026-11-29): the sweep at `0ad601f`
+
+`SR_SWEEP_TIMES=0 tools/ps1/full_sweep.sh`, paced on DuckStation SCPH-101; all 15 traces PASS and the twin PASSes.
+
+- **What changed since round 6:** the clip path and the racers' limbs in assembly. Logic, objects and the HUD are as
+  before.
+- **Median:** every row is at or under 526, as in round 6, and each is 4–13 lines lower.
+- **95th:** down 7–24 lines on every row. Four rows are at or under 526: course 4 clear 511, and course 5 at 506 in all
+  three conditions. Regal Ruin clear is the heaviest, at 503 / 603.
+- **Late frames** (CPU or GPU alone over 526) drop on every row; Ruin clear went from 1,469 to 1,177 of 3,390.
+
+| Course | Weather | racers (round 6 → 7) | CPU round 6 | CPU round 7 | late frames |
+|---:|---|---|---|---|---:|
+| 1 | clear | 34 (41) → 27 (33) | 458 (556) | 447 (543) | 316/2891 |
+| 1 | rain | 39 (75) → 31 (61) | 401 (554) | 395 (539) | 224/3390 |
+| 1 | snow | 40 (77) → 32 (64) | 463 (575) | 453 (561) | 798/3390 |
+| 2 | clear | 34 (140) → 27 (118) | 434 (567) | 423 (543) | 250/3390 |
+| 2 | rain | 40 (105) → 32 (87) | 450 (565) | 441 (547) | 290/3390 |
+| 2 | snow | 40 (84) → 32 (70) | 392 (572) | 381 (558) | 282/3390 |
+| 3 | clear | 50 (147) → 41 (123) | 516 (625) | 503 (603) | 1177/3390 |
+| 3 | rain | 40 (134) → 32 (114) | 472 (622) | 464 (602) | 728/3390 |
+| 3 | snow | 40 (84) → 32 (71) | 492 (588) | 480 (572) | 665/3390 |
+| 4 | clear | 33 (65) → 26 (54) | 338 (522) | 334 (511) | 125/3390 |
+| 4 | rain | 33 (66) → 26 (54) | 464 (591) | 458 (581) | 703/3390 |
+| 4 | snow | 32 (38) → 26 (31) | 464 (584) | 456 (577) | 685/2971 |
+| 5 | clear | 32 (92) → 26 (75) | 428 (524) | 417 (506) | 89/3390 |
+| 5 | rain | 32 (92) → 26 (75) | 428 (525) | 416 (506) | 88/3390 |
+| 5 | snow | 32 (92) → 26 (75) | 428 (525) | 416 (506) | 88/3390 |
+
+`make dist` OK. **DEV disc for the console:**
+
+- **Build:** `gamedbg` (the debug overlay), port `0ad601fb`, `MUSIC=full`.
+- **Where:** `~/Files/Sonic R PS1 DEV (0ad601fb)/` (`SonicR.bin` + `.cue`, `SHA256SUMS`).
+- **License:** sectors 0–11 carry `data/LICENSE.DAT` (subheaders and user data equal).
+- **Boot:** through SCPH-101 with the full BIOS intro (24,100 frames: `ds_boot.sh` 9 checks pass, 0 fail, the
+  emulator never frontmost).
+
+It replaces `f4c2d773` for the console test; the hardware checklist stays NOT RUN.
