@@ -121,6 +121,11 @@ volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
 extern "C" {
 int g_srFrameskip = 0;
 }
+#if SR_TEST
+/* P16 round 7 (step D2, tools/ps1/racers_ab.sh): the racers' primitive words of every race frame folded into one
+ * word (with the frames, the words and the face counters), the same in the assembly and the C reference builds */
+volatile uint32_t g_srRacerAb[6];
+#endif
 volatile uint32_t g_srSkipped = 0; /* game ticks whose frame was not drawn (Frameskip) */
 extern volatile uint32_t g_srDrawReady; /* game/draw_frame.cpp */
 #endif
@@ -510,6 +515,30 @@ void DemoScene::frame() {
         }
         const unsigned racerWords = g_srWorld[kWdWords];
         const uint16_t t2 = lines();
+#if SR_TEST
+        if (g_srPaced == 2) { /* racers_ab.sh's paced run (inside the objects' window: never in a timed one) */
+            /* [0] every word; [4] the verdict: the same with each link made relative to the buffer (outside it:
+             * 0xffffff), since s_prims's address differs between the two builds' .bss; [5] the world's words */
+            const uint32_t *pw = s_prims[parity];
+            const uint32_t lo = (uint32_t)pw & 0xffffff, hi = (uint32_t)(pw + kPrimWordsHere) & 0xffffff;
+            uint32_t h = g_srRacerAb[0], h2 = g_srRacerAb[4];
+            unsigned next = worldWords;
+            for (unsigned i = worldWords; i < racerWords; i++) {
+                uint32_t w = pw[i];
+                h = (h ^ w) * 16777619u;
+                if (i == next) {
+                    const uint32_t l = w & 0xffffff;
+                    next = i + 1 + (w >> 24);
+                    w = (w & 0xff000000u) | (l >= lo && l < hi ? l - lo : 0xffffffu);
+                }
+                h2 = (h2 ^ w) * 16777619u;
+            }
+            h = (h ^ g_srRacerStats[1]) * 16777619u;
+            g_srRacerAb[0] = h, g_srRacerAb[1] = g_srRacerAb[1] + 1, g_srRacerAb[2] = g_srRacerAb[2] + (racerWords - worldWords);
+            g_srRacerAb[3] = g_srRacerAb[3] + g_srRacerStats[1];
+            g_srRacerAb[4] = h2, g_srRacerAb[5] = g_srRacerAb[5] + worldWords;
+        }
+#endif
         {
             /* P08 WP4: rings, ring chasers, collect effects, pickup shadows, footprints */
             RacersPass op{ot.m_table + 1, s_prims[parity], prim3d, cam.far8};

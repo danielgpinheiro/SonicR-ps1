@@ -10,6 +10,8 @@
  */
 #include "render/racers.hh"
 
+#include <stddef.h>
+
 #include "psyqo/gte-kernels.hh"
 #include "psyqo/gte-registers.hh"
 
@@ -29,19 +31,23 @@ constexpr unsigned kMaxVerts = 470; /* Egg Robo has 467 */
 constexpr uint32_t kTpage[2] = {(320 / 64) | (1 << 4) | (1 << 7), (448 / 64) | (1 << 4) | (1 << 7)};
 constexpr uint32_t kClut[2] = {509u << 6, 510u << 6};
 
+uint32_t s_rgb[kMaxVerts];
+#if !RACERS_ASM
 uint32_t s_xy[kMaxVerts + 3];
 int32_t s_z[kMaxVerts + 3];
-uint32_t s_rgb[kMaxVerts];
 /* per vertex after RTPT: which tests it fails, so a face takes one AND (all corners: far, off one edge) and one OR
  * (any corner: near, outside the box where no face can be too big) instead of the tests on every corner */
 uint8_t s_code[kMaxVerts + 3];
+#endif
 enum : uint8_t { kFar = 1, kLeft = 2, kRight = 4, kTop = 8, kBottom = 16, kNear = 32, kUnsafe = 64 };
 /* the course tint as tables (UpdateVertexLightingPhase: 5-bit channel -> 8 bits + tint, clamped, halved) */
 uint32_t s_tint[3][32];
 int s_tintKey = -1;
 
+#if !RACERS_ASM
 inline int sx(uint32_t xy) { return (int16_t)(xy & 0xffff); }
 inline int sy(uint32_t xy) { return (int32_t)xy >> 16; }
+#endif
 
 void setLimb(const SrRacerLimb &L) {
     auto pair = [](int32_t lo, int32_t hi) { return (uint32_t)(lo & 0xffff) | ((uint32_t)hi << 16); };
@@ -55,6 +61,7 @@ void setLimb(const SrRacerLimb &L) {
     psyqo::GTE::write<Register::TRZ, Unsafe>((uint32_t)L.t[2]);
 }
 
+#if !RACERS_ASM
 /* RTPT over n 8-byte vertices (VXY = word 0, VZ = low half of word 1) into xy / z. Reads up to two vertices past the
  * end (inside the pack: the lighting section follows). */
 void transform(const SrCharVertex *v, unsigned n, uint32_t *xy, int32_t *z) {
@@ -81,10 +88,13 @@ void transform(const SrCharVertex *v, unsigned n, uint32_t *xy, int32_t *z) {
     }
 }
 
+#endif
+
 /* the tinted lighting byte as the GPU colour (P09): the PC draws texel + colour - 1/2 (ADD_SIGNED), the GPU
  * texel x colour / 128, so 128 = the texel as it is in both (docs/ps1/look.md) */
 inline uint32_t gpuColour(uint32_t w) { return ((w & 31) << 3) | ((w & 0x3e0) << 6) | ((w & 0x7c00) << 9); }
 
+#if !RACERS_ASM
 void codes(unsigned first, unsigned n, int32_t farSz) {
     for (unsigned i = first; i < first + n; i++) {
         const uint32_t xy = s_xy[i];
@@ -116,6 +126,8 @@ __attribute__((noinline)) bool tooBig(uint32_t a, uint32_t b, uint32_t c) {
     return x1 - x0 > 1023 || y1 - y0 > 511 || x1 < 0 || y1 < 0 || x0 > 319 || y0 > 239;
 }
 
+#endif
+
 struct FaceCtx {
     uint32_t *q, *qEnd;
     psyqo::Fragments::ChainEntry *ot;
@@ -126,6 +138,7 @@ struct FaceCtx {
 
 constexpr uint32_t kClutHi[2] = {kClut[0] << 16, kClut[1] << 16}, kTpageHi[2] = {kTpage[0] << 16, kTpage[1] << 16};
 
+#if !RACERS_ASM
 /* A limb's faces (RenderCharacterD3D's rules, see the top). A face is five words (pack sections are 4-aligned,
  * pack_core.c): v0 | v1 << 16, v2 | v3 << 16, the four uv pairs (u | t << 8, the GPU's own halfword) two a word,
  * then page | flags << 8. */
@@ -213,8 +226,42 @@ __attribute__((noinline)) void limbFaces(const SrCharFace *f, unsigned n, FaceCt
     cx.q = q;
     cx.faces += faces, cx.out += out, cx.full += full;
 }
+#endif
+
+#if RACERS_ASM
+/* P16 round 7 (step D2): render/racers_hot.S does transform + codes + limbFaces for one limb with each vertex as
+ * one 8-byte record {sxy, sz << 10 | code}, in the scratchpad when the limb fits below the pass's stack (the pass
+ * runs on the scratchpad stack, render/spcall.h), else in s_rec */
+struct LimbArgs {
+    const SrCharVertex *verts;
+    unsigned nv;
+    const SrCharFace *faces;
+    unsigned nf;
+    uint32_t *rec;
+    const uint32_t *rgb;
+    uint32_t *q, *qEnd;
+    psyqo::Fragments::ChainEntry *ot;
+    int32_t last, nmirror;
+    unsigned shift10;
+    int32_t far;
+    unsigned faces_n, out_n, full_n;
+    unsigned vfirst;
+};
+static_assert(offsetof(LimbArgs, rec) == 16 && offsetof(LimbArgs, q) == 24 && offsetof(LimbArgs, ot) == 32 &&
+                  offsetof(LimbArgs, nmirror) == 40 && offsetof(LimbArgs, far) == 48 && offsetof(LimbArgs, full_n) == 60 &&
+                  offsetof(LimbArgs, vfirst) == 64,
+              "LimbArgs: racers_hot.S's LA_* offsets");
+static_assert(kTpage[0] == 0x95 && kTpage[1] == 0x97 && kClut[0] == 0x7f40 && kClut[1] == 0x7f80,
+              "racers_hot.S builds the clut / tpage halves from these");
+uint32_t s_rec[2 * (kMaxVerts + 3)];
+constexpr uint32_t kSpRec = 0x1F8000C0u; /* above render/spcall.h's floor word */
+#endif
 
 }  // namespace
+
+#if RACERS_ASM
+extern "C" void sr_racerLimb(LimbArgs *a);
+#endif
 
 unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *ot, unsigned buckets,
                     uint32_t *prims, unsigned words, int32_t farSz, unsigned otShift) {
@@ -222,6 +269,15 @@ unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *o
     fc.q = prims, fc.qEnd = prims + words, fc.ot = ot, fc.last = (int32_t)buckets - 1;
     fc.faces = fc.out = fc.full = 0;
     fc.shift = otShift;
+#if RACERS_ASM
+    LimbArgs la;
+    la.rgb = s_rgb, la.q = prims, la.qEnd = prims + words, la.ot = ot, la.last = (int32_t)buckets - 1;
+    la.shift10 = otShift + 10, la.far = farSz, la.faces_n = la.out_n = la.full_n = 0;
+    /* records in the scratchpad: from kSpRec to below sr_racerLimb's 48-byte frame, when this pass's stack is there */
+    uint32_t sp;
+    __asm__("move %0, $sp" : "=r"(sp));
+    const unsigned spRecs = sp > kSpRec + 48 && sp <= 0x1F800400u ? (sp - 48 - kSpRec) / 8 : 0;
+#endif
     for (int r = 0; r < n; r++) {
         const SrRacerDraw &rd = d[r];
         fc.mirror = rd.mirror ? -1 : 0;
@@ -256,11 +312,22 @@ unsigned drawRacers(const SrRacerDraw *d, int n, psyqo::Fragments::ChainEntry *o
                 uint32_t *o = s_rgb + L.vfirst;
                 for (unsigned i = 0; i < L.vcount; i++) o[i] = gpuColour(lt[i]);
             }
+#if RACERS_ASM
+            la.verts = m.verts + L.vfirst, la.nv = L.vcount, la.faces = m.faces + L.ffirst, la.nf = L.fcount;
+            la.vfirst = L.vfirst, la.nmirror = ~fc.mirror;
+            /* the transform writes whole threes: up to two records past the limb */
+            la.rec = L.vcount + 2 <= spRecs ? reinterpret_cast<uint32_t *>(kSpRec) : s_rec;
+            sr_racerLimb(&la);
+#else
             transform(m.verts + L.vfirst, L.vcount, s_xy + L.vfirst, s_z + L.vfirst);
             codes(L.vfirst, L.vcount, farSz);
             limbFaces(m.faces + L.ffirst, L.fcount, fc);
+#endif
         }
     }
+#if RACERS_ASM
+    fc.q = la.q, fc.faces = la.faces_n, fc.out = la.out_n, fc.full = la.full_n;
+#endif
     g_srRacerStats[0] = (uint32_t)n;
     g_srRacerStats[1] = fc.faces;
     g_srRacerStats[2] = g_srRacerStats[2] + fc.out;

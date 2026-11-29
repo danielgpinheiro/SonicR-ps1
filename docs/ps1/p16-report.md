@@ -526,3 +526,35 @@ and a projection's two halves stay in registers.
 
   The course-1 lap bench (`world_sweep.sh`): clip 38 / 62 / 96 → 31 / 51 / 78 lines (its C side also carries the PERF
   cycle counters). Ruin's 95th CPU frames are the racers' (95th 147 lines), the next step.
+
+### Round 7: the racers' limbs in assembly (speed plan phase 2b)
+
+`render/racers_hot.S` `sr_racerLimb` does one limb's `transform`, `codes` and `limbFaces` (racers.cpp) with the
+same decisions and arithmetic in the same order.
+
+- **What it saves:**
+  - Each vertex becomes one 8-byte record `{sxy, sz << 10 | code}`. It is written once, straight from the GTE's
+    registers, and the codes are worked out while the next RTPT runs. The C path wrote xy and z to RAM, read them
+    back for the codes, then read three or four of each again per face.
+  - The records go in the scratchpad when the limb fits below the pass's stack: from `0x1F8000C0` up to the stack
+    pointer minus the routine's 48-byte frame, which is about 70 records. Faces reference only their own limb's
+    vertices, and limbs of up to 72 vertices hold about 70 % of the faces; a larger limb's records go in RAM
+    (`s_rec`).
+  - With `sz << 10 | code`, the AND / OR code tests are one instruction each. A face's depth is its records' words
+    summed `>> (shift + 10)`: the codes add up to less than 1,024, so the result equals the C sum.
+  - Back faces are tested with NCLIP (MAC0 = −cross).
+- **Switch:** `RACERS_ASM` (default 1); `RACERS_ASM=0` builds racers.cpp's C reference.
+- **A/B:** `tools/ps1/racers_ab.sh`.
+  - Each log runs paced (`SR_PACED=2`) on both builds. The test kind folds every race frame's racer primitive words
+    into `g_srRacerAb` (links relative to the buffer, because `s_prims` moves in `.bss` between the builds), with the
+    frame, word and face counts and the world's words.
+  - Result: IDENTICAL on 14 logs (courses 1–5, rain, reverse, tag, balloon, replay, characters 0 / 3 / 5 / 8), and
+    their traces PASS.
+- **Measured** (paced DuckStation record, `RACERS_ASM=0` → 1):
+
+  | Row | racers median / 95th / worst |
+  |---|---|
+  | Ruin clear | 50 / 147 / 206 → 41 / 122 / 170 |
+  | Course 1 clear | 34 / 41 / 219 → 27 / 33 / 182 |
+
+  Logic and world are unchanged.

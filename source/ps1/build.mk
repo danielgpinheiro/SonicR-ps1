@@ -55,6 +55,12 @@ SRCS += $(GAME_WRAPS) \
         game/racers.c render/racers.cpp game/objects.c render/objects.cpp game/hud.c render/hud.cpp game/front.c render/front.cpp render/weather.cpp render/envmap.cpp \
         audio/spu.cpp audio/sound.cpp audio/cdda.cpp audio/sound_io.c \
         libc/sr_stdio.c libc/sr_stdlib.c libc/sr_math.c ui/overlay.c ui/loading.cpp
+# P16 round 7 (step D2): the racers' limbs in assembly (render/racers_hot.S); RACERS_ASM=0 builds racers.cpp's C
+# reference (tools/ps1/racers_ab.sh compares the two)
+RACERS_ASM ?= 1
+ifeq ($(RACERS_ASM),1)
+SRCS += render/racers_hot.S
+endif
 
 LDFLAGS += -Wl,--wrap=_ZN5psyqo10MemoryCard10readSectorENS0_4PortEtPvON5eastl8functionIFvNS0_5ErrorEEEE
 LDFLAGS += -Wl,--wrap=_ZN5psyqo10MemoryCard11writeSectorENS0_4PortEtPKvON5eastl8functionIFvNS0_5ErrorEEEE
@@ -119,7 +125,8 @@ endif
 # vertical blank 1, into the OpenBIOS shell's code at that address. Pokes now wait for the EXE to be in RAM.)
 SRCS += render/hot_begin.S render/hot_end.S
 LDFLAGS += -Wl,-u,sr_hot_begin -Wl,-u,sr_hot_end
-SR_FIRST := render/hot_begin.S render/world.cpp render/hot.S render/clip.S game/racers.c render/racers.cpp game/objects.c \
+SR_FIRST := render/hot_begin.S render/world.cpp render/hot.S render/clip.S game/racers.c render/racers.cpp render/racers_hot.S \
+            game/objects.c \
             render/objects.cpp game/hud.c render/hud.cpp render/hot_end.S
 SRCS := $(foreach f,$(SR_FIRST),$(filter $(f),$(SRCS))) $(filter-out $(SR_FIRST),$(SRCS))
 
@@ -147,7 +154,7 @@ SR_HOT_OBJS = sr_imath.o game/objects.o render/racers.o render/objects.o render/
               game_src/src_race_update.o game_src/src_track_surface_ai.o game_src/src_ground_collision.o \
               game_src/src_player_movement.o
 $(SR_HOT_OBJS): CPPFLAGS += -O2
-CPPFLAGS += -DWORLD_ASM=$(WORLD_ASM) -DCLIP_ASM=$(CLIP_ASM)
+CPPFLAGS += -DWORLD_ASM=$(WORLD_ASM) -DCLIP_ASM=$(CLIP_ASM) -DRACERS_ASM=$(if $(RACERS_ASM),$(RACERS_ASM),0)
 
 # Stock console: 2 MiB.
 LDFLAGS += -Wl,--defsym,RAM_SIZE=2M

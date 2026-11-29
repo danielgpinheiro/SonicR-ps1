@@ -406,7 +406,8 @@ int sr_testMain(int argc, char *argv[])
         if (ring[0] == '3') g_srPcWant = 1; /* ps1_trace.sh --prof-fiber: the game's fiber outside race ticks (loads, menus) */
         sr_pcSamplerInstall();
     }
-    if (readSmall("SRTEST/PACED.TXT", ring, sizeof(ring)) >= 0) g_srPaced = 1; /* P08 WP7: tools/ps1/ps1_perf.sh */
+    /* P08 WP7: tools/ps1/ps1_perf.sh; "2" = paced with the racers' A/B hash (tools/ps1/racers_ab.sh, P16 round 7) */
+    if (readSmall("SRTEST/PACED.TXT", ring, sizeof(ring)) >= 0) g_srPaced = ring[0] == '2' ? 2 : 1;
     {
         /* P08 WP7 (ps1_perf.sh SR_LOOK="far flat imp [water [lod]]"): the world's look switches for a measurement run
          * (docs/ps1/renderer.md; 0 keeps a switch's default; water = the water's rows, P09 WP3; lod = the share of the
