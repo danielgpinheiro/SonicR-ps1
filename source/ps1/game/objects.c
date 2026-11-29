@@ -198,7 +198,8 @@ static int gateTrail(int pi, const Player *pl, int farDepth8, struct SrQuad *out
     const int step = 100 / cnt, far8 = g_farClipDepth << 3;
     const char *h = g_gateHistoryBuf + pi * 0x800;
     /* per history entry: the point (a) and the point raised by remaining + 1 (b), screen and depth; ok when in view */
-    int sx[17][2], sy[17][2], cz[17][2], ok[17][2];
+    /* static (P16 phase 1): the objects pass runs on the scratchpad stack (render/spcall.h), 824 bytes */
+    static int sx[17][2], sy[17][2], cz[17][2], ok[17][2];
     int remaining = 100;
     for (int k = 0; k <= cnt; k++, h += 0x80) {
         const int dx = *(const int *)(h + 0x14) - g_camIntX, dy = *(const int *)(h + 0x18) - g_camIntY,
@@ -430,7 +431,7 @@ static int gradPieces(int farDepth8, struct SrQuad *out, int max, struct SrObjSt
     for (uint32_t f = 0; f + 3 <= ng; f += 3) {
         if (g[f].deco >= nd) continue;
         const struct SrDeco *d = &dd[g[f].deco];
-        struct GradPt tri[3];
+        static struct GradPt tri[3]; /* static: the pass's stack is on the scratchpad (P16 phase 1) */
         int ok = 1;
         for (int k = 0; k < 3; k++) {
             const struct SrGradVert *e = &g[f + k];
@@ -449,7 +450,7 @@ static int gradPieces(int farDepth8, struct SrQuad *out, int max, struct SrObjSt
         int umin = tri[0].u, umax = tri[0].u;
         for (int k = 1; k < 3; k++) umin = tri[k].u < umin ? tri[k].u : umin, umax = tri[k].u > umax ? tri[k].u : umax;
         for (int a = umin & ~255; a < umax && n < max && piece < SR_GRAD_PIECES; a += 256) {
-            struct GradPt p1[6], p2[8];
+            static struct GradPt p1[6], p2[8];
             int m = gradClip(tri, 3, a, 1, p1);
             m = gradClip(p1, m, a + 256, 0, p2);
             if (m < 3) continue;

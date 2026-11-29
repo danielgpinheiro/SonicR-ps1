@@ -135,6 +135,18 @@ uint32_t racersPass(void *v)
         g_srWorld[kWdWords] = at + drawRacers(racers, nr, p.ot, kOtBuckets, p.prims + at, p.prim3d - at, p.far8 * 4);
     return 0;
 }
+/* P08 WP4 rings, ring chasers, collect effects, pickup shadows, footprints; same stack (P16 phase 1) */
+uint32_t objectsPass(void *v)
+{
+    RacersPass &p = *static_cast<RacersPass *>(v);
+    static SrQuad bills[384]; /* P09: + the 128 precipitation particles */
+    SrObjStats st;
+    const int nb = sr_objectsFrame(bills, 384, p.far8, &st);
+    const unsigned at = g_srWorld[kWdWords];
+    if (nb > 0 && at < p.prim3d)
+        g_srWorld[kWdWords] = at + drawQuads(bills, nb, st, p.ot, kOtBuckets, p.prims + at, p.prim3d - at);
+    return 0;
+}
 }  // namespace
 
 namespace {
@@ -456,13 +468,10 @@ void DemoScene::frame() {
         const uint16_t t2 = lines();
         {
             /* P08 WP4: rings, ring chasers, collect effects, pickup shadows, footprints */
-            static SrQuad bills[384]; /* P09: + the 128 precipitation particles */
-            SrObjStats st;
-            const int nb = sr_objectsFrame(bills, 384, cam.far8, &st);
-            const unsigned at = g_srWorld[kWdWords];
-            if (nb > 0 && at < prim3d)
-                g_srWorld[kWdWords] = at + drawQuads(bills, nb, st, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
-                                                     prim3d - at);
+            RacersPass op{ot.m_table + 1, s_prims[parity], prim3d, cam.far8};
+            sr_spGuardSet();
+            sr_spCall(objectsPass, &op);
+            sr_spGuardCheck("objects");
         }
         const uint16_t t3 = lines();
         /* P08 WP5: the HUD (hud_full.c's layout, draw only) in front of everything: the nearest bucket, m_table[1]
