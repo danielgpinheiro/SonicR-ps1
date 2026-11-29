@@ -379,6 +379,8 @@ int LoadGameSettings(void)
 #ifdef SONICR_PS1_CONSOLE
         extern int g_srUiLang;
         if ((unsigned)buf[32] < 5) g_srUiLang = buf[32];
+        extern int g_srFrameskip; /* P16 (plan D64): Options > Graphics > Frameskip; an older file's 0 = Off */
+        g_srFrameskip = buf[33] == 1;
 #endif
         g_difficultyConfig = buf[0];
         g_ghostToggle = buf[1];
@@ -466,6 +468,8 @@ void SaveGameSettings(void)
 #ifdef SONICR_PS1_CONSOLE
     extern int g_srUiLang;
     buf[32] = g_srUiLang;
+    extern int g_srFrameskip;
+    buf[33] = g_srFrameskip;
 #endif
     bswap32_arr(buf, 40);
     FILE *fp = fOpen("SONICR.INF", "wb");

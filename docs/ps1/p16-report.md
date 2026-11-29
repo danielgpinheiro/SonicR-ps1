@@ -460,3 +460,22 @@ and the racer pass (phase 2's assembly half).
 | 5 | clear | 0 | 53 (59) | 261 (340) | 32 (92) | 50 (59) | 27 (29) | 428 (524) | 136 (170) | 5328 (7904) | 162/3390 | 0+0 |
 | 5 | rain | 0 | 53 (59) | 261 (340) | 32 (92) | 50 (59) | 27 (29) | 428 (525) | 136 (170) | 5328 (7904) | 159/3390 | 0+0 |
 | 5 | snow | 0 | 53 (59) | 261 (340) | 32 (92) | 50 (59) | 27 (29) | 428 (525) | 136 (170) | 5328 (7904) | 159/3390 | 0+0 |
+
+### Round 7 (2026-11-29): Options › Graphics › Frameskip (plan D64)
+
+The user asked for a Frameskip option. It is opt-in and **Off by default**; D2's target (30 fps with every frame drawn)
+is unchanged and every measurement runs with it Off.
+
+- **Menu:** item 23 of the Graphics page (the PC's Resolution row, empty on the console) is Frameskip, Left / Right
+  toggles it, the value is the page's own Off / On sprites (`screen_misc.c`, `SONICR_PS1_CONSOLE`).
+- **Label:** `srconv/langlabel.py` builds it from the language's own label letters on OPT01 (ENG FRAMESKIP, FRE SAUT
+  IMAGES, GER FRAMESKIP, ITA SALTO FRAME, SPA SALTO IMAGEN); ENG's condensed letters take explicit columns, its F and P
+  are cut from E and R below the middle bar. The LANGUAGE labels it already built are byte-identical.
+- **Saved:** `SONICR.INF` byte 33 (after the language in 32); an older save reads 0 = Off.
+- **Runtime** (`demo.cpp`): a lag count adds the vertical blanks a race frame took over 2 (capped at 3); at 2 or more
+  the scene resumes the fiber once more in the same frame, so one more logic tick runs and only its picture is drawn.
+  Never during a file wait, a load, or a frame the test harness holds. Test key `SR_FSKIP=1` (`SRTEST/FSKIP.TXT`).
+- **Evidence:** Ruin clear paced with `SR_FSKIP=1`: trace = oracle (4,852 rows), 3,600 drawn frames, 1,241 skipped,
+  **2.001 vertical blanks a tick** (a first version that skipped on every late frame ran 1.675: too fast, replaced).
+  The Graphics page in all five languages beside the PC's (scratch pictures, deleted). Twin PASS; the 36 logs on DuckStation all PASS
+  (Frameskip Off, the default). Not run: a card round trip with the option On (byte 33 is console-only; the logs' save-block check covers the Off default).

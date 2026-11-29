@@ -114,6 +114,16 @@ extern volatile uint32_t g_srCyc[8];
 volatile uint32_t g_srLapSum[sr::kWdCount + 17]; /* + g_srCyc[0..7] */ /* + g_srLoopLines[0..3] */
 #endif
 volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
+#if SR_GAME
+/* P16 (plan D64): Options > Graphics > Frameskip, off by default (the user's option, never the target of record):
+ * when a race frame came late (3+ vertical blanks), the next frame runs one more game tick before it draws, so the
+ * game keeps its speed; at most one tick is skipped a frame, never across a load. Saved in SONICR.INF word 33. */
+extern "C" {
+int g_srFrameskip = 0;
+}
+volatile uint32_t g_srSkipped = 0; /* game ticks whose frame was not drawn (Frameskip) */
+extern volatile uint32_t g_srDrawReady; /* game/draw_frame.cpp */
+#endif
 
 namespace sr {
 
@@ -304,6 +314,38 @@ void DemoScene::frame() {
         m_logicLines = g_srFiberLines - logic0;
         m_sinkLines = g_srSinkLines - sink0;
 #endif
+        /* P16 (D64) Frameskip: the game's time is two vertical blanks a tick. m_lag counts the blanks the shown game
+         * is behind (the last frame's blanks less the two its tick was worth); when this tick made a race frame, no
+         * CD wait is in this frame or a run of them, and the lag reaches a whole tick, one more tick runs now and its
+         * frame is the one drawn. The lag is capped at one tick (at most one skipped a frame: a scene the console
+         * cannot keep up with slows down instead of skipping more) and cleared by anything but a race frame. */
+        const bool raceTick = st == kFiberYielded && g_srDrawReady && !m_loadStart && g_srFiber[2] == m_fileWaits
+#if SR_TEST
+                              && !g_srShotHold
+#endif
+            ;
+        if (!g_srFrameskip || !raceTick) {
+            m_lag = 0;
+        } else {
+            m_lag += vsyncs > 2 ? vsyncs - 2 : 0;
+            if (m_lag > 3) m_lag = 3;
+        }
+        if (g_srFrameskip && raceTick && m_lag >= 2) {
+            m_lag -= 2;
+            g_srSkipped = g_srSkipped + 1;
+#if SR_TEST
+            const uint32_t logic1 = g_srFiberLines;
+#endif
+            st = fiberResume();
+            while (st == kFiberWaitingFile && gpu().getLiveFrameCount() - flip < 2) {
+                gpu().pumpCallbacks();
+                gameVramService(gpu());
+                st = fiberResume();
+            }
+#if SR_TEST
+            m_logicLines += g_srFiberLines - logic1;
+#endif
+        }
         if (st == kFiberDone) g_srGame = 2;
         const uint32_t waits = g_srFiber[2];
         if (waits != m_fileWaits) {

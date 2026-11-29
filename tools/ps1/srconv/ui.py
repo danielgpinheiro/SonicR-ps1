@@ -183,6 +183,8 @@ def src(data, name, lang):
         return pad_page(data, lang)
     if name == "OPT00":
         return lang_page(data, lang)
+    if name == "OPT01":
+        return fskip_page(data, lang)
     if name in LOCAL:
         return C.find(data, f"LOCALISE/{lang}/{LOCAL[name][1]}.RAW")
     if name in DERIVED:
@@ -190,6 +192,18 @@ def src(data, name, lang):
     if name in FREE:
         return C.find(data, FREE[name])
     return C.find(data, PICTURES[name])
+
+
+def fskip_page(data, lang):
+    """OPT01 of a language with item 23's label (Resolution) reading its word for "frameskip" (P16, plan D64:
+    the Graphics page's Frameskip option, langlabel.py)"""
+    pages = {n: open(C.find(data, f"LOCALISE/{lang}/{LOCAL[n][1]}.RAW"), "rb").read() for n in ("OPT00", "OPT01")}
+    out = langlabel.build_frameskip(pages, lang)
+    os.makedirs(DERIVED_DIR, exist_ok=True)
+    path = os.path.join(DERIVED_DIR, f"OPT01_{lang}.RAW")
+    if not os.path.exists(path) or open(path, "rb").read() != out:
+        open(path, "wb").write(out)
+    return path
 
 
 _qcache = {}

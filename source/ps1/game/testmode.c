@@ -437,6 +437,12 @@ int sr_testMain(int argc, char *argv[])
             g_srUiLang = lang[0] - '0';
     }
     {
+        /* P16 (D64, ps1_trace.sh SR_FSKIP=1): Options > Graphics > Frameskip on from boot */
+        extern int g_srFrameskip;
+        static char fskip[4];
+        if (readSmall("SRTEST/FSKIP.TXT", fskip, sizeof(fskip)) > 0 && fskip[0] == '1') g_srFrameskip = 1;
+    }
+    {
         static char shots[160];
         if (readSmall("SRTEST/SHOTS.TXT", shots, sizeof(shots)) > 0)
             for (char *t = shots; *t && s_shots < kMaxShots;) {

@@ -76,6 +76,8 @@ LOG=tests/ps1/inputs/${NAME%%@*}.txt
 [ -n "${SR_LOOK:-}" ] && echo "$SR_LOOK" >"$DIR/LOOK.TXT"
 # P11 WP6: SR_LANG=0..4 (ENG FRE GER ITA SPA) = the front end's language from boot (pictures of each language)
 [ -n "${SR_LANG:-}" ] && echo "$SR_LANG" >"$DIR/LANG.TXT"
+# P16 (plan D64): SR_FSKIP=1 = Options > Graphics > Frameskip on from boot
+[ -n "${SR_FSKIP:-}" ] && echo "$SR_FSKIP" >"$DIR/FSKIP.TXT"
 
 if [ -n "${SR_CARD_TEST:-}" ]; then
     echo "$SR_CARD_TEST" >"$DIR/CARDTEST.TXT"

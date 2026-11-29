@@ -601,6 +601,13 @@ static void OptionsMenuScrollDown(void)
  * DELIBERATE DIVERGENCE — all platforms. */
 static int IsDisabledGraphicsItem(int itemIndex)
 {
+#ifdef SONICR_PS1_CONSOLE
+    /* PS1 (P16, plan D64): item 23 (Resolution on the PC) is the console's Frameskip, off / on (its label from
+     * srconv langlabel.py, the value the page's Off / On; g_srFrameskip, saved in SONICR.INF word 33) */
+    if (itemIndex == 23) {
+        return 0;
+    }
+#endif
     switch (itemIndex) {
         case 23:
         case 24:
@@ -748,6 +755,16 @@ static void DrawOptionItem(int xPos, int itemIndex)
                 value = g_optMusicVolume;
                 break;
             case 15: /* item 23: resolution (packed) */
+#ifdef SONICR_PS1_CONSOLE
+            {
+                extern int g_srFrameskip; /* P16 (D64): Frameskip, drawn as the page's Off / On */
+                value = g_srFrameskip;
+                uvBaseX = 0xC0;
+                uvBaseY = 0xE0;
+                hasValue = 1;
+                break;
+            }
+#endif
                 value = g_optCfg_468;
                 break;
             case 16: /* item 24: color depth */
@@ -1501,6 +1518,24 @@ int OptionsMenuScreen(void)
                         }
                         /* case 14: item 22 — no left/right handler */
                         /* case 15: item 23 — display resolution change (stub for SDL) */
+#ifdef SONICR_PS1_CONSOLE
+                        case 15: { /* P16 (D64): item 23 is Frameskip on the console (0-1) */
+                            extern int g_srFrameskip;
+                            int v = g_srFrameskip + direction;
+                            if (v < 0) {
+                                v = 0;
+                            }
+                            if (v >= 2) {
+                                v = 1;
+                            }
+                            if (v != g_srFrameskip) {
+                                PlaySoundEffect(1, 0, 0);
+                                lastTime = timeGetTime() / 1000;
+                            }
+                            g_srFrameskip = v;
+                            break;
+                        }
+#endif
                         /* case 16: item 24 — color depth change (stub for SDL) */
                         case 17: /* item 25: interlace — software-only, no-op in D3D */
                             break;
