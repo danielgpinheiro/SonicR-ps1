@@ -5,9 +5,11 @@
 
 namespace sr {
 struct Camera;
+struct ViewCfg;
 class World;
 bool gameFrameReady();                              /* a race frame waits: true once, then cleared */
-void gameCamera(Camera &cam, unsigned farPercent);  /* the game's camera this frame */
+void gameCamera(Camera &cam, unsigned farPercent);  /* the game's camera this frame (single player) */
+void gameView(unsigned vp, Camera &cam, ViewCfg &view, unsigned farPercent); /* P15b: viewport vp's camera and rect */
 bool gameWorldBind(World &world);                   /* the loaded course bound (again after each course load) */
 }  // namespace sr
 namespace psyqo {

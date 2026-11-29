@@ -72,6 +72,10 @@ static const PickupShadowItem *const kShTables[] = {0, kShIsland, kShCity, kShRu
 
 #define BILLBOARD_HALF 12
 
+/* P15b WP2: virtual view bounds centered at (160, 120) — [0..319] x [0..239] in single player. */
+static int s_halfW = 160, s_halfH = 120;
+static int s_minX = 0, s_maxX = 319, s_minY = 0, s_maxY = 239;
+
 /* camera space of a game position (x, y, z as the game's billboards pass them) -> 0 when culled */
 static int projectWH(int x, int y, int z, int hw, int hh, int farDepth8, struct SrQuad *o);
 static int project(int x, int y, int z, int half, int farDepth8, struct SrQuad *o)
@@ -85,16 +89,14 @@ static int projectWH(int x, int y, int z, int hw, int hh, int farDepth8, struct 
     const int cz = (int)(((long long)g_viewMtx02 * dx + (long long)g_viewMtx12 * dz + (long long)g_viewMtx22 * dy) >> 12);
     if (cz < 1 || cz > farDepth8) return 0;
     const int cx = (int)(((long long)g_viewMtx00 * dx + (long long)g_viewMtx10 * dz + (long long)g_viewMtx20 * dy) >> 12);
-    /* D63: the screen tests below before the divides, as multiplies (cz > 0; C's division truncates toward zero, so
-     * x0 > 319 <=> 256 (cx - hw) >= 160 cz, x1 < 0 <=> 256 (cx + hw) <= -161 cz, y0 > 239 <=> 256 (cy + hh) <= -120 cz,
-     * y1 < 0 <=> 256 (cy - hh) >= 121 cz): the same quads are kept, most off-screen ones cost no divide */
-    if (256 * (cx - hw) >= 160 * cz || 256 * (cx + hw) <= -161 * cz) return 0;
+    /* D63: the screen tests below before the divides, as multiplies (cz > 0; C's division truncates toward zero) */
+    if (256 * (cx - hw) >= s_halfW * cz || 256 * (cx + hw) <= -(s_halfW + 1) * cz) return 0;
     const int cy = (int)(((long long)g_viewMtx01 * dx + (long long)g_viewMtx11 * dz + (long long)g_viewMtx21 * dy) >> 12);
-    if (256 * (cy + hh) <= -120 * cz || 256 * (cy - hh) >= 121 * cz) return 0;
+    if (256 * (cy + hh) <= -s_halfH * cz || 256 * (cy - hh) >= (s_halfH + 1) * cz) return 0;
     /* 320 x 240: the game's 640 x 480 projection halved (H 256, as the world) */
     const int x0 = 160 + (256 * (cx - hw)) / cz, x1 = 160 + (256 * (cx + hw)) / cz;
     const int y0 = 120 - (256 * (cy + hh)) / cz, y1 = 120 - (256 * (cy - hh)) / cz;
-    if (x0 > 319 || x1 < 0 || y0 > 239 || y1 < 0) return 0;
+    if (x0 > s_maxX || x1 < s_minX || y0 > s_maxY || y1 < s_minY) return 0;
     if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
     o->x[0] = o->x[2] = (int16_t)x0, o->x[1] = o->x[3] = (int16_t)x1;
     o->y[0] = o->y[1] = (int16_t)y0, o->y[2] = o->y[3] = (int16_t)y1;
@@ -127,7 +129,7 @@ static int groundQuad(const int *v, int step, int bias, int farDepth8, struct Sr
     const int cross = (sy[0] - sy[1]) * (sx[2] - sx[1]) - (sx[0] - sx[1]) * (sy[2] - sy[1]);
     if (g_mirrorMode ? cross > 0 : cross < 0) return 0;
     int l = 0, r = 0, t = 0, b = 0;
-    for (int k = 0; k < 4; k++) l += sx[k] < 0, r += sx[k] > 319, t += sy[k] < 0, b += sy[k] > 239;
+    for (int k = 0; k < 4; k++) l += sx[k] < s_minX, r += sx[k] > s_maxX, t += sy[k] < s_minY, b += sy[k] > s_maxY;
     if (l == 4 || r == 4 || t == 4 || b == 4) return 0;
     int x0 = sx[0], x1 = sx[0], y0 = sy[0], y1 = sy[0];
     for (int k = 1; k < 4; k++)
@@ -170,7 +172,7 @@ static int attached(const Player *pl, int yOff, int hw, int hh, int bias, int fo
     if (depth < 1 || depth * 10 > ((g_farClipDepth << 3) + fogAdd) * 9) return 0;
     const int x0 = 160 + (256 * (cx - hw)) / cz, x1 = 160 + (256 * (cx + hw)) / cz;
     const int y0 = 120 - (256 * (cy + hh)) / cz, y1 = 120 - (256 * (cy - hh)) / cz;
-    if (x0 > 319 || x1 < 0 || y0 > 239 || y1 < 0) return 0;
+    if (x0 > s_maxX || x1 < s_minX || y0 > s_maxY || y1 < s_minY) return 0;
     if (x1 - x0 > 1023 || y1 - y0 > 511) return 0;
     o->x[0] = o->x[2] = (int16_t)x0, o->x[1] = o->x[3] = (int16_t)x1;
     o->y[0] = o->y[1] = (int16_t)y0, o->y[2] = o->y[3] = (int16_t)y1;
@@ -226,7 +228,7 @@ static int gateTrail(int pi, const Player *pl, int farDepth8, struct SrQuad *out
         const int py[4] = {sy[k][0], sy[k][1], sy[k + 1][1], sy[k + 1][0]};
         int l = 0, r = 0, t = 0, bo = 0, x0 = px[0], x1 = px[0], y0 = py[0], y1 = py[0];
         for (int c = 0; c < 4; c++) {
-            l += px[c] < 0, r += px[c] > 319, t += py[c] < 0, bo += py[c] > 239;
+            l += px[c] < s_minX, r += px[c] > s_maxX, t += py[c] < s_minY, bo += py[c] > s_maxY;
             x0 = px[c] < x0 ? px[c] : x0, x1 = px[c] > x1 ? px[c] : x1;
             y0 = py[c] < y0 ? py[c] : y0, y1 = py[c] > y1 ? py[c] : y1;
         }
@@ -317,7 +319,7 @@ static int racerShadow(const Player *player, int farDepth8, struct SrQuad *o)
         sum += d[k];
     }
     int l = 0, r = 0, t = 0, b = 0;
-    for (int k = 0; k < 4; k++) l += sx[k] < 0, r += sx[k] > 319, t += sy[k] < 0, b += sy[k] > 239;
+    for (int k = 0; k < 4; k++) l += sx[k] < s_minX, r += sx[k] > s_maxX, t += sy[k] < s_minY, b += sy[k] > s_maxY;
     if (l == 4 || r == 4 || t == 4 || b == 4) return 0;
     const int cross = (sy[0] - sy[1]) * (sx[2] - sx[1]) - (sy[2] - sy[1]) * (sx[0] - sx[1]);
     if (g_mirrorMode ? cross > 0 : cross < 0) return 0;
@@ -463,7 +465,7 @@ static int gradPieces(int farDepth8, struct SrQuad *out, int max, struct SrObjSt
                     if (!corner(q->w[0], q->w[1], q->w[2], farDepth8, &sx[c], &sy[c], &cz[c])) cull = 1;
                     if (cull) break;
                     sum += cz[c];
-                    l += sx[c] < 0, r += sx[c] > 319, t += sy[c] < 0, b += sy[c] > 239;
+                    l += sx[c] < s_minX, r += sx[c] > s_maxX, t += sy[c] < s_minY, b += sy[c] > s_maxY;
                 }
                 if (cull || l == 4 || r == 4 || t == 4 || b == 4) continue;
                 int x0 = sx[0], x1 = sx[0], y0 = sy[0], y1 = sy[0];
@@ -550,7 +552,7 @@ static int movingShadow(int worldX, int worldY, int worldZ, int scale, int farDe
         sx[k] = 160 + (256 * vx) / d[k], sy[k] = 120 - (256 * vy) / d[k];
     }
     int l = 0, r = 0, t = 0, b = 0;
-    for (int k = 0; k < 4; k++) l += sx[k] < 0, r += sx[k] > 319, t += sy[k] < 0, b += sy[k] > 239;
+    for (int k = 0; k < 4; k++) l += sx[k] < s_minX, r += sx[k] > s_maxX, t += sy[k] < s_minY, b += sy[k] > s_maxY;
     if (l == 4 || r == 4 || t == 4 || b == 4) return 0;
     const int cross1 = (sx[2] - sx[1]) * (sy[0] - sy[1]), cross2 = (sy[2] - sy[1]) * (sx[0] - sx[1]);
     if ((g_mirrorMode ? cross2 - cross1 : cross1 - cross2) < 0) return 0;
@@ -583,7 +585,7 @@ static int splash(const GroundParticle *gp, int age, int farDepth8, struct SrQua
         sum += cz[k] + 16;
     }
     int l = 0, r = 0, t = 0, b = 0;
-    for (int k = 0; k < 4; k++) l += sx[k] < 0, r += sx[k] > 319, t += sy[k] < 0, b += sy[k] > 239;
+    for (int k = 0; k < 4; k++) l += sx[k] < s_minX, r += sx[k] > s_maxX, t += sy[k] < s_minY, b += sy[k] > s_maxY;
     if (l == 4 || r == 4 || t == 4 || b == 4) return 0;
     int x0 = sx[0], x1 = sx[0], y0 = sy[0], y1 = sy[0];
     for (int k = 1; k < 4; k++)
@@ -615,10 +617,10 @@ static int balloonModel(int posX, int posY, int posZ, int pitch, int yaw, int ro
     if (cz < 1) cz = 1;
     const int cx = (dx * g_viewMtx00 + dy * g_viewMtx10 + dz * g_viewMtx20) / 4096;
     const int scx = 160 + (256 * cx) / cz, rad = (0x5F * 256) / cz;
-    if (scx - rad > 319 || scx + rad < 0) return 0;
+    if (scx - rad > s_maxX || scx + rad < s_minX) return 0;
     const int cy = (dx * g_viewMtx01 + dy * g_viewMtx11 + dz * g_viewMtx21) / 4096;
     const int scy = 120 - (256 * cy) / cz;
-    if (scy - rad > 239 || scy + rad < 0) return 0;
+    if (scy - rad > s_maxY || scy + rad < s_minY) return 0;
     const int sinY = g_sinTable[yaw] >> 2, cosY = g_cosTable[yaw] >> 2, sinR = g_sinTable[roll] >> 2;
     const int cosR = g_cosTable[roll] >> 2, sinP = g_sinTable[pitch] >> 2, cosP = g_cosTable[pitch] >> 2;
     const int L00 = (cosY * cosR) >> 12, L01 = (cosY * sinR) >> 12, L02 = -(sinR << 12) >> 12, L10 = (cosR << 12) >> 12;
@@ -682,9 +684,10 @@ static int balloonModel(int posX, int posY, int posZ, int pitch, int yaw, int ro
                 if (c2 < 0) continue;
             }
         }
-        if ((vx[a] < 0 && vx[b] < 0 && vx[c] < 0 && vx[d] < 0) || (vy[a] < 0 && vy[b] < 0 && vy[c] < 0 && vy[d] < 0) ||
-            (vx[a] > 319 && vx[b] > 319 && vx[c] > 319 && vx[d] > 319) ||
-            (vy[a] > 239 && vy[b] > 239 && vy[c] > 239 && vy[d] > 239))
+        if ((vx[a] < s_minX && vx[b] < s_minX && vx[c] < s_minX && vx[d] < s_minX) ||
+            (vy[a] < s_minY && vy[b] < s_minY && vy[c] < s_minY && vy[d] < s_minY) ||
+            (vx[a] > s_maxX && vx[b] > s_maxX && vx[c] > s_maxX && vx[d] > s_maxX) ||
+            (vy[a] > s_maxY && vy[b] > s_maxY && vy[c] > s_maxY && vy[d] > s_maxY))
             continue;
         if (n >= max || *lit >= SR_LIT_QUADS) {
             st->balloonDropped++;
@@ -751,6 +754,15 @@ __attribute__((cold, noinline)) static void ringBoxCheck(const int *e, int farDe
 
 int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st)
 {
+    return sr_objectsFrameView(out, max, farDepth8, st, 0, 160, 120, 1, 0);
+}
+
+int sr_objectsFrameView(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st, int vp, int halfW, int halfH,
+                        int precipStep, int nearShadows)
+{
+    s_halfW = halfW, s_halfH = halfH;
+    s_minX = 160 - halfW, s_maxX = 160 + halfW - 1;
+    s_minY = 120 - halfH, s_maxY = 120 + halfH - 1;
     int n = 0;
     st->rings = st->chasers = st->effects = st->effectsOtherPage = st->footprints = st->pickupShadows = st->racerShadows = 0;
     st->splashes = st->precip = st->charSprites = st->items = st->shields = st->trails = 0;
@@ -883,8 +895,11 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
         (g_weatherType == WEATHER_RAIN || g_weatherType == WEATHER_SNOW)) {
         int far8 = g_farClipDepth << 3;
         if (far8 <= 0) far8 = 0x15800;
-        const int last = g_precipVpRange[1] < 128 ? g_precipVpRange[1] : 128;
-        for (int i = g_precipVpRange[0] > 0 ? g_precipVpRange[0] : 0; i < last && n < max; i++) {
+        const int vp0 = (vp >= 0 && vp < 4) ? vp : 0;
+        const int first = g_precipVpRange[vp0] > 0 ? g_precipVpRange[vp0] : 0;
+        const int last = g_precipVpRange[vp0 + 1] < 128 ? g_precipVpRange[vp0 + 1] : 128;
+        const int step = precipStep >= 2 ? precipStep : 1;
+        for (int i = first; i < last && n < max; i += step) {
             const PrecipParticle *q = &g_precipParticles[i];
             if (q->state != 1 || q->posY < 0) continue;
             struct SrQuad *o = &out[n];
@@ -965,12 +980,13 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
             }
         }
     }
+    const int shadowFar = nearShadows ? (farDepth8 >> 1) : farDepth8;
     if (g_objectStructArray && g_trackId >= 1 && g_trackId <= 4) {
         for (const PickupShadowItem *it = kShTables[g_trackId]; it->visOff != -1 && n < max; it++) {
             if (*(const short *)((const char *)g_objectStructArray + it->visOff + 2) == -1) continue;
             const int *v = &g_pickupShadowVerts[it->bufIdx * 12];
             /* SubmitGroundShadow's far test: the mean depth of corners 0 and 2 (/ 16) + 12 against the far depth */
-            if (groundQuad(v, 3, 20, farDepth8, &out[n])) n++, st->pickupShadows++;
+            if (groundQuad(v, 3, 20, shadowFar, &out[n])) n++, st->pickupShadows++;
         }
     }
     /* the ground particles (RenderHUD: courses other than Radiant Emerald, after the pickup shadows) */
@@ -981,7 +997,7 @@ int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStat
     if (g_postRaceCameraMode == 0) {
         const int *c = g_footShadowCtrl, *v = g_footShadowVerts;
         for (int i = 0; i < 80 && n < max; i++, c += 4, v += 64)
-            if (c[3] != 0 && groundQuad(v + 5, 16, 0x1C, farDepth8, &out[n])) n++, st->footprints++;
+            if (c[3] != 0 && groundQuad(v + 5, 16, 0x1C, shadowFar, &out[n])) n++, st->footprints++;
     }
     return n;
 }

@@ -30,12 +30,14 @@
 #include "render/objects.hh"
 #include "render/hud.hh"
 #include "render/front.hh"
+#include "render/view.hh"
 #include "render/weather.hh"
 #if SR_GAME
 #include "ui/loading.hh"
 #endif
 extern "C" unsigned sr_courseTexAnim(uint32_t *words, unsigned room); /* P12b: game/sr_course.c */
 extern "C" void sr_courseDoors(void);                                  /* P12c: game/sr_course.c */
+extern "C" int g_numHumans, g_viewportIndex;                           /* P15b: split-screen mode */
 #include "audio/sr_sound.h"
 #include "render/envmap.hh"
 #if SR_TEST
@@ -144,18 +146,22 @@ namespace {
 /* P16 phase 1: the racers' pass (sr_racersFrame + drawRacers), run on the scratchpad stack by sr_spCall */
 struct RacersPass {
     psyqo::Fragments::ChainEntry *ot;
+    unsigned buckets;
     uint32_t *prims;
     unsigned prim3d;
+    unsigned used;
     int32_t far8;
+    const ViewCfg *view;
 };
 uint32_t racersPass(void *v)
 {
     RacersPass &p = *static_cast<RacersPass *>(v);
     static SrRacerDraw racers[SR_RACERS];
-    const int nr = sr_racersFrame(racers, p.far8);
-    const unsigned at = g_srWorld[kWdWords];
-    if (nr > 0 && at < p.prim3d)
-        g_srWorld[kWdWords] = at + drawRacers(racers, nr, p.ot, kOtBuckets, p.prims + at, p.prim3d - at, p.far8 * 4);
+    const int nr = p.view ? sr_racersFrameView(racers, p.far8, p.view->halfW, p.view->halfH, p.view->racerMid,
+                                               p.view->racerMidCut)
+                          : sr_racersFrame(racers, p.far8);
+    if (nr > 0 && p.used < p.prim3d)
+        p.used += drawRacers(racers, nr, p.ot, p.buckets, p.prims + p.used, p.prim3d - p.used, p.far8 * 4);
     return 0;
 }
 /* P08 WP4 rings, ring chasers, collect effects, pickup shadows, footprints; same stack (P16 phase 1) */
@@ -164,10 +170,11 @@ uint32_t objectsPass(void *v)
     RacersPass &p = *static_cast<RacersPass *>(v);
     static SrQuad bills[384]; /* P09: + the 128 precipitation particles */
     SrObjStats st;
-    const int nb = sr_objectsFrame(bills, 384, p.far8, &st);
-    const unsigned at = g_srWorld[kWdWords];
-    if (nb > 0 && at < p.prim3d)
-        g_srWorld[kWdWords] = at + drawQuads(bills, nb, st, p.ot, kOtBuckets, p.prims + at, p.prim3d - at);
+    const int nb = p.view ? sr_objectsFrameView(bills, 384, p.far8, &st, p.view->viewIdx, p.view->halfW,
+                                                p.view->halfH, p.view->precipStep, p.view->nearShadows)
+                          : sr_objectsFrame(bills, 384, p.far8, &st);
+    if (nb > 0 && p.used < p.prim3d)
+        p.used += drawQuads(bills, nb, st, p.ot, p.buckets, p.prims + p.used, p.prim3d - p.used);
     return 0;
 }
 }  // namespace
@@ -497,128 +504,233 @@ void DemoScene::frame() {
             cameraFromPose(cam, srPoses1[k], g_srFarPct);
         }
 #if SR_GAME
-        /* P08: the game's camera */
-        gameCamera(cam, g_srFarPct);
-#if SR_TEST
-        if (g_srShotHold && g_srShotHold <= kShotSlots) {
-            volatile int32_t *c = g_srShotCam[g_srShotHold - 1];
-            c[0] = cam.x, c[1] = cam.y, c[2] = cam.z, c[12] = g_srShotFar, c[13] = g_srFarPct;
-            for (unsigned i = 0; i < 9; i++) c[3 + i] = cam.m[i];
-        }
-#endif
-        /* P12 WP1: the HUD's quads first (game state only; drawn after the 3D passes as before, same buffer order),
-         * so the 3D passes get the share the HUD leaves: Radical City's start grid filled kPrim3d with up to 62
-         * racer faces left over while the HUD used about 350 of its 1,216 words. The flash's 11 words stay; in the
-         * demos the "R" keeps the HUD's share (kPrim3d, as before) */
-        const uint16_t th0 = lines();
-        const int hudItems = sr_hudFrame();
-        const uint16_t hudLines = (uint16_t)(lines() - th0);
-        const unsigned hudNeed = hudItems > 0 ? hudWords() : 0u;
-        const unsigned prim3d = g_srEnvR.active || hudNeed + 12u >= kHudWords ? kPrim3d : kPrimWordsHere - hudNeed - 12u;
+        unsigned faces = 0;
         const uint32_t worldDrops = g_srWorld[kWdDropped];
-        sr_courseDoors(); /* P12c (plan D44): the ring doors' faces follow the game's state */
-        const uint16_t t0 = lines();
-        const unsigned faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], prim3d);
-        const unsigned worldWords = g_srWorld[kWdWords];
-        const uint16_t t1 = lines();
         const uint32_t racerDrops0 = g_srRacerStats[3];
-        {
-            /* P08 WP3: the racers after the world, in the same buffer and ordering table */
-            /* P16 phase 1: the pass's stack on the scratchpad (render/spcall.h) */
-            RacersPass rp{ot.m_table + 1, s_prims[parity], prim3d, cam.far8};
-            sr_spGuardSet();
-            sr_spCall(racersPass, &rp);
-            sr_spGuardCheck("racers");
-        }
-        const unsigned racerWords = g_srWorld[kWdWords];
-        const uint16_t t2 = lines();
+        uint32_t worldWords = 0, racerWords = 0;
+        uint32_t worldLines = 0, racerLines = 0, objLines = 0, hudLines = 0;
 #if SR_TEST
-        if (g_srPaced == 2) { /* racers_ab.sh's paced run (inside the objects' window: never in a timed one) */
-            /* [0] every word; [4] the verdict: the same with each link made relative to the buffer (outside it:
-             * 0xffffff), since s_prims's address differs between the two builds' .bss; [5] the world's words */
-            const uint32_t *pw = s_prims[parity];
-            const uint32_t lo = (uint32_t)pw & 0xffffff, hi = (uint32_t)(pw + kPrimWordsHere) & 0xffffff;
-            uint32_t h = g_srRacerAb[0], h2 = g_srRacerAb[4];
-            unsigned next = worldWords;
-            for (unsigned i = worldWords; i < racerWords; i++) {
-                uint32_t w = pw[i];
-                h = (h ^ w) * 16777619u;
-                if (i == next) {
-                    const uint32_t l = w & 0xffffff;
-                    next = i + 1 + (w >> 24);
-                    w = (w & 0xff000000u) | (l >= lo && l < hi ? l - lo : 0xffffffu);
+        uint32_t stageSum[8] = {};
+#endif
+        sr_courseDoors(); /* P12c (plan D44): the ring doors' faces follow the game's state */
+        if (g_numHumans > 1) {
+            /* P15b WP2: two-player split screen (both vertical and horizontal). Shares m_ot[parity] (two consecutive
+             * ranges, 0 extra OT RAM) and s_prims[parity] (per-view caps, 0 extra prim RAM; D67). GP0 E3h/E4h clips
+             * each view and E5h shifts centered-at-(160,120) 3D geometry so hot.S / clip.S / racers_hot.S stay untouched. */
+            const int fbY = parity == 0 ? 256 : 0; /* psyqo GPU::getNextScissor / getNextClear (progressive) */
+            psyqo::Fragments::ChainEntry *const vpOt[2] = {ot.m_table + 1026, ot.m_table + 3};
+            const unsigned vpBuckets[2] = {1023u, 1022u};
+            psyqo::Fragments::ChainEntry *const vpFront[2] = {&ot.m_table[1025], &ot.m_table[2]};
+            constexpr unsigned kOverlayReserve = 640u;
+            const unsigned avail = kPrimWordsHere - kOverlayReserve;
+            unsigned used = 0;
+            for (unsigned vp = 0; vp < 2; vp++) {
+                ViewCfg vc = {};
+                const unsigned farPct = vc.farPct ? vc.farPct : g_srFarPct;
+                gameView(vp, cam, vc, farPct);
+#if SR_TEST
+                if (vp == 0 && g_srShotHold && g_srShotHold <= kShotSlots) {
+                    volatile int32_t *c = g_srShotCam[g_srShotHold - 1];
+                    c[0] = cam.x, c[1] = cam.y, c[2] = cam.z, c[12] = g_srShotFar, c[13] = farPct;
+                    for (unsigned i = 0; i < 9; i++) c[3 + i] = cam.m[i];
                 }
-                h2 = (h2 ^ w) * 16777619u;
-            }
-            h = (h ^ g_srRacerStats[1]) * 16777619u;
-            g_srRacerAb[0] = h, g_srRacerAb[1] = g_srRacerAb[1] + 1, g_srRacerAb[2] = g_srRacerAb[2] + (racerWords - worldWords);
-            g_srRacerAb[3] = g_srRacerAb[3] + g_srRacerStats[1];
-            g_srRacerAb[4] = h2, g_srRacerAb[5] = g_srRacerAb[5] + worldWords;
-        }
 #endif
-        {
-            /* P08 WP4: rings, ring chasers, collect effects, pickup shadows, footprints */
-            RacersPass op{ot.m_table + 1, s_prims[parity], prim3d, cam.far8};
-            sr_spGuardSet();
-            sr_spCall(objectsPass, &op);
-            sr_spGuardCheck("objects");
-        }
-        const uint16_t t3 = lines();
+                const uint16_t th0 = lines();
+                const int hudItems = sr_hudView((int)vp);
+                hudLines += (uint16_t)(lines() - th0);
+                const unsigned hudNeed = hudItems > 0 ? hudWords() : 0u;
+                const unsigned viewCap = vp == 0 ? (avail / 2) : (avail - used);
+                const unsigned vpReserve = (vp == 0 && g_srEnvR.active ? kHudWords : hudNeed) + 24u;
+                const unsigned prim3d = viewCap > vpReserve ? viewCap - vpReserve : 0u;
+                uint32_t *const vPrims = s_prims[parity] + used;
+                const uint16_t t0 = lines();
+                faces += m_world.draw(cam, vpOt[vp], vpBuckets[vp], vPrims, prim3d, &vc);
+                unsigned vUsed = g_srWorld[kWdWords];
+                worldWords += vUsed;
+                const uint16_t t1 = lines();
+                worldLines += (uint16_t)(t1 - t0);
 #if SR_TEST
-        if (g_srPaced == 2) { /* racers_ab.sh: the objects' words (outside every timed window) */
-            const uint32_t *pw = s_prims[parity];
-            const uint32_t lo = (uint32_t)pw & 0xffffff, hi = (uint32_t)(pw + kPrimWordsHere) & 0xffffff;
-            const unsigned end = g_srWorld[kWdWords];
-            uint32_t h = g_srObjAb[0];
-            unsigned next = racerWords;
-            for (unsigned i = racerWords; i < end; i++) {
-                uint32_t w = pw[i];
-                if (i == next) {
-                    const uint32_t l = w & 0xffffff;
-                    next = i + 1 + (w >> 24);
-                    w = (w & 0xff000000u) | (l >= lo && l < hi ? l - lo : 0xffffffu);
+                for (unsigned j = 0; j < 8; j++) stageSum[j] += g_srStage[j];
+#endif
+                {
+                    RacersPass rp{vpOt[vp], vpBuckets[vp], vPrims, prim3d, vUsed, cam.far8, &vc};
+                    sr_spGuardSet();
+                    sr_spCall(racersPass, &rp);
+                    sr_spGuardCheck("racers");
+                    vUsed = rp.used;
                 }
-                h = (h ^ w) * 16777619u;
-            }
-            g_srObjAb[0] = h, g_srObjAb[1] = g_srObjAb[1] + 1, g_srObjAb[2] = g_srObjAb[2] + (end - racerWords);
-        }
-#endif
-        /* P08 WP5: the HUD (hud_full.c's layout, draw only) in front of everything: the nearest bucket, m_table[1]
-         * (psyqo's insert(.., 0); m_table[0] is the chain's tail, re-linked by GPU::chain); the world, the racers and
-         * the objects link from m_table + 1 at bucket 1 and up, i.e. from m_table[2] */
-        if (hudItems > 0) {
-            const unsigned at = g_srWorld[kWdWords];
-            if (at < kPrimWordsHere)
-                g_srWorld[kWdWords] = at + drawHud(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
-        }
-        {
-            /* P09 WP4: the demos' env-mapped "R", over the world and under the HUD (render/envmap.hh); linked before
-             * the flash, so the flash is drawn first and leaves it untinted, as the PC */
-            const unsigned at = g_srWorld[kWdWords];
+                racerWords += vUsed;
+                const uint16_t t2 = lines();
+                racerLines += (uint16_t)(t2 - t1);
+                {
+                    RacersPass op{vpOt[vp], vpBuckets[vp], vPrims, prim3d, vUsed, cam.far8, &vc};
+                    sr_spGuardSet();
+                    sr_spCall(objectsPass, &op);
+                    sr_spGuardCheck("objects");
+                    vUsed = op.used;
+                }
+                const uint16_t t3 = lines();
+                objLines += (uint16_t)(t3 - t2);
+                /* Front bucket (last linked = first executed): flash (3D offset) -> E5h(0, fbY) -> demo "R" -> HUD */
+                if (hudItems > 0 && vUsed < viewCap)
+                    vUsed += drawHud(*vpFront[vp], vPrims + vUsed, viewCap - vUsed);
+                if (vp == 0 && g_srEnvR.active && vUsed < viewCap) {
 #if SR_TEST
-            const uint16_t e0 = lines();
+                    const uint16_t e0 = lines();
+                    const unsigned before = vUsed;
 #endif
-            if (at < kPrimWordsHere)
-                g_srWorld[kWdWords] = at + drawEnvR(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
+                    vUsed += drawEnvR(*vpFront[vp], vPrims + vUsed, viewCap - vUsed);
 #if SR_TEST
-            if (g_srWorld[kWdWords] != at) { /* frames that drew it: count, lines summed, worst */
-                const uint32_t d = (uint16_t)(lines() - e0);
-                g_srEnvCost[0] = g_srEnvCost[0] + 1, g_srEnvCost[1] = g_srEnvCost[1] + d;
-                if (d > g_srEnvCost[2]) g_srEnvCost[2] = d;
+                    if (vUsed != before) {
+                        const uint32_t d = (uint16_t)(lines() - e0);
+                        g_srEnvCost[0] = g_srEnvCost[0] + 1, g_srEnvCost[1] = g_srEnvCost[1] + d;
+                        if (d > g_srEnvCost[2]) g_srEnvCost[2] = d;
+                    }
+#endif
+                }
+                if (vUsed < viewCap)
+                    vUsed += emitDrawOffset(*vpFront[vp], vPrims + vUsed, viewCap - vUsed, 0, fbY);
+                if (vUsed < viewCap)
+                    vUsed += drawWorldFlash(vpOt[vp], vpBuckets[vp], *vpFront[vp], vPrims + vUsed, viewCap - vUsed,
+                                            160 - vc.halfW, 120 - vc.halfH, 2 * vc.halfW, 2 * vc.halfH);
+                /* View 3D drawing area and offset: linked last into VP's backdrop bucket -> executes first of the view */
+                if (vUsed < viewCap)
+                    vUsed += emitDrawArea(vpOt[vp][vpBuckets[vp] - 1], vPrims + vUsed, viewCap - vUsed,
+                                          vc.vx0, fbY + vc.vy0, vc.vx1, fbY + vc.vy1, vc.dx, fbY + vc.dy);
+                hudLines += (uint16_t)(lines() - t3);
+                used += vUsed;
+            }
+            /* Full-screen overlays in m_table[1] (drawn last): restore full-screen E3/E4/E5 -> split border -> pause/iris -> shot tag */
+            const uint16_t tov0 = lines();
+            const int ovItems = sr_hudOverlay();
+            if (ovItems > 0 && used < kPrimWordsHere)
+                used += drawHud(ot.m_table[1], s_prims[parity] + used, kPrimWordsHere - used);
+            if (used < kPrimWordsHere) {
+                if (g_viewportIndex == 1)
+                    used += emitBlackRect(ot.m_table[1], s_prims[parity] + used, kPrimWordsHere - used, 159, 0, 2, 240);
+                else
+                    used += emitBlackRect(ot.m_table[1], s_prims[parity] + used, kPrimWordsHere - used, 0, 119, 320, 2);
+            }
+            if (used < kPrimWordsHere)
+                used += emitDrawArea(ot.m_table[1], s_prims[parity] + used, kPrimWordsHere - used,
+                                     0, fbY, 319, fbY + 239, 0, fbY);
+            hudLines += (uint16_t)(lines() - tov0);
+            g_srWorld[kWdWords] = used;
+            if (used > g_srWorld[kWdWordsMost]) g_srWorld[kWdWordsMost] = used;
+        } else {
+            /* Single player: untouched P16 path (D60 / D61 / D63; world_ab.sh & racers_ab.sh IDENTICAL) */
+            gameCamera(cam, g_srFarPct);
+#if SR_TEST
+            if (g_srShotHold && g_srShotHold <= kShotSlots) {
+                volatile int32_t *c = g_srShotCam[g_srShotHold - 1];
+                c[0] = cam.x, c[1] = cam.y, c[2] = cam.z, c[12] = g_srShotFar, c[13] = g_srFarPct;
+                for (unsigned i = 0; i < 9; i++) c[3 + i] = cam.m[i];
             }
 #endif
-        }
-        {
-            /* P09 WP2: the lightning's flash on the world, before the HUD (render/weather.hh) */
-            const unsigned at = g_srWorld[kWdWords];
-            if (at < kPrimWordsHere)
-                g_srWorld[kWdWords] = at + drawWorldFlash(ot.m_table + 1, kOtBuckets, ot.m_table[1],
-                                                          s_prims[parity] + at, kPrimWordsHere - at);
+            const uint16_t th0 = lines();
+            const int hudItems = sr_hudFrame();
+            hudLines = (uint16_t)(lines() - th0);
+            const unsigned hudNeed = hudItems > 0 ? hudWords() : 0u;
+            const unsigned prim3d = g_srEnvR.active || hudNeed + 12u >= kHudWords ? kPrim3d : kPrimWordsHere - hudNeed - 12u;
+            const uint16_t t0 = lines();
+            faces = m_world.draw(cam, ot.m_table + 1, kOtBuckets, s_prims[parity], prim3d);
+            worldWords = g_srWorld[kWdWords];
+            const uint16_t t1 = lines();
+            worldLines = (uint16_t)(t1 - t0);
+#if SR_TEST
+            for (unsigned j = 0; j < 8; j++) stageSum[j] = g_srStage[j];
+#endif
+            {
+                RacersPass rp{ot.m_table + 1, kOtBuckets, s_prims[parity], prim3d, worldWords, cam.far8, nullptr};
+                sr_spGuardSet();
+                sr_spCall(racersPass, &rp);
+                sr_spGuardCheck("racers");
+                g_srWorld[kWdWords] = rp.used;
+            }
+            racerWords = g_srWorld[kWdWords];
+            const uint16_t t2 = lines();
+            racerLines = (uint16_t)(t2 - t1);
+#if SR_TEST
+            if (g_srPaced == 2) { /* racers_ab.sh's paced run (inside the objects' window: never in a timed one) */
+                const uint32_t *pw = s_prims[parity];
+                const uint32_t lo = (uint32_t)pw & 0xffffff, hi = (uint32_t)(pw + kPrimWordsHere) & 0xffffff;
+                uint32_t h = g_srRacerAb[0], h2 = g_srRacerAb[4];
+                unsigned next = worldWords;
+                for (unsigned i = worldWords; i < racerWords; i++) {
+                    uint32_t w = pw[i];
+                    h = (h ^ w) * 16777619u;
+                    if (i == next) {
+                        const uint32_t l = w & 0xffffff;
+                        next = i + 1 + (w >> 24);
+                        w = (w & 0xff000000u) | (l >= lo && l < hi ? l - lo : 0xffffffu);
+                    }
+                    h2 = (h2 ^ w) * 16777619u;
+                }
+                h = (h ^ g_srRacerStats[1]) * 16777619u;
+                g_srRacerAb[0] = h, g_srRacerAb[1] = g_srRacerAb[1] + 1, g_srRacerAb[2] = g_srRacerAb[2] + (racerWords - worldWords);
+                g_srRacerAb[3] = g_srRacerAb[3] + g_srRacerStats[1];
+                g_srRacerAb[4] = h2, g_srRacerAb[5] = g_srRacerAb[5] + worldWords;
+            }
+#endif
+            {
+                RacersPass op{ot.m_table + 1, kOtBuckets, s_prims[parity], prim3d, racerWords, cam.far8, nullptr};
+                sr_spGuardSet();
+                sr_spCall(objectsPass, &op);
+                sr_spGuardCheck("objects");
+                g_srWorld[kWdWords] = op.used;
+            }
+            const uint16_t t3 = lines();
+            objLines = (uint16_t)(t3 - t2);
+#if SR_TEST
+            if (g_srPaced == 2) { /* racers_ab.sh: the objects' words (outside every timed window) */
+                const uint32_t *pw = s_prims[parity];
+                const uint32_t lo = (uint32_t)pw & 0xffffff, hi = (uint32_t)(pw + kPrimWordsHere) & 0xffffff;
+                const unsigned end = g_srWorld[kWdWords];
+                uint32_t h = g_srObjAb[0];
+                unsigned next = racerWords;
+                for (unsigned i = racerWords; i < end; i++) {
+                    uint32_t w = pw[i];
+                    if (i == next) {
+                        const uint32_t l = w & 0xffffff;
+                        next = i + 1 + (w >> 24);
+                        w = (w & 0xff000000u) | (l >= lo && l < hi ? l - lo : 0xffffffu);
+                    }
+                    h = (h ^ w) * 16777619u;
+                }
+                g_srObjAb[0] = h, g_srObjAb[1] = g_srObjAb[1] + 1, g_srObjAb[2] = g_srObjAb[2] + (end - racerWords);
+            }
+#endif
+            if (hudItems > 0) {
+                const unsigned at = g_srWorld[kWdWords];
+                if (at < kPrimWordsHere)
+                    g_srWorld[kWdWords] = at + drawHud(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
+            }
+            {
+                const unsigned at = g_srWorld[kWdWords];
+#if SR_TEST
+                const uint16_t e0 = lines();
+#endif
+                if (at < kPrimWordsHere)
+                    g_srWorld[kWdWords] = at + drawEnvR(ot.m_table[1], s_prims[parity] + at, kPrimWordsHere - at);
+#if SR_TEST
+                if (g_srWorld[kWdWords] != at) {
+                    const uint32_t d = (uint16_t)(lines() - e0);
+                    g_srEnvCost[0] = g_srEnvCost[0] + 1, g_srEnvCost[1] = g_srEnvCost[1] + d;
+                    if (d > g_srEnvCost[2]) g_srEnvCost[2] = d;
+                }
+#endif
+            }
+            {
+                const unsigned at = g_srWorld[kWdWords];
+                if (at < kPrimWordsHere)
+                    g_srWorld[kWdWords] = at + drawWorldFlash(ot.m_table + 1, kOtBuckets, ot.m_table[1],
+                                                              s_prims[parity] + at, kPrimWordsHere - at);
+            }
+            hudLines += (uint16_t)(lines() - t3);
         }
         {
             /* P12b WP0 (plan D42): the texture animations' frame copies, linked last into the farthest bucket so the
-             * GPU runs them first, before anything samples the cells: mask bits off (the backdrop's E6h comes after),
-             * the copies, then a texture-cache flush */
+             * GPU runs them first, before anything samples the cells (in 2P, also before VP0's E3/E4/E5 and flash). */
             static uint32_t s_anim[2][3 + 4 * 16];
             uint32_t *q = s_anim[parity];
             const unsigned n = sr_courseTexAnim(q + 2, 4 * 16);
@@ -637,7 +749,6 @@ void DemoScene::frame() {
             h[6] = (int32_t)racerWords, h[7] = (int32_t)g_srRacerStats[3];
         }
         if (g_srPaced) {
-            const uint16_t t4 = lines();
             if (!g_srPerfRec) {
                 g_srPerfRec = static_cast<volatile uint32_t *>(psyqo_malloc(kPerfRecs * 12));
                 for (volatile uint32_t &w : g_srPerfGridMask) w = 0;
@@ -646,21 +757,21 @@ void DemoScene::frame() {
                 volatile uint32_t *r = g_srPerfRec + 3 * g_srPerfRecCount;
                 /* D63: logic without the test work (trace copy and CRCs, timed in game/testmode.c): the release's */
                 const uint32_t logicRel = m_logicLines > m_sinkLines ? m_logicLines - m_sinkLines : 0;
-                r[0] = clampBits(logicRel, 10) | clampBits((uint16_t)(t1 - t0), 11) << 10 |
-                       clampBits((uint16_t)(t2 - t1), 11) << 21;
-                r[1] = clampBits((uint16_t)(t3 - t2), 10) | clampBits((uint16_t)(t4 - t3 + hudLines), 10) << 10;
+                r[0] = clampBits(logicRel, 10) | clampBits(worldLines, 11) << 10 |
+                       clampBits(racerLines, 11) << 21;
+                r[1] = clampBits(objLines, 10) | clampBits(hudLines, 10) << 10;
                 r[2] = clampBits(g_srWorld[kWdWords] / 16, 11) << 4 | clampBits(g_srRacerStats[3] - racerDrops0, 9) << 15 |
                        clampBits(g_srWorld[kWdDropped] - worldDrops, 8) << 24;
                 const uint32_t k = g_srPerfRecCount, bit = 1u << (k & 31);
                 if (g_introCountdown != 0 || g_postRaceCameraMode != 0) g_srPerfGridMask[k >> 5] |= bit;
                 else {
                     g_srPerfGridMask[k >> 5] &= ~bit;
-                    for (unsigned j = 0; j < 5; j++) g_srPerfSums[j] = g_srPerfSums[j] + g_srStage[j];
+                    for (unsigned j = 0; j < 5; j++) g_srPerfSums[j] = g_srPerfSums[j] + stageSum[j];
                     g_srPerfSums[5] = g_srPerfSums[5] + m_sinkLines;
                     g_srPerfSums[6] = g_srPerfSums[6] + 1;
-                    g_srPerfSums[7] = g_srPerfSums[7] + g_srStage[5];
-                    g_srPerfSums[8] = g_srPerfSums[8] + g_srStage[6];
-                    g_srPerfSums[9] = g_srPerfSums[9] + g_srStage[7];
+                    g_srPerfSums[7] = g_srPerfSums[7] + stageSum[5];
+                    g_srPerfSums[8] = g_srPerfSums[8] + stageSum[6];
+                    g_srPerfSums[9] = g_srPerfSums[9] + stageSum[7];
                     g_srPerfSums[10] = g_srWorld[kWdObjects];
                 }
                 s_perfLast = (int)g_srPerfRecCount;

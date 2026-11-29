@@ -80,3 +80,34 @@ Temporary `build/census/vs_*` CSVs were deleted after summarising.
   - Visual check (`ps1_shots.sh --ref vs_course1 f900,f1960,f2160`): VS lobby (1P/2P joined + disconnected-port-2
     notice), 2P character select (Sonic + Tails), and course select all match REFPIC; temporary PNGs deleted.
 
+## WP2 — The renderer per view
+
+- **Architecture:**
+  - `source/ps1/render/view.hh` (`ViewCfg`) and `game/draw_frame.cpp` (`gameView`) read each viewport's clip
+    rectangle (`g_viewportArray + vp * 21`) and camera (`g_viewportConfigArray + vp * 0xC8`) generically, supporting
+    both vertical (side-by-side) and horizontal (top/bottom) split modes without hardcoding layout.
+  - **Zero-change hot assembly loops:** GTE `OFX = 160 << 16`, `OFY = 120 << 16`, `H = 256` stay unchanged. Each
+    view emits GP0 `E3h`/`E4h` to clip to `[vx0..vx1, fbY+vy0..fbY+vy1]` (where `fbY = parity ? 0 : 256`) and `E5h`
+    to shift centered-at-`(160,120)` 3D geometry by `(dx, dy)` (`±80` X for vertical, `±60` Y for horizontal), then
+    resets `E5h` to `(0, fbY)` before that view's HUD (`sr_hudView`) and restores full-screen `E3h`/`E4h`/`E5h` before
+    the 2px black split border, pause overlay, and fade iris (`sr_hudOverlay`).
+  - **Zero extra OT / primitive RAM (D67):** in 2P, `m_ot[parity]` (`2048` buckets) splits into two consecutive
+    ranges (VP0 `m_table[1026..2048]` + front `m_table[1025]`, VP1 `m_table[3..1024]` + front `m_table[2]`, full-screen
+    overlays `m_table[1]`); `s_prims[parity]` (`23,424` words) gives VP0 half the 3D pool and VP1 the remainder.
+  - Per-view CPU frustum culling (`halfW`, `halfH`) in `render/world.cpp`, `game/racers.c`, and `game/objects.c`;
+    per-view `m_impOn[2][...]`; `m_waterScroll` advances once per frame (`viewIdx == 0`); precipitation uses
+    `g_precipVpRange[vp] .. g_precipVpRange[vp + 1]`; `drawWorldFlash` covers the view rectangle.
+  - Single-player (`g_numHumans <= 1`) runs the untouched P16 path.
+- **Verification:**
+  - `make -C source/ps1 GAME=1` and `GAME=1 TEST=1` clean (`ovlgraph: PASS`, overlay 97.1 KiB).
+  - DuckStation SCPH-101 traces: `vs_course1` PASS (3,368 rows, 1,598 sound, 9 menu), `vs_horiz` PASS (3,368 rows,
+    1,622 sound, 9 menu), `vs_balloon` PASS (3,385 rows, 951 sound, 9 menu), `vs_course3_rain` PASS (4,135 rows,
+    2,141 sound, 11 menu), `attract` PASS (7,872 rows, 1,981 sound, 12 menu).
+  - Single-player bit-exactness: `tools/ps1/world_ab.sh` `20 poses, IDENTICAL`; `tools/ps1/racers_ab.sh race_course1`
+    `IDENTICAL`.
+  - Visual inspection (`ps1_shots.sh --ref`): `vs_course1` (rows 100/450/900), `vs_horiz` (100/450), `vs_balloon`
+    (100/450), `vs_course3_rain` (400/1200 — rain in both views, water shield, shadows), and `attract` (4800/5200 —
+    Factory 2P demo with spinning env-mapped "R" on VP0 and "PRESS START BUTTON" centered over the split border) all
+    match REFPIC with no bleed between views; temporary PNGs deleted.
+
+

@@ -9,6 +9,7 @@
 #include "game/draw_frame.hh"
 
 #include "game/sr_console.h"
+#include "render/view.hh"
 #include "render/world.hh"
 #include "game/racers.h"
 
@@ -18,7 +19,9 @@ extern int g_viewMtx[16];
 extern int g_farClipDepth;
 extern int g_numHumans;
 extern int g_viewportConfigArray[];
+extern int g_viewportArray[];
 extern void SetViewportClipRect(int *camBlock);
+extern void SetViewportFromConfig(int *config);
 const uint8_t *sr_coursePack(uint32_t *generation);
 }
 
@@ -40,9 +43,6 @@ bool gameFrameReady() {
 }
 
 void gameCamera(Camera &cam, unsigned farPercent) {
-    /* P15: one view is drawn even when the game made two (the attract's Factory demo is the 2P one): the first
-     * player's camera, not whichever viewport the game's loop left in the globals (the second player's) */
-    if (g_numHumans > 1) SetViewportClipRect(g_viewportConfigArray);
     /* the oracle's pose rows (oracle/trace.c, tools/ps1/campath.py): position, view rows x / y / z (4.12), far */
     static constexpr unsigned kUsed[9] = {0, 4, 8, 1, 5, 9, 2, 6, 10};
     cam.x = g_camIntX;
@@ -50,6 +50,25 @@ void gameCamera(Camera &cam, unsigned farPercent) {
     cam.z = g_camIntZ;
     for (unsigned i = 0; i < 9; i++) cam.m[i] = (int16_t)g_viewMtx[kUsed[i]];
     cam.far8 = (int32_t)(uint16_t)g_farClipDepth * 8 * (int32_t)farPercent / 100;
+}
+
+void gameView(unsigned vp, Camera &cam, ViewCfg &view, unsigned farPercent) {
+    /* P15b WP2: viewport vp's clip rect (g_viewportArray + vp * 21, halved from 640 x 480) and camera (g_viewportConfigArray + vp * 0xC8).
+     * Works for both vertical (side-by-side) and horizontal (top/bottom) split modes without hardcoding layout. */
+    int *vpCfg = g_viewportArray + vp * 21;
+    SetViewportFromConfig(vpCfg);
+    SetViewportClipRect(reinterpret_cast<int *>(reinterpret_cast<char *>(g_viewportConfigArray) + vp * 0xC8));
+    gameCamera(cam, farPercent);
+    const int vx0 = vpCfg[0] >> 1, vy0 = vpCfg[1] >> 1;
+    const int vx1 = vpCfg[2] >> 1, vy1 = vpCfg[3] >> 1;
+    const int vw = vx1 - vx0 + 1, vh = vy1 - vy0 + 1;
+    const int hw = vw >> 1, hh = vh >> 1;
+    view.viewIdx = (uint8_t)vp;
+    view.vx0 = (int16_t)vx0, view.vy0 = (int16_t)vy0;
+    view.vx1 = (int16_t)vx1, view.vy1 = (int16_t)vy1;
+    view.halfW = (int16_t)hw, view.halfH = (int16_t)hh;
+    view.dx = (int16_t)((vx0 + hw) - 160);
+    view.dy = (int16_t)((vy0 + hh) - 120);
 }
 
 bool gameWorldBind(World &world) {

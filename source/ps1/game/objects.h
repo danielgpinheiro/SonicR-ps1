@@ -43,6 +43,9 @@ struct SrObjStats {
 
 /* the quads to draw this frame -> count (at most max); farDepth8 = far in world units */
 int sr_objectsFrame(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st);
+/* P15b WP2/WP4: per-view variant with viewport index, half-screen cull bounds, precip step (1/2) and near-only shadow switch. */
+int sr_objectsFrameView(struct SrQuad *out, int max, int farDepth8, struct SrObjStats *st, int vp, int halfW, int halfH,
+                        int precipStep, int nearShadows);
 
 #ifdef __cplusplus
 }

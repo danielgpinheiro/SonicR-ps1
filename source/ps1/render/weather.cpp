@@ -21,7 +21,7 @@ inline uint32_t tintByte(int t) {
 }  // namespace
 
 unsigned drawWorldFlash(psyqo::Fragments::ChainEntry *ot, unsigned buckets, psyqo::Fragments::ChainEntry &front,
-                        uint32_t *prims, unsigned words) {
+                        uint32_t *prims, unsigned words, int x0, int y0, int w, int h) {
     /* Radiant Emerald recolours its own track (P08 racers.c kept its racers out too) */
     if (g_colorTintEnable <= 0 || g_trackId == 5 || buckets < 3 || words < 12) return 0;
     const uint32_t r = tintByte(g_colorTintR), g = tintByte(g_colorTintG), b = tintByte(g_colorTintB);
@@ -40,8 +40,8 @@ unsigned drawWorldFlash(psyqo::Fragments::ChainEntry *ot, unsigned buckets, psyq
     q[1] = 0xe6000002u;
     q[2] = 0xe1000420u;
     q[3] = 0x62000000u | b << 16 | g << 8 | r;
-    q[4] = 0;
-    q[5] = (240u << 16) | 320u;
+    q[4] = ((uint32_t)x0 & 0xffffu) | (((uint32_t)y0 & 0xffffu) << 16);
+    q[5] = ((uint32_t)w & 0xffffu) | (((uint32_t)h & 0xffffu) << 16);
     q[6] = 0xe6000000u;
     linkFront(front, q, 6);
     q += 7;

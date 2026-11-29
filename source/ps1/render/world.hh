@@ -53,6 +53,7 @@ enum WorldWord : unsigned {
 };
 
 struct WorldCtx; /* world.cpp: one frame's drawing state */
+struct ViewCfg;  /* render/view.hh: per-view split-screen overrides (null in single player) */
 
 struct Camera {
     int32_t x, y, z;
@@ -77,9 +78,9 @@ class World {
 #endif
 
     /* Draw into the ordering table (its m_table + 1, `buckets` entries) from the primitive buffer `prims` of
-     * `words` words. Returns the faces drawn. */
+     * `words` words. `view` is null in single player (320 x 240, shipped defaults). Returns the faces drawn. */
     unsigned draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsigned buckets, uint32_t *prims,
-                  unsigned words);
+                  unsigned words, const ViewCfg *view = nullptr);
 
   private:
     unsigned drawGrid(const Camera &cam, WorldCtx &w);
@@ -122,7 +123,7 @@ class World {
     static constexpr unsigned kTreeDepth = SR_TREE_DEPTH, kTreeLeaf = 8;
     unsigned m_treeDepth = 0;
     bool m_cellsOn = false;
-    uint32_t m_impOn[kMaxCellObjects / 32] = {}; /* decoration k drawn as its impostor last time (hysteresis) */
+    uint32_t m_impOn[2][kMaxCellObjects / 32] = {}; /* decoration k drawn as its impostor last time, per view (hysteresis) */
     unsigned m_objects = 0;             /* parts and decorations not hidden (the `objects` counter) */
     uint16_t m_cellIdx[kMaxCellObjects] = {};          /* the objects in the tree's order */
     int32_t m_cellSphere[(2u << kTreeDepth) - 1][4] = {}; /* per node: x, y, z, radius (world units; -1 empty) */

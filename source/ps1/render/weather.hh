@@ -14,6 +14,6 @@ namespace sr {
  * or a racer drew. `front` is linked just before the HUD (call after drawHud linked it). Nothing is linked without a
  * flash. -> words used. */
 unsigned drawWorldFlash(psyqo::Fragments::ChainEntry *ot, unsigned buckets, psyqo::Fragments::ChainEntry &front,
-                        uint32_t *prims, unsigned words);
+                        uint32_t *prims, unsigned words, int x0 = 0, int y0 = 0, int w = 320, int h = 240);
 
 }  // namespace sr

@@ -32,8 +32,12 @@ extern int g_srIrisCount;
 
 /* the HUD of this frame (RenderHUD's DrawTimerAndStatus, then DrawPauseOverlay, then RenderFadeOverlay while
  * g_fadeLevel < 0; draw only) -> g_srHudQuads, sorted far to near (stable), and g_srIris; returns the number of
- * both */
+ * both (single player). */
 int sr_hudFrame(void);
+/* P15b WP2: two-player split HUD: per-viewport status/timer (sets viewport vp, sets g_srEnvR for vp == 0), and
+ * full-screen overlays (sets slot 4, DrawPauseOverlay + RenderFadeOverlay). */
+int sr_hudView(int vp);
+int sr_hudOverlay(void);
 
 #ifdef __cplusplus
 }

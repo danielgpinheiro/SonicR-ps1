@@ -399,12 +399,19 @@ static int modelShown(int i, const Player *p)
 
 int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
 {
+    return sr_racersFrameView(out, farDepth8, 160, 120, 0, 0);
+}
+
+int sr_racersFrameView(struct SrRacerDraw *out, int farDepth8, int halfW, int halfH, int midOverride, int midCutOverride)
+{
     /* D61: the racer LOD's distance: half the PC's own 0x200 (g_screenScale * cz>>3) */
     const int kLodNear = 0x100;
     /* D63 (user 2026-11-28): a middle tier for racers nearer than that but past a quarter of the PC's distance (0x40):
      * limbs of fewer than 8 faces (fingers, eyes, small trim) are skipped; nearer, full detail. Ruin clear: racers
      * 66 (187) -> 59 (172) */
     const int kLodMid = 0x40, kLodMidCut = 8;
+    const int minX = 160 - halfW, maxX = 160 + halfW - 1;
+    const int minY = 120 - halfH, maxY = 120 + halfH - 1;
     int count = 0;
     const int n = drawnCount();
     for (int i = 0; i < n; i++) {
@@ -423,14 +430,14 @@ int sr_racersFrame(struct SrRacerDraw *out, int farDepth8)
         const int cy = sdiv4096(g_viewMtx01 * dx + g_viewMtx11 * dy + g_viewMtx21 * dz);
         if (cz < 1) cz = 1;
         const int scx = 160 + (cx * 256) / cz, scy = 120 - (cy * 256) / cz, pr = (r * 256) / cz;
-        if (scx - pr > 319 || scx + pr < 0 || scy - pr > 239 || scy + pr < 0) continue;
+        if (scx - pr > maxX || scx + pr < minX || scy - pr > maxY || scy + pr < minY) continue;
         struct SrRacerDraw *d = &out[count++];
         d->model = m;
         /* D61: the racer LOD. Past half the PC's own LOD distance (source/sdl/src/render_character_d3d.c:1047, 0x200)
          * a racer's limbs of fewer than 24 faces are skipped — the far ones cover a few pixels; nearer, full detail.
          * Measured on Regal Ruin: racers 110 -> 77 lines. */
         const int lodDist = g_screenScale * (cz >> 3);
-        int mid = kLodMid, midCut = kLodMidCut;
+        int mid = midOverride ? midOverride : kLodMid, midCut = midCutOverride ? midCutOverride : kLodMidCut;
 #if SR_TEST || SR_PERF
         if (g_srRacerMid) mid = (int)g_srRacerMid;
         if (g_srRacerMidCut) midCut = (int)g_srRacerMidCut;

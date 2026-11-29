@@ -36,6 +36,7 @@
  * each frame (camera_per_track.c AnimateTrackObjects_*): until it runs, the bench draws the pack's starting angles.
  */
 #include "world.hh"
+#include "view.hh"
 
 #include "../pack.hh"
 #include "../platform/arena.hh"
@@ -175,6 +176,10 @@ constexpr unsigned kOtShift = 6;    /* sum of four SZ -> bucket: 4 * 4 * depth /
  * the road face under it. 512 = 32 world units = 8 buckets (a sum of four SZ is 16 x the world depth). */
 constexpr int32_t kRoadBias = 512;
 constexpr int kScreenW = 320, kScreenH = 240;
+
+/* P15b WP2/WP4: per-view virtual half-dimensions around (160, 120) and look overrides (defaults = 1P full screen). */
+int32_t s_halfW = kScreenW / 2, s_halfH = kScreenH / 2;
+unsigned s_viewIdx = 0, s_viewLodPct = 0, s_viewWaterRows = 0, s_viewSkySimple = 0;
 
 /* Clip path. Every split is decided per edge, from the edge's two ends only, so two faces sharing an edge always
  * split it the same way and meet on the same vertices: no T-junctions, no cracks between neighbours.
@@ -436,11 +441,11 @@ bool objectVisible(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t 
     if (cz < -radius) return false;
     if (cz < 1) cz = 1;
     const int32_t cx = (c.m[0] * dx + c.m[1] * dy + c.m[2] * dz) >> 12;
-    /* 160 + 256 (cx -+ r) / cz beyond 319 or below 0 */
-    if (256 * (cx - radius) > (kScreenW / 2 - 1) * cz || 256 * (cx + radius) < -(kScreenW / 2) * cz) return false;
+    /* 160 + 256 (cx -+ r) / cz beyond 160 + halfW - 1 or below 160 - halfW */
+    if (256 * (cx - radius) > (s_halfW - 1) * cz || 256 * (cx + radius) < -s_halfW * cz) return false;
     const int32_t cy = (c.m[3] * dx + c.m[4] * dy + c.m[5] * dz) >> 12;
-    /* 120 - 256 (cy +- r) / cz beyond 239 or below 0 */
-    if (-256 * (cy + radius) > (kScreenH / 2 - 1) * cz || 256 * (cy - radius) > (kScreenH / 2) * cz) return false;
+    /* 120 - 256 (cy +- r) / cz beyond 120 + halfH - 1 or below 120 - halfH */
+    if (-256 * (cy + radius) > (s_halfH - 1) * cz || 256 * (cy - radius) > s_halfH * cz) return false;
     return true;
 }
 
@@ -463,9 +468,9 @@ bool cullGte(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t radius
     if (cz < -radius) return false;
     if (cz < 1) cz = 1;
     const int32_t cx = (int32_t)psyqo::GTE::readRaw<Register::MAC1, psyqo::GTE::Safe>() >> 14;
-    if (256 * (cx - radius) > (kScreenW / 2 - 1) * cz || 256 * (cx + radius) < -(kScreenW / 2) * cz) return false;
+    if (256 * (cx - radius) > (s_halfW - 1) * cz || 256 * (cx + radius) < -s_halfW * cz) return false;
     const int32_t cy = (int32_t)(0u - psyqo::GTE::readRaw<Register::MAC2, psyqo::GTE::Safe>()) >> 14;
-    if (-256 * (cy + radius) > (kScreenH / 2 - 1) * cz || 256 * (cy - radius) > (kScreenH / 2) * cz) return false;
+    if (-256 * (cy + radius) > (s_halfH - 1) * cz || 256 * (cy - radius) > s_halfH * cz) return false;
     return true;
 }
 inline bool cullVisible(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t radius) {
@@ -1711,7 +1716,8 @@ bool World::bind(const uint8_t *pack) {
             sr::stop("world: impostor record");
     }
 #endif
-    for (unsigned k = 0; k < kMaxCellObjects / 32; k++) m_impOn[k] = 0;
+    for (unsigned v = 0; v < 2; v++)
+        for (unsigned k = 0; k < kMaxCellObjects / 32; k++) m_impOn[v][k] = 0;
 #if SR_GAME
     /* Radiant Emerald (INFO flags bit 0): the game's load colours (three Random() draws a vertex, track_geometry.c) are
      * overwritten each frame for every vertex in front of the camera (P12 WP4, emeraldColours); the console makes its own
@@ -1867,7 +1873,7 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
     const uint32_t colMask = (c1 - c0 == 31 ? ~0u : ((1u << (c1 - c0 + 1)) - 1)) << c0;
     /* objectVisible's tests per block with each row's y and z products computed once: a block adds only its own
      * x products (the same 32-bit sums, so the same decisions) */
-    unsigned lodPct = kLodPct;
+    unsigned lodPct = s_viewLodPct ? s_viewLodPct : kLodPct;
 #if SR_TEST || SR_PERF
     if (g_srLodPct) lodPct = g_srLodPct;
 #endif
@@ -1877,6 +1883,7 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
     const int16_t *const cm = cull.m;
     const int32_t dy = -cull.y;
     const int32_t farR = cull.far8 + radius;
+    const int32_t hw = s_halfW, hh = s_halfH;
     for (unsigned br = (unsigned)r0; br <= (unsigned)r1; br++) {
         uint32_t row = m_gridBlocks[br] & colMask;
         const int32_t z0 = g.z0 + (int32_t)(br * 4) * g.sz;
@@ -1896,10 +1903,10 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
             if (vis) {
                 if (cz < 1) cz = 1;
                 const int32_t cx = (cm[0] * dx + rowX) >> 12;
-                vis = !(256 * (cx - radius) > (kScreenW / 2 - 1) * cz || 256 * (cx + radius) < -(kScreenW / 2) * cz);
+                vis = !(256 * (cx - radius) > (hw - 1) * cz || 256 * (cx + radius) < -hw * cz);
                 if (vis) {
                     const int32_t cy = (cm[3] * dx + rowY) >> 12;
-                    vis = !(-256 * (cy + radius) > (kScreenH / 2 - 1) * cz || 256 * (cy - radius) > (kScreenH / 2) * cz);
+                    vis = !(-256 * (cy + radius) > (hh - 1) * cz || 256 * (cy - radius) > hh * cz);
                 }
             }
             SR_GLAP(0);
@@ -2149,9 +2156,34 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
     x.bias = 1 << 28;
     unsigned prims = 0;
     const int startX = -(scroll & 255), band0 = scroll >> 8;
+    const int vMinX = 160 - s_halfW, vMaxX = 160 + s_halfW, vW = vMaxX - vMinX;
+    const int vMinY = 120 - s_halfH, vMaxY = 120 + s_halfH;
 
     /* water: drawn after the sky, so linked before it (a bucket draws its last link first) */
-    const bool water = m_info->course != 5 && horizon <= kScreenH - 1;
+    const bool water = m_info->course != 5 && horizon <= vMaxY - 1;
+    if (s_viewSkySimple) {
+        if (water) {
+            const int top = horizon < vMinY ? vMinY : horizon;
+            uint32_t *q = x.prims + x.used;
+            q[1] = 0x60000000u | m_fillColour;
+            q[2] = xy(vMinX, top);
+            q[3] = xy(vW, vMaxY - top);
+            link(x, q, 3, 0);
+            x.used += 4;
+            prims++;
+        }
+        if (horizon > vMinY) {
+            const int bottom = horizon < vMaxY ? horizon : vMaxY;
+            uint32_t *q = x.prims + x.used;
+            q[1] = 0x60000000u | m_skyColour;
+            q[2] = xy(vMinX, vMinY);
+            q[3] = xy(vW, bottom - vMinY);
+            link(x, q, 3, 0);
+            x.used += 4;
+            prims++;
+        }
+        return prims;
+    }
     if (water) {
         /* ripple tables (FUN_0045ca28): five scroll counters, eight octaves of four samples; noise index
          * 1 + 4 row + (sub & 3), row 0 reads zeros. Amplitude screenScale (320 / 640) x (0.2 + 0.1 octave), in
@@ -2160,11 +2192,13 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
 #if SR_TEST
         if (g_srWaterStill) sc[0] = sc[1] = sc[2] = sc[3] = sc[4] = 0;
 #endif
-        /* the game skips the step while paused or in snow (the lake is frozen: its ripple holds still) */
+        /* the game skips the step while paused or in snow (the lake is frozen: its ripple holds still); in 2P advance
+         * once a frame (view 0 only) */
+        if (s_viewIdx == 0
 #if SR_GAME
-        if (g_isPaused == 0 && g_weatherType != 2)
+            && g_isPaused == 0 && g_weatherType != 2
 #endif
-        {
+        ) {
             sc[0] = (sc[0] + 0x13) & 0xfff;
             sc[1] = (sc[1] - 0x22) & 0xfff;
             sc[2] = (sc[2] + 0x19) & 0xfff;
@@ -2188,17 +2222,17 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
                 nx[idx] = (int16_t)((v2 * amp) >> 8); /* y displacement (noiseX) */
             }
         }
-        /* bottom fill: from the lowest reach of row 7's bottom corners to the screen's bottom */
+        /* bottom fill: from the lowest reach of row 7's bottom corners to the view's bottom */
         int fillTop = horizon + 8 * kRowH;
         int mn = nx[29];
         for (int k = 30; k <= 32; k++) mn = nx[k] < mn ? nx[k] : mn;
         fillTop += mn;
-        if (fillTop < kScreenH) {
-            const int top = fillTop < 0 ? 0 : fillTop;
+        if (fillTop < vMaxY) {
+            const int top = fillTop < vMinY ? vMinY : fillTop;
             uint32_t *q = x.prims + x.used;
             q[1] = 0x60000000u | m_fillColour;
-            q[2] = xy(0, top);
-            q[3] = xy(kScreenW, kScreenH - top);
+            q[2] = xy(vMinX, top);
+            q[3] = xy(vW, vMaxY - top);
             link(x, q, 3, 0);
             x.used += 4;
             prims++;
@@ -2212,16 +2246,16 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
                 int yT = horizon + r0 * kRowH, yB = horizon + r1 * kRowH;
                 uint32_t cT = waterAdd(kWaterArgb[r0]), cB = waterAdd(kWaterArgb[r1]);
                 if (yB > bottom) yB = bottom; /* the fill takes over there (its colour has the add already) */
-                if (yB <= yT || yB <= 0 || yT >= kScreenH || (cT | cB) == 0) continue;
+                if (yB <= yT || yB <= vMinY || yT >= vMaxY || (cT | cB) == 0) continue;
                 uint32_t *q = x.prims + x.used;
                 q[1] = 0x3a000000u | cT;
-                q[2] = xy(0, yT);
+                q[2] = xy(vMinX, yT);
                 q[3] = cT;
-                q[4] = xy(kScreenW, yT);
+                q[4] = xy(vMaxX, yT);
                 q[5] = cB;
-                q[6] = xy(0, yB);
+                q[6] = xy(vMinX, yB);
                 q[7] = cB;
-                q[8] = xy(kScreenW, yB);
+                q[8] = xy(vMaxX, yB);
                 link(x, q, 8, 0);
                 x.used += 9;
                 prims++;
@@ -2231,7 +2265,7 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
             link(x, q, 1, 0);
             x.used += 2;
         }
-        int nRows = (int)kWaterRowsDefault; /* D61: 6 */
+        int nRows = s_viewWaterRows ? (int)s_viewWaterRows : (int)kWaterRowsDefault; /* D61: 6 */
 #if SR_TEST || SR_PERF
         if (g_srWaterRows >= 2 && g_srWaterRows <= 8) nRows = (int)g_srWaterRows; /* 0 = the value above, 8 = the game's */
 #endif
@@ -2240,11 +2274,11 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
              * fewer steps when nRows < 8: a P16 look option, docs/ps1/look.md §3) */
             const int row = 8 * j / nRows, rowE = 8 * (j + 1) / nRows;
             const int yT = horizon + row * kRowH, yB = horizon + rowE * kRowH;
-            if (yB + 4 < 0 || yT - 4 >= kScreenH) continue;
+            if (yB + 4 < vMinY || yT - 4 >= vMaxY) continue;
             const uint32_t cT = kWater[row], cB = kWater[rowE];
             const int rB = rowE < 8 ? rowE : 7;
             int bx = startX, bandIdx = band0;
-            while (bx - kSub / 2 <= kScreenW) {
+            while (bx - kSub / 2 <= vMaxX) {
                 const int p = bandIdx >> 1;                       /* panel */
                 const int u0 = (bandIdx & 1) && bandIdx != 6 ? 128 : 0;
                 /* mirrored rows: the horizon row samples the panel's bottom (v 63), row 7 its top (v 1) */
@@ -2255,8 +2289,8 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
                     const int jL = 1 + rB * 4 + (sub & 3), jR = 1 + rB * 4 + ((sub + 1) & 3);
                     const int xL = bx + sub * kSub, xR = xL + kSub;
                     const int xTL = xL + ny[iL], xTR = xR + ny[iR], xBL = xL + ny[jL], xBR = xR + ny[jR];
-                    if (xTL > kScreenW && xBR > kScreenW) continue;
-                    if (xTR < 0 && xBL < 0) continue;
+                    if (xTL > vMaxX && xBR > vMaxX) continue;
+                    if (xTR < vMinX && xBL < vMinX) continue;
                     const int uL = u0 + sub * 16, uR = uL + 15;
                     uint32_t *q = x.prims + x.used;
                     q[1] = 0x3c000000u | cT;
@@ -2283,40 +2317,44 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
 
     /* sky strips: from horizon - 128 to the horizon, panorama v 1..63 of the strip's panel */
     const int top = horizon - kSkyH;
-    if (top <= kScreenH - 1 && horizon >= 0) {
+    if (top <= vMaxY - 1 && horizon >= vMinY) {
         int bx = startX, bandIdx = band0;
-        while (bx <= kScreenW) {
+        while (bx <= vMaxX) {
             const int wdt = bandIdx == 6 ? kBand / 2 : kBand;
-            const int p = bandIdx >> 1;
-            const int u0 = (bandIdx & 1) && bandIdx != 6 ? 128 : 0, u1 = u0 + (bandIdx == 6 ? 63 : 127);
-            const int v0 = p * 64 + 1, v1 = p * 64 + 63;
-            uint32_t *q = x.prims + x.used;
-            q[1] = 0x2d808080u; /* raw texture: the game modulates with white */
-            q[2] = xy(bx, top);
-            q[3] = (uint32_t)(u0 | (v0 << 8)) | m_skyClut;
-            q[4] = xy(bx + wdt, top);
-            q[5] = (uint32_t)(u1 | (v0 << 8)) | m_skyTpage;
-            q[6] = xy(bx, horizon);
-            q[7] = (uint32_t)(u0 | (v1 << 8));
-            q[8] = xy(bx + wdt, horizon);
-            q[9] = (uint32_t)(u1 | (v1 << 8));
-            link(x, q, 9, 0);
-            x.used += 10;
-            prims++;
+            if (bx + wdt > vMinX) {
+                const int p = bandIdx >> 1;
+                const int u0 = (bandIdx & 1) && bandIdx != 6 ? 128 : 0, u1 = u0 + (bandIdx == 6 ? 63 : 127);
+                const int v0 = p * 64 + 1, v1 = p * 64 + 63;
+                uint32_t *q = x.prims + x.used;
+                q[1] = 0x2d808080u; /* raw texture: the game modulates with white */
+                q[2] = xy(bx, top);
+                q[3] = (uint32_t)(u0 | (v0 << 8)) | m_skyClut;
+                q[4] = xy(bx + wdt, top);
+                q[5] = (uint32_t)(u1 | (v0 << 8)) | m_skyTpage;
+                q[6] = xy(bx, horizon);
+                q[7] = (uint32_t)(u0 | (v1 << 8));
+                q[8] = xy(bx + wdt, horizon);
+                q[9] = (uint32_t)(u1 | (v1 << 8));
+                link(x, q, 9, 0);
+                x.used += 10;
+                prims++;
+            }
             bx += wdt;
             bandIdx = bandIdx == 6 ? 0 : bandIdx + 1;
         }
     }
     /* the sky above the strips: texel (0, 0) stretched (the game's pass 1, to the horizon under the strips) */
-    if (top > 0) {
-        const int bottom = horizon < kScreenH ? horizon : kScreenH;
-        uint32_t *q = x.prims + x.used;
-        q[1] = 0x60000000u | m_skyColour;
-        q[2] = xy(0, 0);
-        q[3] = xy(kScreenW, bottom);
-        link(x, q, 3, 0);
-        x.used += 4;
-        prims++;
+    if (top > vMinY) {
+        const int bottom = horizon < vMaxY ? horizon : vMaxY;
+        if (bottom > vMinY) {
+            uint32_t *q = x.prims + x.used;
+            q[1] = 0x60000000u | m_skyColour;
+            q[2] = xy(vMinX, vMinY);
+            q[3] = xy(vW, bottom - vMinY);
+            link(x, q, 3, 0);
+            x.used += 4;
+            prims++;
+        }
     }
     return prims;
 }
@@ -2360,9 +2398,9 @@ bool cellVisible(const Camera &c, const int32_t *s) {
     if (cz < -r) return false;
     if (cz - r < 1) return true;
     const int32_t cx = (c.m[0] * dx + c.m[1] * dy + c.m[2] * dz) >> 12;
-    if (256 * (cx - r) > (kScreenW / 2 - 1) * cz || 256 * (cx + r) < -(kScreenW / 2) * cz) return false;
+    if (256 * (cx - r) > (s_halfW - 1) * cz || 256 * (cx + r) < -s_halfW * cz) return false;
     const int32_t cy = (c.m[3] * dx + c.m[4] * dy + c.m[5] * dz) >> 12;
-    if (-256 * (cy + r) > (kScreenH / 2 - 1) * cz || 256 * (cy - r) > (kScreenH / 2) * cz) return false;
+    if (-256 * (cy + r) > (s_halfH - 1) * cz || 256 * (cy - r) > s_halfH * cz) return false;
     return true;
 }
 
@@ -2388,6 +2426,7 @@ void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const
               int32_t zmax, int32_t rHalf) {
     if (lo >= hi) return;
     const int32_t ex = cam.x, ey = cam.y, ez = cam.z, far = cam.far8;
+    const int32_t hw = s_halfW, hh = s_halfH;
     const bool gte = s_gteCull;
     for (unsigned w = lo >> 5; w <= (hi - 1) >> 5; w++) {
         const unsigned base = w << 5;
@@ -2422,9 +2461,9 @@ void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const
                 if (cz - r <= far && cz >= -r) {
                     if (cz < 1) cz = 1;
                     const int32_t cx = (int32_t)psyqo::GTE::readRaw<Register::MAC1, psyqo::GTE::Safe>() >> 14;
-                    if (!(256 * (cx - r) > (kScreenW / 2 - 1) * cz || 256 * (cx + r) < -(kScreenW / 2) * cz)) {
+                    if (!(256 * (cx - r) > (hw - 1) * cz || 256 * (cx + r) < -hw * cz)) {
                         const int32_t cy = (int32_t)(0u - psyqo::GTE::readRaw<Register::MAC2, psyqo::GTE::Safe>()) >> 14;
-                        vis = !(-256 * (cy + r) > (kScreenH / 2 - 1) * cz || 256 * (cy - r) > (kScreenH / 2) * cz);
+                        vis = !(-256 * (cy + r) > (hh - 1) * cz || 256 * (cy - r) > hh * cz);
                     }
                 }
 #if SR_TEST
@@ -2593,12 +2632,13 @@ bool World::drawImpostor(const Camera &cam, WorldCtx &w, const SrDeco &d, unsign
     const int32_t cz = (m[6] * dx + m[7] * dy + m[8] * dz) >> 12;
     const int32_t zs = (int32_t)im.zx > impZ ? (int32_t)im.zx : impZ;
     const uint32_t bit = 1u << (i & 31);
-    const bool was = m_impOn[i >> 5] & bit;
+    uint32_t *const impOn = m_impOn[s_viewIdx];
+    const bool was = impOn[i >> 5] & bit;
     if (cz < (was ? zs - hyst : zs)) {
-        m_impOn[i >> 5] &= ~bit;
+        impOn[i >> 5] &= ~bit;
         return false;
     }
-    m_impOn[i >> 5] |= bit;
+    impOn[i >> 5] |= bit;
     if (4 * cz > x.fog1) { /* past the fog end: every face of it would be skipped */
         x.far++;
         return true;
@@ -2620,7 +2660,7 @@ bool World::drawImpostor(const Camera &cam, WorldCtx &w, const SrDeco &d, unsign
     int32_t x1 = sx + (((v.ox + v.w) * s) >> 12), y1 = sy + (((v.oy + v.h) * s) >> 12);
     if (x1 <= x0) x1 = x0 + 1;
     if (y1 <= y0) y1 = y0 + 1;
-    if (x1 <= 0 || x0 >= kScreenW || y1 <= 0 || y0 >= kScreenH) return true;
+    if (x1 <= 160 - s_halfW || x0 >= 160 + s_halfW || y1 <= 120 - s_halfH || y0 >= 120 + s_halfH) return true;
     if (x.used + 10 > x.words) return true;
     uint32_t c = 0x808080;
     if (4 * cz > x.fadeZ) {
@@ -2647,7 +2687,13 @@ bool World::drawImpostor(const Camera &cam, WorldCtx &w, const SrDeco &d, unsign
 }
 
 unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsigned buckets, uint32_t *prims,
-                     unsigned words) {
+                     unsigned words, const ViewCfg *vc) {
+    s_halfW = vc ? vc->halfW : kScreenW / 2;
+    s_halfH = vc ? vc->halfH : kScreenH / 2;
+    s_viewIdx = vc ? (vc->viewIdx & 1u) : 0u;
+    s_viewLodPct = vc ? vc->lodPct : 0u;
+    s_viewWaterRows = vc ? vc->waterRows : 0u;
+    s_viewSkySimple = vc ? vc->skySimple : 0u;
     /* GTE: rotation (rows x, -y, z of the view matrix, times 4), projection */
     const int16_t *m = cam.m;
     const int32_t view[9] = {4 * m[0], 0, 4 * m[2], -4 * m[3], -4 * m[4], -4 * m[5], 4 * m[6], 4 * m[7], 4 * m[8]};
@@ -2696,7 +2742,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     x.fadeZ = x.fade >= 2 ? x.fog0 : 0x7fffffff;
     x.outZ = x.fade >= 3 ? x.fog0 : 0x7fffffff;
     {
-        unsigned flatPct = kFlatPct; /* D61: 70 */
+        unsigned flatPct = vc && vc->flatPct ? vc->flatPct : kFlatPct; /* D61: 70 */
 #if SR_TEST || SR_PERF
         if (g_srFlatPct) flatPct = g_srFlatPct; /* 0 = the value above, 100 = off */
 #endif
@@ -2895,7 +2941,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
     const unsigned ndecs = m_info->ndecs;
     /* impostors (P05d): past impPct of the far distance; never with the band variant (its faded faces take the
      * general path) */
-    unsigned impPct = kImpPct;
+    unsigned impPct = vc && vc->impPct ? vc->impPct : kImpPct;
 #if SR_TEST || SR_PERF
     if (g_srImpPct) impPct = g_srImpPct;
 #endif
@@ -2981,13 +3027,15 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
      * texpage's (every texture reference here has ABR 0). */
     unsigned bandRows = 0;
     if (x.fade >= 3 && x.bandTop <= x.bandBottom && x.used + 4 <= words) {
-        const int top = x.bandTop < 0 ? 0 : x.bandTop;
-        const int bottom = x.bandBottom > kScreenH - 1 ? kScreenH - 1 : x.bandBottom;
+        const int vMinX = 160 - s_halfW, vW = 2 * s_halfW;
+        const int vMinY = 120 - s_halfH, vMaxY = 120 + s_halfH;
+        const int top = x.bandTop < vMinY ? vMinY : x.bandTop;
+        const int bottom = x.bandBottom > vMaxY - 1 ? vMaxY - 1 : x.bandBottom;
         if (top <= bottom) {
             uint32_t *q = x.prims + x.used;
             q[1] = 0x62000000u | m_horizon;
-            q[2] = xy(0, top);
-            q[3] = xy(kScreenW, bottom - top + 1);
+            q[2] = xy(vMinX, top);
+            q[3] = xy(vW, bottom - top + 1);
             x.bias = 0;
             link(x, q, 3, 4 * x.bandZ);
             x.used += 4;

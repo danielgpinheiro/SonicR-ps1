@@ -46,6 +46,8 @@ struct SrRacerDraw {
 void sr_racersLoad(void);
 /* In the scene: the racers to draw this frame (at most SR_RACERS) -> count; farDepth8 = far in world units. */
 int sr_racersFrame(struct SrRacerDraw *out, int farDepth8);
+/* P15b WP2/WP4: per-view variant with half-screen cull bounds and optional LOD overrides (0 = default). */
+int sr_racersFrameView(struct SrRacerDraw *out, int farDepth8, int halfW, int halfH, int midOverride, int midCutOverride);
 uint32_t sr_racersBytes(void);
 const uint8_t *sr_coursePack(uint32_t *generation);
 /* P11: a racer model in the menus, loaded with `keep` (a key of models to keep) when not in the block; NULL if none */

@@ -185,6 +185,30 @@ void sr_irisQuad(int x0, int y0, int x1, int y1, int x2, int y2, int x3, int y3)
 
 struct SrEnvCall g_srEnvR;
 
+extern void SetViewportFromConfig(int *config);
+
+static void sortHudQuads(void)
+{
+    /* the game's depth test: nearer quads over farther ones, call order among equals (insertion sort, stable) */
+    for (int i = 1; i < g_srHudCount; i++) {
+        const struct SrHudQuad t = g_srHudQuads[i];
+        int j = i;
+        for (; j > 0 && g_srHudQuads[j - 1].depth < t.depth; j--) g_srHudQuads[j] = g_srHudQuads[j - 1];
+        g_srHudQuads[j] = t;
+    }
+}
+
+static void setEnvR(int active)
+{
+    g_srEnvR.active = active;
+    if (g_srEnvR.active) {
+        g_srEnvR.xOff = -1500, g_srEnvR.yOff = 1125, g_srEnvR.zBase = 3072, g_srEnvR.zNearBias = -2816;
+        g_srEnvR.rotA = (g_totalFrames & 0x3F) << 6;
+        g_srEnvR.rotB = (g_totalFrames & 0x7F) << 5;
+        g_srEnvR.rotC = (g_totalFrames & 0xFF) << 4;
+    }
+}
+
 int sr_hudFrame(void)
 {
     s_hudFrame = 1;
@@ -192,13 +216,7 @@ int sr_hudFrame(void)
     g_srIrisCount = 0;
     /* RenderHUD's demo / replay "R" (hud_full.c, binary 0x4CD71B), its arguments as the game passes them; drawn by
      * the scene (render/envmap.cpp) under the HUD (P09 WP4) */
-    g_srEnvR.active = g_skipThisFrame == 0 && g_demoMode != DEMO_NONE;
-    if (g_srEnvR.active) {
-        g_srEnvR.xOff = -1500, g_srEnvR.yOff = 1125, g_srEnvR.zBase = 3072, g_srEnvR.zNearBias = -2816;
-        g_srEnvR.rotA = (g_totalFrames & 0x3F) << 6;
-        g_srEnvR.rotB = (g_totalFrames & 0x7F) << 5;
-        g_srEnvR.rotC = (g_totalFrames & 0xFF) << 4;
-    }
+    setEnvR(g_skipThisFrame == 0 && g_demoMode != DEMO_NONE);
     if (g_demoMode == DEMO_NONE) {
         const int vp = (g_isNetworkGame != 0) ? g_localPlayerIndex : 0;
 #ifdef SONICR_ORACLE
@@ -210,14 +228,42 @@ int sr_hudFrame(void)
 #endif
     }
     DrawPauseOverlay(); /* RenderHUD's full-screen overlays (its demo branch: the replay mark) */
-    /* the game's depth test: nearer quads over farther ones, call order among equals (insertion sort, stable) */
-    for (int i = 1; i < g_srHudCount; i++) {
-        const struct SrHudQuad t = g_srHudQuads[i];
-        int j = i;
-        for (; j > 0 && g_srHudQuads[j - 1].depth < t.depth; j--) g_srHudQuads[j] = g_srHudQuads[j - 1];
-        g_srHudQuads[j] = t;
-    }
+    sortHudQuads();
     if (g_fadeLevel < 0) RenderFadeOverlay(); /* RenderHUD: the iris, last */
+    s_hudFrame = 0;
+    return g_srHudCount + g_srIrisCount;
+}
+
+int sr_hudView(int vp)
+{
+    s_hudFrame = 1;
+    g_srHudCount = 0;
+    g_srIrisCount = 0;
+    SetViewportFromConfig(g_viewportArray + vp * 21);
+    setEnvR(vp == 0 && g_skipThisFrame == 0 && g_demoMode != DEMO_NONE);
+    if (g_demoMode == DEMO_NONE) {
+#ifdef SONICR_ORACLE
+        s_inHud = 1;
+#endif
+        DrawTimerAndStatus(vp);
+#ifdef SONICR_ORACLE
+        s_inHud = 0;
+#endif
+    }
+    sortHudQuads();
+    s_hudFrame = 0;
+    return g_srHudCount;
+}
+
+int sr_hudOverlay(void)
+{
+    s_hudFrame = 1;
+    g_srHudCount = 0;
+    g_srIrisCount = 0;
+    SetViewportFromConfig(g_viewportArray + 4 * 21);
+    DrawPauseOverlay();
+    sortHudQuads();
+    if (g_fadeLevel < 0) RenderFadeOverlay();
     s_hudFrame = 0;
     return g_srHudCount + g_srIrisCount;
 }
