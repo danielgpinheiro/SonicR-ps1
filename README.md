@@ -17,6 +17,7 @@ We ran out of identifiable differences in single-player gameplay behavior that c
 
 If this use of AI is in conflict with your personal beliefs or values, please leave this page now. Thanks.
 
+
 ## Play
 
 > **You supply your own game data.** This port is **only the game engine** — it
@@ -25,8 +26,11 @@ If this use of AI is in conflict with your personal beliefs or values, please le
 - **▶ Windows, macOS & Linux** → **[docs/desktop.md](docs/desktop.md)**
 - **▶ Sega Dreamcast** → **[docs/dreamcast.md](docs/dreamcast.md)**
 
+- **▶ PlayStation** → **[docs/ps1/build.md](docs/ps1/build.md)**
+
 Each guide is self-contained: how to get or build it, the game data you supply,
 controls, network play, saves, and troubleshooting for that platform.
+
 
 ## Legal & credits
 
@@ -42,11 +46,10 @@ Everything else must come from your own copy of the game.
 This is a non-commercial preservation project and is not affiliated with or
 endorsed by Sega.
 
-The PlayStation build's loading icon is the spinning Sonic R emblem from the
-[Sonic R loading animation](https://www.tumblr.com/chrispypixels/713453829400723456/sonic-r-loading-animation)
-by chrispypixels, reduced to a 48 × 36, 16-colour sprite (`source/ps1/gen/srloadicon.h`, made by
-`tools/ps1/loadicon.py`). Thanks for the art.
 
 If you sell this, I hope all the bad things in life happen to you and only to you.
 
-The PS1 memory card icon uses the [Sonic R artwork](https://www.steamgriddb.com/icon/168) by its [SteamGridDB contributor](https://www.steamgriddb.com/profile/76561198309108992).
+
+## PlayStation port (this fork)
+
+The PlayStation build guide and PS1-specific credits are kept separate from the original PC/Dreamcast project README. See **[Build Sonic R for PlayStation](docs/ps1/build.md)**.
