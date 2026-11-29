@@ -28,7 +28,8 @@
 #   --perf            write perf.csv (every vertical blank from the first one after boot)
 #   --input FILE      pad script: lines "vsync,BUTTON+BUTTON" (names: CROSS CIRCLE SQUARE TRIANGLE START SELECT UP
 #                     DOWN LEFT RIGHT L1 R1 L2 R2); each line holds until the next; empty = no buttons
-#   --poke N=V[@T]    write the 32-bit value V into the global N at every vertical blank from T on (repeatable)
+#   --poke N=V[@T]    write the 32-bit value V into the global N at every vertical blank from T on, once the EXE is
+#                     in RAM (repeatable)
 #   --watch A,B:N     globals to print every 60 vertical blanks (default: the boot words); NAME:N prints N words
 #   --out DIR         run directory (default build/ps1/<kind>/hl/run-<pid>)
 #   --timeout S       wall-clock watchdog (default 90)
@@ -114,6 +115,15 @@ if [ "$NOBUILD" -eq 0 ]; then
 fi
 [ -f "$ISO" ] || { echo "headless.sh: no $ISO" >&2; exit 4; }
 [ -f "$MAP" ] || { echo "headless.sh: no $MAP" >&2; exit 4; }
+# --poke writes only once the program is in RAM: its first four words at the EXE's load address (header 0x18, words
+# at file offset 0x800). Before that the BIOS shell runs from the same RAM, and a poke from vertical blank 1 overwrote
+# its code (SR-004: with the 4 KiB markers g_srWaterStill sat at 0x8003101c, inside the OpenBIOS shell).
+EXE_SIG=$(python3 - "$ROOT/$BUILD/sonicr.ps-exe" <<'PY'
+import struct, sys
+b = open(sys.argv[1], 'rb').read()
+print('0x%08x,{%s}' % (struct.unpack_from('<I', b, 0x18)[0], ','.join('0x%08x' % w for w in struct.unpack_from('<4I', b, 0x800))))
+PY
+) || { echo "headless.sh: cannot read the EXE header of $BUILD/sonicr.ps-exe" >&2; exit 4; }
 
 symbol_addr() { awk -v n="$1" -v q="sr::$1" '$NF == n || $NF == q { print $(NF-1); exit }' "$MAP" 2>/dev/null; }
 lua_pairs() {
@@ -203,6 +213,8 @@ local PERFCSV = $PERFCSV
 local PERFWORDS = 13
 local input = {$LUA_INPUT}
 local pokes = {$LUA_POKES}
+local exeAddr, exeSig = $EXE_SIG
+local exeLoaded = false
 local mem = PCSX.getMemPtr()
 
 local watchNames, watchAddrs = {}, {}
@@ -315,7 +327,11 @@ local n = 0
 vsyncListener = PCSX.Events.createEventListener('GPU::Vsync', function()
   n = n + 1
   if #input > 0 then applyInput(n) end
-  for i = 1, #pokes do
+  if #pokes > 0 and not exeLoaded then
+    local w = ffi.cast('uint32_t*', ffi.cast('uint8_t*', mem) + (exeAddr % 0x1000000))
+    exeLoaded = w[0] == exeSig[1] and w[1] == exeSig[2] and w[2] == exeSig[3] and w[3] == exeSig[4]
+  end
+  for i = 1, exeLoaded and #pokes or 0 do
     if n >= pokes[i][3] then ffi.cast('uint32_t*', ffi.cast('uint8_t*', mem) + (pokes[i][1] % 0x1000000))[0] = pokes[i][2] end
   end
   if n % 60 == 1 then watchReport(n) end

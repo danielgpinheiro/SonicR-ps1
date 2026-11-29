@@ -350,9 +350,14 @@ Traps (both found by the guard or the bench, not by the record):
 - A stack depth count must follow tail calls (`j`): `drawGrid`'s real depth is 1,128 bytes through the clip path,
   not the 328 a `jal`-only count gave.
 
-Open: with the 4 KiB markers the **test** kind (the world bench, not the game) jumped into `.bss` at its first
-world frame on PCSX-Redux; the markers are limited to the game kinds (the record and the release, every trace PASS
-with them) and the cause is not found yet.
+Open then: with the 4 KiB markers the **test** kind (the world bench, not the game) jumped into `.bss` at its first
+world frame on PCSX-Redux; the markers were limited to the game kinds. **Closed 2026-11-29 (SR-004):** the harness,
+not the game. `headless.sh` applied `--poke` from vertical blank 1, while the OpenBIOS shell still ran from that RAM;
+with the markers `g_srWaterStill` (poked from blank 1 by `world_poses.sh`) sat at 0x8003101c, inside the shell's code,
+and the 1 written there is a reserved opcode (the TTY's register dump: `ra` 0x80031dbc, the shell). Pokes now wait
+until the EXE's first four words are at its load address, and the markers are in every kind: `world_poses.sh --kind
+test` exit 124 after 400 s before, exit 0 in 28 s after; `world_ab.sh` 20 poses IDENTICAL; `run.sh` release / perf /
+test PASS; `race_course3` trace PASS.
 
 Checks at `772f279`: every trace above PASS (CRCs, sound and menu logs), `world_ab.sh` 20 poses IDENTICAL.
 
