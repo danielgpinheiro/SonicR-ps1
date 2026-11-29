@@ -558,3 +558,23 @@ same decisions and arithmetic in the same order.
   | Course 1 clear | 34 / 41 / 219 → 27 / 33 / 182 |
 
   Logic and world are unchanged.
+
+### Round 7: the object stage and the code layout (speed plan phases 5 and 6): measured, nothing kept
+
+- **The objects' view rotation on the GTE** (`projectWH`, `corner`):
+  - Built exactly. The C form is `((long long) m · d) >> 12` per row. Split as d = 4096 dh + dl, it is two MVMVAs:
+    sf = 0 on dh and sf = 1 on dl, read from MAC1–3. The matrix is loaded once a pass; anything outside int16 takes
+    the C form.
+  - It ran on every object (`s_viewGte` = 1) and measured **0** on Ruin rain: objects 86 / 110 in both builds, CPU
+    465 / 601. Reverted.
+  - A paced profile (`SR_PACED=1 ps1_trace.sh --prof-scene`; the non-paced profile also counts the test kind's
+    `XCHECK` and the HUD census, whose `DrawTexturedQuad` share is mostly the census) spreads the stage's time over
+    the ring loop's box test, the footprint loop, `corner`'s first product and the four divides per billboard. There
+    is no single loop to move into assembly.
+- **The tooling stays:**
+  - the test kind folds the objects' words into `g_srObjAb` next to the racers' `g_srRacerAb`;
+  - `racers_ab.sh` compares both;
+  - `AB_VAR=NAME` builds any switch at 1 against 0.
+- **Code layout inside the hot block:** not measurable on the timing of record. DuckStation's paced record has no
+  I-cache model: P05's lesson, and why round 6's `.text.hot` measured 0. An order chosen from the profile could only
+  show on the console (`docs/ps1/hardware-checklist.md`), so it waits for the console results.

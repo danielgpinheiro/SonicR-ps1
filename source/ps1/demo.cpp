@@ -125,6 +125,7 @@ int g_srFrameskip = 0;
 /* P16 round 7 (step D2, tools/ps1/racers_ab.sh): the racers' primitive words of every race frame folded into one
  * word (with the frames, the words and the face counters), the same in the assembly and the C reference builds */
 volatile uint32_t g_srRacerAb[6];
+volatile uint32_t g_srObjAb[3]; /* the same for the objects' words: hash (links relative to the buffer), frames, words */
 #endif
 volatile uint32_t g_srSkipped = 0; /* game ticks whose frame was not drawn (Frameskip) */
 extern volatile uint32_t g_srDrawReady; /* game/draw_frame.cpp */
@@ -547,6 +548,25 @@ void DemoScene::frame() {
             sr_spGuardCheck("objects");
         }
         const uint16_t t3 = lines();
+#if SR_TEST
+        if (g_srPaced == 2) { /* racers_ab.sh: the objects' words (outside every timed window) */
+            const uint32_t *pw = s_prims[parity];
+            const uint32_t lo = (uint32_t)pw & 0xffffff, hi = (uint32_t)(pw + kPrimWordsHere) & 0xffffff;
+            const unsigned end = g_srWorld[kWdWords];
+            uint32_t h = g_srObjAb[0];
+            unsigned next = racerWords;
+            for (unsigned i = racerWords; i < end; i++) {
+                uint32_t w = pw[i];
+                if (i == next) {
+                    const uint32_t l = w & 0xffffff;
+                    next = i + 1 + (w >> 24);
+                    w = (w & 0xff000000u) | (l >= lo && l < hi ? l - lo : 0xffffffu);
+                }
+                h = (h ^ w) * 16777619u;
+            }
+            g_srObjAb[0] = h, g_srObjAb[1] = g_srObjAb[1] + 1, g_srObjAb[2] = g_srObjAb[2] + (end - racerWords);
+        }
+#endif
         /* P08 WP5: the HUD (hud_full.c's layout, draw only) in front of everything: the nearest bucket, m_table[1]
          * (psyqo's insert(.., 0); m_table[0] is the chain's tail, re-linked by GPU::chain); the world, the racers and
          * the objects link from m_table + 1 at bucket 1 and up, i.e. from m_table[2] */
