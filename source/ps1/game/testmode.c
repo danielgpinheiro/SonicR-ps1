@@ -286,6 +286,15 @@ static long sinkWrite(void *h, const void *buf, long n)
     return n;
 }
 
+/* D63: the oracle's per-tick trace copy (oracle/trace.c, called from the game's main loop) is test work as well */
+void __real_oracle_trace_tick(void);
+void __wrap_oracle_trace_tick(void)
+{
+    const uint16_t l0 = sinkLines();
+    __real_oracle_trace_tick();
+    g_srSinkLines += (uint16_t)(sinkLines() - l0);
+}
+
 static void sinkWriteBody(void *h, const void *buf, long n)
 {
     switch ((uintptr_t)h) {

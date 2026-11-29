@@ -84,5 +84,5 @@ if sums:
         names = ["grid+backdrop", "cell walk", "cull", "parts", "decos+band"]
         print("  world stages, mean lines a racing frame: "
               + ", ".join(f"{nm} {v[i] / v[6]:.1f}" for i, nm in enumerate(names)))
-        print(f"  test sink (trace CRCs) inside logic, mean: {v[5] / v[6]:.1f} lines (test work; the release has none)")
+        print(f"  test work (trace copy + CRCs), mean: {v[5] / v[6]:.1f} lines a frame, already taken out of the logic column (the release has none)")
         print(f"  objects a frame, mean: {v[7] / v[6]:.0f} candidates from the cells, {v[8] / v[6]:.0f} visible; tree nodes passed {v[9] / v[6]:.1f}; the course's objects {v[10]}")

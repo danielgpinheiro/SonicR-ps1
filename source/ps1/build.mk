@@ -43,6 +43,8 @@ GAME_FILES := $(shell $(MAKE) -s -C $(SDL) PS1SIM=1 NODRAW=1 twin-files) \
 ifeq ($(BKIND),gametest)
 GAME_FILES += oracle/oracle.c oracle/trace.c oracle/platform_oracle.c twin/null_oracle.c
 SRCS += game/bot_stub.c game/testmode.c game/pc_sampler.cpp
+# D63: the oracle's per-tick trace copy is timed as test work (game/testmode.c), so the record's logic is the release's
+LDFLAGS += -Wl,--wrap=oracle_trace_tick
 endif
 GAME_WRAPS := $(foreach f,$(GAME_FILES),game_src/$(subst /,_,$(basename $(f))).c)
 $(shell mkdir -p game_src; for f in $(GAME_FILES); do w=game_src/$$(echo $${f%.c} | tr / _).c; \
@@ -106,8 +108,11 @@ endif
 # D63: the race frame's code first in the link, one pass's files beside each other (the world and its assembly loops,
 # the racers, the objects, the HUD): the I-cache is 4 KiB direct mapped, and with these files anywhere in the list an
 # edit to an unrelated file moved them (Regal Ruin's world +14 lines for a change in the racers and objects alone)
-SR_FIRST := render/world.cpp render/hot.S game/racers.c render/racers.cpp game/objects.c render/objects.cpp \
-            game/hud.c render/hud.cpp
+# P16 0.2: render/hot_begin.S and hot_end.S put the block on 4 KiB boundaries (kept by -u through --gc-sections)
+SRCS += render/hot_begin.S render/hot_end.S
+LDFLAGS += -Wl,-u,sr_hot_begin -Wl,-u,sr_hot_end
+SR_FIRST := render/hot_begin.S render/world.cpp render/hot.S game/racers.c render/racers.cpp game/objects.c \
+            render/objects.cpp game/hud.c render/hud.cpp render/hot_end.S
 SRCS := $(foreach f,$(SR_FIRST),$(filter $(f),$(SRCS))) $(filter-out $(SR_FIRST),$(SRCS))
 
 include $(ROOT)/../nugget/psyqo/psyqo.mk

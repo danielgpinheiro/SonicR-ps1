@@ -506,7 +506,9 @@ void DemoScene::frame() {
             }
             if (g_srPerfRec && g_srPerfRecCount < kPerfRecs) {
                 volatile uint32_t *r = g_srPerfRec + 3 * g_srPerfRecCount;
-                r[0] = clampBits(m_logicLines, 10) | clampBits((uint16_t)(t1 - t0), 11) << 10 |
+                /* D63: logic without the test work (trace copy and CRCs, timed in game/testmode.c): the release's */
+                const uint32_t logicRel = m_logicLines > m_sinkLines ? m_logicLines - m_sinkLines : 0;
+                r[0] = clampBits(logicRel, 10) | clampBits((uint16_t)(t1 - t0), 11) << 10 |
                        clampBits((uint16_t)(t2 - t1), 11) << 21;
                 r[1] = clampBits((uint16_t)(t3 - t2), 10) | clampBits((uint16_t)(t4 - t3 + hudLines), 10) << 10;
                 r[2] = clampBits(g_srWorld[kWdWords] / 16, 11) << 4 | clampBits(g_srRacerStats[3] - racerDrops0, 9) << 15 |
