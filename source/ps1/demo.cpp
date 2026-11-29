@@ -418,7 +418,10 @@ void DemoScene::frame() {
 #else
     const bool menu = false;
 #endif
-    /* Pad 1 as a word: the runner presses buttons and reads it back. */
+    /* Pad 1 and Pad 2 as words: bit 31 = connected, bits 0..15 = buttons (P15b WP1). */
+#if SR_GAME
+    m_pad->setPollPort2(sr_frontVs != 0);
+#endif
     uint32_t padWord = 0;
     if (m_pad->isPadConnected(PS1Pad::Pad::Pad1a)) {
         padWord = 0x80000000u;
@@ -426,6 +429,13 @@ void DemoScene::frame() {
             if (m_pad->isButtonPressed(PS1Pad::Pad::Pad1a, (PS1Pad::Button)b)) padWord |= 1u << b;
     }
     g_srPad = padWord;
+    uint32_t pad2Word = 0;
+    if (m_pad->isPadConnected(PS1Pad::Pad::Pad2a)) {
+        pad2Word = 0x80000000u;
+        for (unsigned b = 0; b < 16; b++)
+            if (m_pad->isButtonPressed(PS1Pad::Pad::Pad2a, (PS1Pad::Button)b)) pad2Word |= 1u << b;
+    }
+    g_srPad2 = pad2Word;
     gpu().chain(clear);
 #if SR_GAME
     if (sr_cardNotice != CardQuiet) {
@@ -674,8 +684,8 @@ void DemoScene::frame() {
         const bool frozen = g_srFrontFrozen || g_srFrontBuilding || g_srFrontModelsBuilding || g_srFrontPodiumBuilding;
         words += frozen ? drawFrozen(ot.m_table[1], s_prims[parity], kPrimWordsHere, parity)
                         : drawFront(ot.m_table + 1, kOtBuckets, s_prims[parity], kPrimWordsHere);
-        /* P15: on the VS lobby the two-player mode is cut; the notice over the game's page (ui/card.cpp's font) */
-        if (sr_frontVs && words < kPrimWordsHere - kLoadIconStashWords) {
+        /* P15b WP1: on the VS lobby with only one pad plugged in, tell the player two controllers are needed */
+        if (sr_frontVs && !(g_srPad2 & 0x80000000u) && words < kPrimWordsHere - kLoadIconStashWords) {
             words += __wrap_sr_cardVsDraw(s_prims[parity] + words, kPrimWordsHere - kLoadIconStashWords - words,
                                           ot.m_table[1].head);
         }

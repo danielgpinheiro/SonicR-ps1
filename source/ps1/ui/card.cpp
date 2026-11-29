@@ -33,8 +33,8 @@ void sr_cardMessage(CardNotice notice, int acknowledge) {
 #if SR_TEST
     while (g_srFrame - start < 24) sr_consoleFileWait();
 #else
-    while (sr_consolePadBits() & 0x0800) sr_consoleFileWait();
-    while (!(sr_consolePadBits() & 0x0800)) sr_consoleFileWait();
+    while (sr_consolePadBits(0) & 0x0800) sr_consoleFileWait();
+    while (!(sr_consolePadBits(0) & 0x0800)) sr_consoleFileWait();
 #endif
     sr_cardNotice = CardQuiet;
 }
@@ -110,13 +110,13 @@ void glyphText(const char *s, int y0, int bar, uint32_t *&p, uint32_t *end, uint
         p += 4;
     }
 }
-/* P15: on the VS lobby the two-player mode is not in this build; the port says so, in the five languages. */
+/* P15b WP1: on the VS lobby with only one pad connected, tell the player two controllers are needed. */
 const char *const vsText[5] = {
-    "Two-player split screen\nis not in this build.",
-    "Le mode deux joueurs\nn'est pas dans cette version.",
-    "Der Zwei-Spieler-Modus\nist nicht in dieser Version.",
-    "La modalità a due giocatori\nnon è in questa versione.",
-    "El modo de dos jugadores\nno está en esta versión.",
+    "Two controllers are needed\nfor two-player mode.",
+    "Deux manettes sont requises\npour le mode deux joueurs.",
+    "Zwei Controller sind für den\nZwei-Spieler-Modus nötig.",
+    "Servono due controller per\nla modalità a due giocatori.",
+    "Se necesitan dos mandos para\nel modo de dos jugadores.",
 };
 }  // namespace
 namespace sr {

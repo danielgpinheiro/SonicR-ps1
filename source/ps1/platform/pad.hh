@@ -14,13 +14,15 @@ class PS1Pad {
     using Pad    = psyqo::AdvancedPad::Pad;
     using Button = psyqo::AdvancedPad::Button;
     void initialize();
-    bool isPadConnected(Pad pad) const { return (unsigned)pad < 4 && m_padData[(unsigned)pad].connected == 0; }
+    void setPollPort2(bool always) { m_pollPort2 = always; }
+    bool isPadConnected(Pad pad) const { return (unsigned)pad < 8 && m_padData[(unsigned)pad].connected == 0; }
     bool isButtonPressed(Pad pad, Button button) const {
-        return (unsigned)pad < 4 && (m_padData[(unsigned)pad].buttons & (1 << (unsigned)button)) == 0;
+        return (unsigned)pad < 8 && (m_padData[(unsigned)pad].buttons & (1 << (unsigned)button)) == 0;
     }
 
   private:
     void readPad();
+    void readPort(uint8_t port);
     union PadData {
         struct {
             uint8_t connected;
@@ -30,5 +32,7 @@ class PS1Pad {
         };
         uint16_t packed[6];
     };
-    PadData m_padData[4]; // port 1: pads A-D (a multitap), as AdvancedPad's Pad1a-Pad1d
+    PadData m_padData[8]; // port 1: Pad1a-Pad1d [0..3]; port 2: Pad2a-Pad2d [4..7]
+    uint8_t m_p2Probe = 0;
+    bool m_pollPort2 = false;
 };

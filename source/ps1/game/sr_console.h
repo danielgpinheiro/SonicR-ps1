@@ -28,7 +28,8 @@ unsigned sr_courseTexAnim(uint32_t *words, unsigned room);
  * is drawn) */
 void sr_courseDoors(void);
 int sr_consolePadCircle(void);                          /* P11 WP5: Circle held (the PC's ESC on the console) */
-uint16_t sr_consolePadBits(void);                      /* pad 1 as the game's PAD_* bits (pad_bits.h, docs/ps1/controls.md) */
+uint16_t sr_consolePadBits(int port);                  /* pad 1/2 (port 0/1) as the game's PAD_* bits (pad_bits.h) */
+int sr_consolePadConnected(int port);                  /* 1 when a controller is present on port 0 or 1 */
 void sr_consoleYield(void);                            /* end of a game frame: back to the psyqo frame loop */
 void sr_consoleFileWait(void);                         /* the CD device waits: back to the frame loop until it answers */
 int sr_game_main(int argc, char *argv[]);              /* main.c under SONICR_PS1_CONSOLE */

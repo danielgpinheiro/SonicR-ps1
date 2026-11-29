@@ -13,7 +13,8 @@
 #include "platform/arena.hh"
 #include "platform/debug_overlay.h"
 
-extern volatile uint32_t g_srPad; /* main.cpp: pad 1, bit n = AdvancedPad::Button n pressed, bit 31 connected */
+extern volatile uint32_t g_srPad;  /* main.cpp: pad 1, bit n = AdvancedPad::Button n pressed, bit 31 connected */
+extern volatile uint32_t g_srPad2; /* main.cpp: pad 2 (P15b WP1), same format */
 
 extern "C" uint8_t *sr_consoleCourseArena(uint32_t *bytes)
 {
@@ -62,8 +63,8 @@ void sr::gameVramService(psyqo::GPU &gpu)
 }
 
 /* docs/ps1/controls.md: D-pad steers, Cross jumps, Square accelerates (and backs out of menus, as the PC's key),
- * L1 / R1 drift, Triangle changes the camera, Start starts / pauses. */
-extern "C" uint16_t sr_consolePadBits(void)
+ * L1 / R1 drift, Triangle changes the camera, Start starts / pauses. P15b WP1: port 0 = pad 1, port 1 = pad 2. */
+extern "C" uint16_t sr_consolePadBits(int port)
 {
     using B = psyqo::AdvancedPad::Button;
     static const struct {
@@ -74,7 +75,7 @@ extern "C" uint16_t sr_consolePadBits(void)
         {B::Cross, PAD_JUMP},    {B::Square, PAD_ACCEL},    {B::L1, PAD_DRIFTL}, {B::R1, PAD_DRIFTR},
         {B::Triangle, PAD_CAMERA}, {B::Start, PAD_START},
     };
-    uint32_t pad = g_srPad;
+    uint32_t pad = port == 0 ? g_srPad : port == 1 ? g_srPad2 : 0;
     uint16_t bits = 0;
     if (!(pad & 0x80000000u)) return 0;
     for (const auto &m : kMap) {
@@ -83,11 +84,18 @@ extern "C" uint16_t sr_consolePadBits(void)
     return bits;
 }
 
+extern "C" int sr_consolePadConnected(int port)
+{
+    uint32_t pad = port == 0 ? g_srPad : port == 1 ? g_srPad2 : 0;
+    return (pad & 0x80000000u) ? 1 : 0;
+}
+
 /* P11 WP5: Circle, which no game action uses: the PC's ESC key (platform_ps1.c fill_keys) */
 extern "C" int sr_consolePadCircle(void)
 {
-    const uint32_t pad = g_srPad;
-    return (pad & 0x80000000u) && (pad & (1u << (unsigned)psyqo::AdvancedPad::Button::Circle)) ? 1 : 0;
+    const uint32_t p1 = g_srPad, p2 = g_srPad2;
+    const uint32_t m = 1u << (unsigned)psyqo::AdvancedPad::Button::Circle;
+    return (((p1 & 0x80000000u) && (p1 & m)) || ((p2 & 0x80000000u) && (p2 & m))) ? 1 : 0;
 }
 
 /* P11 WP4: vertical blanks so far, live (not frame()'s latched count), for the test kind's load timings */

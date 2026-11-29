@@ -62,6 +62,7 @@ volatile uint32_t g_srPass = 0, g_srFail = 0; /* one bit per sr::Test */
 volatile uint32_t g_srCrc = 0;
 volatile uint32_t g_srGame = 0; /* 1: the game runs on its fiber (P07); 2: its main() returned */
 volatile uint32_t g_srPad = 0; /* pad 1: bit n = psyqo AdvancedPad::Button n pressed; bit 31 = connected */
+volatile uint32_t g_srPad2 = 0; /* pad 2 (P15b WP1): same bit layout for port 2 */
 const char g_srStamp[] = SR_STAMP; /* mkdisc.sh finds this string in the EXE */
 #if SR_TEST
 volatile uint32_t g_srTestBuild = 1; /* `make dist` refuses an EXE with this symbol */

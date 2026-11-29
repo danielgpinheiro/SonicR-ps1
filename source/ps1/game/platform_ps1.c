@@ -30,15 +30,17 @@ void platform_frame(uint32_t frameStartMs)
 static uint32_t s_nowMs;
 unsigned char s_keystate[256];
 
-/* The oracle's fill_keys (oracle/platform_oracle.c) with the console's pad 1 as player 1. */
+/* The oracle's fill_keys (oracle/platform_oracle.c) with the console's pads 1 and 2 as players 1 and 2 (P15b WP1). */
 static void fill_keys(void)
 {
     static const unsigned short bits[10] = {PAD_START, PAD_LEFT,  PAD_RIGHT,  PAD_UP,     PAD_DOWN,
                                             PAD_JUMP,  PAD_ACCEL, PAD_DRIFTL, PAD_DRIFTR, PAD_CAMERA};
-    unsigned short pad = sr_consolePadBits();
     memset(s_keystate, 0, sizeof(s_keystate));
-    for (int b = 0; b < 10; b++) {
-        if (pad & bits[b]) s_keystate[g_keyMappingData[b] & 0xFF] = 0x80;
+    for (int p = 0; p < 2; p++) {
+        unsigned short pad = sr_consolePadBits(p);
+        for (int b = 0; b < 10; b++) {
+            if (pad & bits[b]) s_keystate[g_keyMappingData[p * 10 + b] & 0xFF] = 0x80;
+        }
     }
     /* P11 WP5: Circle is the PC's ESC (DIK_ESCAPE), the only way out of the Controls page's View Keys, Set Keys and
      * Set Joystick pages (screen_misc.c); no action is bound to it, so a race never sees it (docs/ps1/controls.md) */

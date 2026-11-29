@@ -60,3 +60,23 @@ Totals across both views combined (`views = 2`), median / 95th percentile per ti
 | `vs_c5` (vert) | 344/545 · 0/0 · 690/1007 | 266/415 · 0/0 · 605/890 | 210/323 · 0/0 · 544/776 | 197/301 · 0/0 · 530/755 | 138/203 · 0/0 · 469/654 | 112/158 · 0/0 · 444/584 |
 
 Temporary `build/census/vs_*` CSVs were deleted after summarising.
+
+## WP1 — second controller and VS lobby
+
+- **Port 2 polling (`platform/pad.hh`, `platform/pad.cpp`, `main.cpp`, `demo.cpp`):** extended `PS1Pad` to 8 slots
+  (`Pad1a..1d`, `Pad2a..2d`). Port 2 is polled every frame when connected or in the VS lobby (`sr_frontVs`), and
+  probed every 32 frames (~0.5 s) otherwise so an empty port 2 adds ~0.05 lines amortised in single player.
+  `g_srPad2` exports port 2 in the same word format as `g_srPad`.
+- **Player 2 input (`game/sr_console.h`, `game/game_glue.cpp`, `game/platform_ps1.c`):** `sr_consolePadBits(port)`
+  and `sr_consolePadConnected(port)` feed `fill_keys()` for both players (`p = 0, 1`) through the game's key map,
+  matching `oracle/platform_oracle.c` with one physical device per seat (no double-seating).
+- **VS lobby notice (`ui/card.cpp`, `demo.cpp`):** updated the five-language notice to say two controllers are needed,
+  and show it only while port 2 is disconnected (`sr_frontVs && !(g_srPad2 & 0x80000000u)`).
+- **Checks (DuckStation SCPH-101):**
+  - `menu_vs`: PASS (908 rows, sound 82 lines, menu 7);
+  - `vs_course1`: PASS (3,368 rows, sound 1,598 lines, menu 9; logic median 57 / 95th 74 lines; heap peak 124.1 KiB);
+  - `menu_tour`: PASS (888 rows, sound 116 lines, menu 14);
+  - `ovlgraph`: PASS (overlay 97.1 KiB);
+  - Visual check (`ps1_shots.sh --ref vs_course1 f900,f1960,f2160`): VS lobby (1P/2P joined + disconnected-port-2
+    notice), 2P character select (Sonic + Tails), and course select all match REFPIC; temporary PNGs deleted.
+

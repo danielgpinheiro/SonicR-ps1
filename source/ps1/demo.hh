@@ -87,7 +87,7 @@ class DemoScene final : public psyqo::Scene {
 
 }  // namespace sr
 
-extern volatile uint32_t g_srFrame, g_srBootDone, g_srPass, g_srFail, g_srPad;
+extern volatile uint32_t g_srFrame, g_srBootDone, g_srPass, g_srFail, g_srPad, g_srPad2;
 /* P05 bench: the pose of gen/poses.h drawn (index into srPoses1; the runner pokes it) and the far distance in % */
 extern volatile uint32_t g_srPose, g_srFarPct;
 /* Lap sweep (P05 WP9): g_srPose = kPoseLap plays CAM1.BIN, one pose per frame. TEST / PERF builds record each frame

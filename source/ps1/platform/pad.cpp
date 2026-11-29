@@ -94,12 +94,11 @@ void PS1Pad::initialize() {
     psyqo::Kernel::Internal::addOnFrame([this]() { readPad(); });
 }
 
-void PS1Pad::readPad() {
-    if (psyqo::SIO0Bus::owned()) return; // a memory card transfer owns SIO0 (AdvancedPad's rule)
+void PS1Pad::readPort(uint8_t port) {
     static constexpr unsigned padDataWidth = sizeof(PadData);
     uint8_t dataIn, dataOut, devType = PadType::None;
-    configurePort(0);
-    uint8_t *padData = reinterpret_cast<uint8_t *>(&m_padData[0].packed[0]);
+    configurePort(port);
+    uint8_t *padData = reinterpret_cast<uint8_t *>(&m_padData[port * 4].packed[0]);
     __builtin_memset(padData, 0xff, sizeof(m_padData[0]));
     for (unsigned ticks = 0, maxTicks = 5; ticks < maxTicks; ticks++) {
         dataOut = devType == PadType::Multitap ? outputMultitap(ticks) : outputDefault(ticks);
@@ -150,4 +149,14 @@ void PS1Pad::readPad() {
         }
     }
     SIO::Ctrl = 0;
+}
+
+void PS1Pad::readPad() {
+    if (psyqo::SIO0Bus::owned()) return; // a memory card transfer owns SIO0 (AdvancedPad's rule)
+    readPort(0);
+    // P15b WP1: poll port 2 every frame while connected or requested (VS lobby), else probe every 32 frames (~0.5 s)
+    // so an empty port 2 adds ~0.05 lines amortized in single-player races instead of the ~105 us ACK timeout each frame.
+    if (m_padData[4].connected == 0 || m_pollPort2 || (++m_p2Probe & 31) == 0) {
+        readPort(1);
+    }
 }

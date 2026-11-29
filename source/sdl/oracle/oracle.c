@@ -354,8 +354,8 @@ void oracle_pads(unsigned short pad[4])
 #else
         for (int k = 0; k < 4; k++) s_pad[k] = s_frame < s_scriptFrames ? s_script[s_frame][k] : 0;
 #endif
-        if (s_cfg.autopilot && s_cfg.path[0]) s_pad[0] |= oracle_bot_pad_for(0);
 #ifndef SONICR_PS1_CONSOLE
+        if (s_cfg.autopilot && s_cfg.path[0]) s_pad[0] |= oracle_bot_pad_for(0);
         if (s_cfg.autopilot2 && s_cfg.path2[0]) s_pad[1] |= oracle_bot_pad_for(1);
 #endif
     }
