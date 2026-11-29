@@ -628,3 +628,12 @@ It replaces `f4c2d773` for the console test; the hardware checklist stays NOT RU
   player's Off is kept.
 - **Checks:** twin PASS, the 36 logs PASS on DuckStation, `card_roundtrip.sh` and `card_cases.sh` PASS.
 - **Unchanged:** 30 fps with every frame drawn stays the target of record.
+
+**DEV disc with Frameskip On (2026-11-29):**
+
+- **Build:** `gamedbg`, port `8c1e5242`, `MUSIC=full`.
+- **Where:** `~/Files/Sonic R PS1 DEV (8c1e5242)/` (`SonicR.bin` + `.cue`, `SHA256SUMS`).
+- **License:** sectors 0–11 carry `data/LICENSE.DAT`.
+- **Boot:** SCPH-101, 24,100 frames, `ds_boot.sh` 9 pass / 0 fail; `g_srFrameskip` = 1 in RAM at the end.
+
+It replaces `0ad601fb` for the console test.
