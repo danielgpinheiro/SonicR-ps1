@@ -500,3 +500,29 @@ mig68000 8×16 font and its per-row runs are gone.
     in Spanish (the accent path), `basic_idle` and `menu_vs` PASS; `card_cases.sh`, `card_pull_test.sh`, `card_roundtrip.sh` PASS;
   - host: all nine notices and the VS text in the five languages from the same table;
   - scratch pictures, deleted.
+
+### Round 7: the clip path in assembly (speed plan phase 3)
+
+`render/clip.S` `sr_clipCell` = world.cpp's `cell()` with `leaf`, `emitPoly`, `edgeSplit`, `project`, `cvMid` and
+`cvClip`: the same decisions and arithmetic in the same order. `slowFace` still loads the corners in C and calls it.
+What it saves: the face's flags, flat colour, CLUT, texture page and the frame's affine and fade limits stay in
+s-registers for the whole face, the corners in a0–a3 for a whole cell, every corner word is read once where it is used,
+and a projection's two halves stay in registers.
+
+- **Switch:** `CLIP_ASM` (default = `WORLD_ASM`); `CLIP_ASM=0` keeps `cell()` under the assembly loops.
+- **A/B:** `tools/ps1/world_ab.sh` gains `AB_CLIP` and `AB_TINT`:
+  - `AB_CLIP=1` compares clip.S with `cell()` under hot.S;
+  - `AB_CLIP=2 AB_TINT=2` does it under the C loops, where the test build's `SR_ALLCLIP` sends every face to the clip
+    path (20 poses: 9,503 clip-path primitives, 20,509 cells against 2,793 fast faces).
+
+  IDENTICAL in all four modes: default, `AB_CLIP=1` with tint 1, `AB_CLIP=2` with tint 2, and the first `AB_CLIP=1`
+  with tint 2. The 36 logs PASS on DuckStation.
+- **Measured** (paced DuckStation record, the same session, `CLIP_ASM=0` → 1):
+
+  | Row | world | CPU |
+  |---|---|---|
+  | Ruin clear | 281 / 363 → 279 / 356 | 515 / 624 → 513 / 624 |
+  | Course 1 clear | 267 / 360 → 263 / 356 | 458 / 556 → 454 / 551 |
+
+  The course-1 lap bench (`world_sweep.sh`): clip 38 / 62 / 96 → 31 / 51 / 78 lines (its C side also carries the PERF
+  cycle counters). Ruin's 95th CPU frames are the racers' (95th 147 lines), the next step.

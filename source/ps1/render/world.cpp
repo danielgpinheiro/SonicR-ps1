@@ -859,6 +859,26 @@ void cell(Ctx &x, const Face &f, CV *const *p, unsigned n, unsigned depth) {
     cell(x, f, c2, 3, depth + 1);
 }
 
+#ifndef CLIP_ASM
+#define CLIP_ASM WORLD_ASM
+#endif
+#if CLIP_ASM
+/* render/clip.S (P16 round 7): cell(x, f, p, n, 0) in assembly; its offsets are checked here */
+extern "C" void sr_clipCell(Ctx *x, const Face *f, CV *const *p, unsigned n);
+static_assert(sizeof(CV) == 40 && __builtin_offsetof(CV, z) == 8 && __builtin_offsetof(CV, u) == 12 &&
+                  __builtin_offsetof(CV, r) == 20 && __builtin_offsetof(CV, sxy) == 32 && __builtin_offsetof(CV, oc) == 36,
+              "clip.S: CV offsets");
+static_assert(__builtin_offsetof(Face, flat) == 4 && __builtin_offsetof(Face, clut) == 8 &&
+                  __builtin_offsetof(Face, tpage) == 12,
+              "clip.S: Face offsets");
+static_assert(__builtin_offsetof(Ctx, words) == 20 && __builtin_offsetof(Ctx, slowPrims) == 60 &&
+                  __builtin_offsetof(Ctx, clipDrop) == 64 && __builtin_offsetof(Ctx, cells) == 68,
+              "clip.S: Ctx offsets");
+static_assert(kClipZ == 128 && kMaxDepth == 7 && kNear == 16 && kNearSplit == 256 && kEdgeSpan == 64 &&
+                  kEdgeMaxW == 511 && kEdgeMaxH == 255 && kOtShift == 6,
+              "clip.S: the clip path's constants");
+#endif
+
 /* Entry from face(): corners from the object's local vertices (the GTE still holds its matrix). */
 /* slots packed two per word (s01 = s0 | s1 << 16, s23 = s2 | s3 << 16): scalar arguments, so the caller's loop
  * keeps nothing on the stack for this rare call */
@@ -884,7 +904,17 @@ __attribute__((noinline)) void slowFace(Ctx &x, bool quad, uint32_t s01, uint32_
 #if SR_PERF
     g_srCyc[1] = g_srCyc[1] + (uint16_t)(cycles() - cs0);
 #endif
+#if CLIP_ASM
+#if SR_TEST
+    /* test build: g_srWorldTint = 1 draws the clip path's primitives flat red (emitPoly's c0) */
+    const Face ft = {flags, 0x0000c0u, f.clut, f.tpage};
+    sr_clipCell(&x, g_srWorldTint == 1 ? &ft : &f, p, n);
+#else
+    sr_clipCell(&x, &f, p, n);
+#endif
+#else
     cell(x, f, p, n, 0);
+#endif
 #if SR_PERF
     x.slowLines += (uint16_t)(sr::lines() - t0);
     g_srCyc[0] = g_srCyc[0] + (uint16_t)(cycles() - cs0);
@@ -1145,6 +1175,14 @@ inline unsigned screenTest(uint32_t a, uint32_t b, uint32_t c, uint32_t d) {
     return kOnScreen;
 }
 
+/* P16 round 7 (tools/ps1/world_ab.sh AB_CLIP=2 AB_TINT=2): with the C face loops, tint 2 sends every face to faceOut
+ * and none through the lean loops, so the clip path (render/clip.S or cell()) draws the whole world */
+#if SR_TEST && !WORLD_ASM
+#define SR_ALLCLIP (g_srWorldTint == 2)
+#else
+#define SR_ALLCLIP 0
+#endif
+
 #if WORLD_ASM
 /* the assembly loops take s_xy / s_z through the context; g_srExp 3-5 (stops inside the loop) are C-only */
 inline void stripFaces(Ctx &x, const SrStripFace *sf, unsigned n, const SrTexRef *tref) {
@@ -1180,7 +1218,7 @@ __attribute__((noinline)) void stripFaces(Ctx &x, const SrStripFace *sf, unsigne
         if (ex == 3) continue;
 #endif
         const unsigned fl = sf->flags;
-        if (zmin < x.affineZ || zmax > x.outZ) {
+        if (zmin < x.affineZ || zmax > x.outZ || SR_ALLCLIP) {
             x.used = q - x.prims;
             faceOut(x, true, b | ((b + 1) << 16), (b + 3) | ((b + 2) << 16), (fl & 0x80) ? gpuColour(sf->flat) : 0,
                     fl, tref[sf->tref]);
@@ -1294,7 +1332,7 @@ __attribute__((noinline)) void decoFaces(Ctx &x, const SrDecoFace *df, unsigned 
 #if SR_PERF
         if (ex == 3) continue;
 #endif
-        if (zmin < x.affineZ || zmax > x.outZ) {
+        if (zmin < x.affineZ || zmax > x.outZ || SR_ALLCLIP) {
             x.used = q - x.prims;
             faceOut(x, quad, s0 | (s1 << 16), s2 | (s3 << 16), 0, fl & 0x7f, tref[df->tref]);
             q = x.prims + x.used;
@@ -1432,7 +1470,7 @@ __attribute__((noinline)) void gridTiles(Ctx &x, const uint8_t *tm, const uint8_
                 continue;
             }
             const volatile uint32_t *const vxy = s_xy + a;
-            if (zmin < kNearSz || zmax > x.outZ) {
+            if (zmin < kNearSz || zmax > x.outZ || SR_ALLCLIP) {
                 x.used = q - x.prims;
                 const unsigned before = x.faces;
                 faceOut(x, true, a | ((a + 1) << 16), (a + 6) | ((a + 5) << 16), colour, 2, gtrf[tile]);
@@ -2530,7 +2568,7 @@ void World::drawPieces(const Camera &cull, const Camera &cam, WorldCtx &w, const
 #endif
         s_xy -= cl->vfirst;
         s_z -= cl->vfirst;
-        if (easyObject(cam, x, cx, cy, cz, cl->radius)) {
+        if (easyObject(cam, x, cx, cy, cz, cl->radius) && !SR_ALLCLIP) {
             SR_FACEIN(3, cl->nfaces);
             SR_LOOP(3, easyDeco(x, df + cl->ffirst, cl->nfaces, m_tref));
         } else {
@@ -2842,7 +2880,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
 #endif
         SR_LAP(1);
         const SrStripFace *sf = m_pf + p.ffirst;
-        if (easy[i >> 5] >> (i & 31) & 1) {
+        if ((easy[i >> 5] >> (i & 31) & 1) && !SR_ALLCLIP) {
             SR_FACEIN(2, p.fcount);
             SR_LOOP(2, easyStrip(x, sf, p.fcount, m_tref));
         } else {
@@ -2924,7 +2962,7 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
         SR_LAP(1);
         const SrDecoFace *df = m_df + d.ffirst;
         /* the lean test with 2.5 x the radius: a few decorations reach past theirs (2.26 x on course 3) */
-        if (easy[(nparts + i) >> 5] >> ((nparts + i) & 31) & 1) { /* easyObject, cullBits */
+        if ((easy[(nparts + i) >> 5] >> ((nparts + i) & 31) & 1) && !SR_ALLCLIP) { /* easyObject, cullBits */
             SR_FACEIN(3, nf);
             SR_LOOP(3, easyDeco(x, df, nf, m_tref));
         } else {

@@ -5,15 +5,25 @@
 # deleted after the comparison (game pixels: never in the repository).
 #
 #   tools/ps1/world_ab.sh [SCRATCH_DIR]      exit 0 = identical
+#   AB_CLIP=1 AB_TINT=2 tools/ps1/world_ab.sh   the clip path alone: render/clip.S against world.cpp's cell() (CLIP_ASM=0),
+#                                             both under the assembly loops (AB_TINT=2: the faces hot.S hands out)
+#   AB_CLIP=2 AB_TINT=2 tools/ps1/world_ab.sh   the same under the C loops: every face through the clip path
 cd "$(dirname "$0")/../.." || exit 2
 DIR=${1:-${TMPDIR:-/tmp}/sonicr_world_ab}
 rm -rf "$DIR"
 mkdir -p "$DIR"
-fresh() { rm -f build/ps1/test/render/world.o build/ps1/test/render/hot.o build/ps1/test/sonicr.elf; }
+fresh() { rm -f build/ps1/test/render/world.o build/ps1/test/render/hot.o build/ps1/test/render/clip.o build/ps1/test/sonicr.elf; }
+TINT=()
+[ -n "${AB_TINT:-}" ] && TINT=(--poke "g_srWorldTint=$AB_TINT@1")
 fresh
-tools/ps1/world_poses.sh --kind test --shots --out "$DIR/asm" >"$DIR/asm.txt" 2>&1 || { echo "world_ab.sh: asm run failed"; tail -3 "$DIR/asm.txt"; exit 1; }
+A=(SR_AB=1)
+[ "${AB_CLIP:-}" = 2 ] && A=(WORLD_ASM=0 CLIP_ASM=1)
+env "${A[@]}" tools/ps1/world_poses.sh --kind test --shots --out "$DIR/asm" ${TINT[@]+"${TINT[@]}"} >"$DIR/asm.txt" 2>&1 || { echo "world_ab.sh: asm run failed"; tail -3 "$DIR/asm.txt"; exit 1; }
 fresh
-WORLD_ASM=0 tools/ps1/world_poses.sh --kind test --shots --out "$DIR/c" >"$DIR/c.txt" 2>&1 || { echo "world_ab.sh: C run failed"; tail -3 "$DIR/c.txt"; exit 1; }
+REF=(WORLD_ASM=0)
+[ -n "${AB_CLIP:-}" ] && REF=(CLIP_ASM=0)
+[ "${AB_CLIP:-}" = 2 ] && REF=(WORLD_ASM=0 CLIP_ASM=0)
+env "${REF[@]}" tools/ps1/world_poses.sh --kind test --shots --out "$DIR/c" ${TINT[@]+"${TINT[@]}"} >"$DIR/c.txt" 2>&1 || { echo "world_ab.sh: C run failed"; tail -3 "$DIR/c.txt"; exit 1; }
 fresh
 python3 - "$DIR" <<'PY'
 import csv, glob, os, sys

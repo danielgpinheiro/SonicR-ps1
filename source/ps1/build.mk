@@ -82,6 +82,12 @@ WORLD_ASM ?= 1
 ifeq ($(WORLD_ASM),1)
 SRCS += render/hot.S
 endif
+# P16 round 7: the clip path in assembly (render/clip.S); CLIP_ASM=0 keeps world.cpp's cell() under the assembly loops
+# (tools/ps1/world_ab.sh AB_CLIP=1 compares the two with every face through the clip path)
+CLIP_ASM ?= $(WORLD_ASM)
+ifeq ($(CLIP_ASM),1)
+SRCS += render/clip.S
+endif
 
 CPPFLAGS += -I$(ROOT)/source/ps1 -I.
 CXXFLAGS += -std=c++20 -fcoroutines
@@ -113,7 +119,7 @@ endif
 # vertical blank 1, into the OpenBIOS shell's code at that address. Pokes now wait for the EXE to be in RAM.)
 SRCS += render/hot_begin.S render/hot_end.S
 LDFLAGS += -Wl,-u,sr_hot_begin -Wl,-u,sr_hot_end
-SR_FIRST := render/hot_begin.S render/world.cpp render/hot.S game/racers.c render/racers.cpp game/objects.c \
+SR_FIRST := render/hot_begin.S render/world.cpp render/hot.S render/clip.S game/racers.c render/racers.cpp game/objects.c \
             render/objects.cpp game/hud.c render/hud.cpp render/hot_end.S
 SRCS := $(foreach f,$(SR_FIRST),$(filter $(f),$(SRCS))) $(filter-out $(SR_FIRST),$(SRCS))
 
@@ -141,7 +147,7 @@ SR_HOT_OBJS = sr_imath.o game/objects.o render/racers.o render/objects.o render/
               game_src/src_race_update.o game_src/src_track_surface_ai.o game_src/src_ground_collision.o \
               game_src/src_player_movement.o
 $(SR_HOT_OBJS): CPPFLAGS += -O2
-CPPFLAGS += -DWORLD_ASM=$(WORLD_ASM)
+CPPFLAGS += -DWORLD_ASM=$(WORLD_ASM) -DCLIP_ASM=$(CLIP_ASM)
 
 # Stock console: 2 MiB.
 LDFLAGS += -Wl,--defsym,RAM_SIZE=2M
