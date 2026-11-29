@@ -26,6 +26,7 @@
 #include "save/storage.h"
 #include "game/draw_frame.hh"
 #include "render/racers.hh"
+#include "render/spcall.h"
 #include "render/objects.hh"
 #include "render/hud.hh"
 #include "render/front.hh"
@@ -115,6 +116,26 @@ volatile uint32_t g_srLapSum[sr::kWdCount + 17]; /* + g_srCyc[0..7] */ /* + g_sr
 volatile uint32_t g_srFarPct = 60; /* plan D17: the game's level 2 */
 
 namespace sr {
+
+namespace {
+/* P16 phase 1: the racers' pass (sr_racersFrame + drawRacers), run on the scratchpad stack by sr_spCall */
+struct RacersPass {
+    psyqo::Fragments::ChainEntry *ot;
+    uint32_t *prims;
+    unsigned prim3d;
+    int32_t far8;
+};
+uint32_t racersPass(void *v)
+{
+    RacersPass &p = *static_cast<RacersPass *>(v);
+    static SrRacerDraw racers[SR_RACERS];
+    const int nr = sr_racersFrame(racers, p.far8);
+    const unsigned at = g_srWorld[kWdWords];
+    if (nr > 0 && at < p.prim3d)
+        g_srWorld[kWdWords] = at + drawRacers(racers, nr, p.ot, kOtBuckets, p.prims + at, p.prim3d - at, p.far8 * 4);
+    return 0;
+}
+}  // namespace
 
 namespace {
 
@@ -425,12 +446,11 @@ void DemoScene::frame() {
         const uint32_t racerDrops0 = g_srRacerStats[3];
         {
             /* P08 WP3: the racers after the world, in the same buffer and ordering table */
-            static SrRacerDraw racers[SR_RACERS];
-            const int nr = sr_racersFrame(racers, cam.far8);
-            const unsigned at = g_srWorld[kWdWords];
-            if (nr > 0 && at < prim3d)
-                g_srWorld[kWdWords] = at + drawRacers(racers, nr, ot.m_table + 1, kOtBuckets, s_prims[parity] + at,
-                                                      prim3d - at, cam.far8 * 4);
+            /* P16 phase 1: the pass's stack on the scratchpad (render/spcall.h) */
+            RacersPass rp{ot.m_table + 1, s_prims[parity], prim3d, cam.far8};
+            sr_spGuardSet();
+            sr_spCall(racersPass, &rp);
+            sr_spGuardCheck("racers");
         }
         const unsigned racerWords = g_srWorld[kWdWords];
         const uint16_t t2 = lines();
