@@ -479,3 +479,24 @@ is unchanged and every measurement runs with it Off.
   **2.001 vertical blanks a tick** (a first version that skipped on every late frame ran 1.675: too fast, replaced).
   The Graphics page in all five languages beside the PC's (scratch pictures, deleted). Twin PASS; the 36 logs on DuckStation all PASS
   (Frameskip Off, the default). Not run: a card round trip with the option On (byte 33 is console-only; the logs' save-block check covers the Off default).
+
+### Round 7: the card notices in the debug overlay's font
+
+The user asked for the memory-card notices in the debug overlay's font. The nine notices and the VS lobby text
+(`ui/card.cpp`) now use the overlay's blocky 5×7 capitals (`tools/ps1/overlay_font.py`'s style and its own glyphs where
+it has them), drawn the overlay's way: opaque GP0 60h rectangles from a minimum cover per glyph, no VRAM. Psyqo's
+mig68000 8×16 font and its per-row runs are gone.
+
+- **Font:** `tools/ps1/card_font.py` writes `ui/card_font.inc` (68 glyphs, 271 rectangles): A–Z, digits,
+  `. , : ' ! ? - / %`, and 22 accented capitals (À Á Â Ä È É Ê Ë Ì Í Î Ï Ò Ó Ô Ö Ù Ú Û Ü Ñ Ç) in a 5×10 cell (accent
+  in rows 0–1). Advance 6 px, line pitch 12, each line centred. The text is folded to upper case at run time
+  (a–z, UTF-8 à–ÿ). `card.cpp` checks the table at compile time, as the overlay does. The overlay's own table is
+  untouched.
+- **Trap:** the notice's chain is linked head first, so it draws in reverse. A glyph's holes (last in the table) are
+  emitted first; in table order every glyph with a hole came out as a solid block.
+- **Size:** `card.o` 5,308 → 4,557 B; `FRONT.OVL` 96.6 KiB (P14: 97.6).
+- **Evidence:**
+  - console, DuckStation: the boot notice (English, the language file is read after the boot probe) and the VS lobby
+    in Spanish (the accent path), `basic_idle` and `menu_vs` PASS; `card_cases.sh`, `card_pull_test.sh`, `card_roundtrip.sh` PASS;
+  - host: all nine notices and the VS text in the five languages from the same table;
+  - scratch pictures, deleted.

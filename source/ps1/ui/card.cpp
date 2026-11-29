@@ -39,42 +39,73 @@ void sr_cardMessage(CardNotice notice, int acknowledge) {
     sr_cardNotice = CardQuiet;
 }
 namespace {
-/* One white 8x16 line (or more, split at \n) of the card font, as 3-word monochrome rectangles linked into
- * `head`; a black bar behind it when `bar` (the VS screen's notice over the game's page). P15. */
-void glyphText(const char *s, int x0, int y0, int bar, uint32_t *&p, uint32_t *end, uintptr_t &head) {
-    int x = x0, y = y0;
+/* The font's table, checked at compile time: each glyph's rectangles, drawn in order, give its bitmap again. */
+constexpr bool fontMatches() {
+    for (int g = 0; g < kCardGlyphCount; ++g) {
+        uint8_t px[10] = {};
+        for (int r = kCardGlyphStart[g]; r < kCardGlyphStart[g + 1]; ++r) {
+            unsigned v = kCardGlyphRects[r], x = v & 7, y = v >> 3 & 15, w = (v >> 7 & 7) + 1, h = (v >> 10 & 7) + 1;
+            uint8_t bits = uint8_t(((1u << w) - 1) << (5 - x - w));
+            for (unsigned k = y; k < y + h; ++k) px[k] = v >> 13 & 1 ? uint8_t(px[k] & ~bits) : uint8_t(px[k] | bits);
+        }
+        for (int r = 0; r < 10; ++r)
+            if (px[r] != kCardGlyphBits[g][r]) return false;
+    }
+    return true;
+}
+static_assert(fontMatches(), "card_font.inc does not draw its bitmaps: rerun tools/ps1/card_font.py");
+struct GlyphIndex { uint8_t of[256]; };
+constexpr GlyphIndex makeIndex() {
+    GlyphIndex t{};
+    for (int k = 0; k < 256; ++k) t.of[k] = 0xff;
+    for (int g = 0; g < kCardGlyphCount; ++g) t.of[kCardGlyphKey[g]] = uint8_t(g);
+    return t;
+}
+constexpr GlyphIndex kIndex = makeIndex();
+constexpr int CELL = 6, PITCH = 12;
+/* The glyph of the next character of s (UTF-8), folded to upper case; advances s. */
+unsigned nextGlyph(const char *&s) {
+    unsigned c = (unsigned char)*s++;
+    if (c == 0xc3 && *s) {
+        c = (unsigned char)*s++;
+        if (c >= 0xa0 && c < 0xc0) c -= 0x20; /* à..ÿ -> À..ß */
+    } else if (c >= 'a' && c <= 'z') {
+        c -= 0x20;
+    }
+    unsigned g = kIndex.of[c];
+    return g != 0xff ? g : kIndex.of['?'];
+}
+int lineWidth(const char *s) {
+    int n = 0;
+    while (*s && *s != '\n') { nextGlyph(s); ++n; }
+    return n ? n * CELL - 1 : 0;
+}
+/* Text in the debug overlay's blocky font (card_font.py): white opaque rectangles, holes black, each line centred on
+ * the screen, `PITCH` apart, linked into `head`; a black bar behind it when `bar` (the VS screen's notice over the
+ * game's page). P15, P16 round 7. */
+void glyphText(const char *s, int y0, int bar, uint32_t *&p, uint32_t *end, uintptr_t &head) {
+    int lines = 1;
+    for (const char *c = s; *c; ++c) lines += *c == '\n';
+    int y = y0, x = 160 - lineWidth(s) / 2;
     while (*s) {
-        unsigned c = (unsigned char)*s++;
-        if (c == '\n') { y += 18; x = x0; continue; }
-        unsigned idx = c - 32;
-        if (c == 0xc3 && *s) {
-            unsigned tail = (unsigned char)*s++;
-            static const char accents[] = "àáâäèéêëìíîïòóôöùúûüñ";
-            idx = '?' - 32;
-            for (unsigned i = 0; 2*i+1 < sizeof(accents)-1; ++i)
-                if ((unsigned char)accents[2*i+1] == tail) { idx = 95+i; break; }
+        if (*s == '\n') { ++s; y += PITCH; x = 160 - lineWidth(s) / 2; continue; }
+        unsigned g = nextGlyph(s);
+        /* the chain is linked head first, so it draws in reverse: the holes (last in the table) go in first */
+        for (int r = kCardGlyphStart[g + 1] - 1; r >= kCardGlyphStart[g]; --r) {
+            if (end - p < 4) return;
+            unsigned v = kCardGlyphRects[r];
+            p[0] = 3u << 24 | (head & 0xffffffu);
+            p[1] = v >> 13 & 1 ? 0x60000000 : 0x60ffffff;
+            p[2] = uint32_t(y + (v >> 3 & 15)) << 16 | uint32_t(x + (v & 7));
+            p[3] = ((v >> 10 & 7) + 1) << 16 | ((v >> 7 & 7) + 1);
+            head = (uintptr_t)p & 0xffffffu;
+            p += 4;
         }
-        if (idx >= sizeof(glyphs)/sizeof(*glyphs)) idx = '?' - 32;
-        for (unsigned r = 0; r < 16; ++r) {
-            unsigned mask = glyphs[idx][r];
-            for (int col = 0; mask; ++col, mask >>= 1) {
-                if (!(mask & 1)) continue;
-                int width = 1;
-                while (mask & 2) { mask >>= 1; ++width; }
-                if (end-p < 4) return;
-                p[0] = 3u<<24 | (head & 0xffffffu);
-                p[1] = 0x60ffffff; p[2] = (y+r)<<16 | (x+col); p[3] = 1u<<16 | width;
-                head = (uintptr_t)p & 0xffffffu;
-                p += 4; col += width-1;
-            }
-        }
-        x += 8;
+        x += CELL;
     }
     if (bar && end - p >= 4) { /* appended last: the chain draws it before the glyphs (a bar behind the text) */
-        int lines = 1;
-        for (const char *c = s; *c; ++c) lines += *c == '\n';
-        p[0] = 3u<<24 | (head & 0xffffffu);
-        p[1] = 0x60000000; p[2] = (uint16_t)(y0 - 2)<<16 | 0; p[3] = (uint16_t)(16*lines + 4)<<16 | 320;
+        p[0] = 3u << 24 | (head & 0xffffffu);
+        p[1] = 0x60000000; p[2] = uint32_t(uint16_t(y0 - 3)) << 16 | 0; p[3] = uint32_t(PITCH * lines + 4) << 16 | 320;
         head = (uintptr_t)p & 0xffffffu;
         p += 4;
     }
@@ -92,13 +123,13 @@ namespace sr {
 void drawCard(uint32_t *p, unsigned room, uintptr_t &head) {
     uint32_t *end = p + room;
     const int lang = unsigned(g_srUiLang) < 5 ? g_srUiLang : 0;
-    glyphText(messages[lang][sr_cardNotice-1], 4, 92, 0, p, end, head);
-    if (sr_cardNotice >= CardSpace) glyphText(messages[lang][8], 4, 154, 0, p, end, head);
+    glyphText(messages[lang][sr_cardNotice-1], 92, 0, p, end, head);
+    if (sr_cardNotice >= CardSpace) glyphText(messages[lang][8], 154, 0, p, end, head);
 }
 }  // namespace
 extern "C" unsigned sr_cardVsDraw(uint32_t *p, unsigned room, uintptr_t &head) {
     uint32_t *start = p, *end = p + room;
     const int lang = unsigned(g_srUiLang) < 5 ? g_srUiLang : 0;
-    glyphText(vsText[lang], 8, 198, 1, p, end, head);
+    glyphText(vsText[lang], 198, 1, p, end, head);
     return (unsigned)(p - start);
 }
