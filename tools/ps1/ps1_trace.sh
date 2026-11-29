@@ -69,8 +69,11 @@ LOG=tests/ps1/inputs/${NAME%%@*}.txt
 [ $PROF -ge 1 ] && echo $PROF >"$DIR/PROF.TXT"
 # P08 pictures (tools/ps1/ps1_shots.sh): SR_SHOTS = trace rows, ascending; the scene holds each one 24 vertical blanks
 [ -n "${SR_SHOTS:-}" ] && echo "$SR_SHOTS" | tr ',' ' ' >"$DIR/SHOTS.TXT"
-# P08 WP7 (tools/ps1/ps1_perf.sh): SR_PACED=1 runs one tick a frame and records each race frame's costs
-[ -n "${SR_PACED:-}" ] && echo "$SR_PACED" >"$DIR/PACED.TXT"
+# P08 WP7 (tools/ps1/ps1_perf.sh): SR_PACED=1 runs one tick a frame (serial CPU+GPU); SR_REALTIME=1 (PACED=3) runs
+# P15b WP3 real-time overlapped CPU+GPU with D64/D66 frameskip
+if [ "${SR_REALTIME:-0}" = 1 ]; then echo 3 >"$DIR/PACED.TXT"
+elif [ -n "${SR_PACED:-}" ]; then echo "$SR_PACED" >"$DIR/PACED.TXT"
+fi
 # SR_LOOK="far flat imp [water]" (percentages, 0 = default; water = the water's rows, 2..8): the world's look switches
 # (docs/ps1/renderer.md, docs/ps1/look.md §3)
 [ -n "${SR_LOOK:-}" ] && echo "$SR_LOOK" >"$DIR/LOOK.TXT"
@@ -342,6 +345,6 @@ for want in os.environ.get("SR_PROF_DETAIL", "").split():
         print(f"    {lo:08x} {100 * c / max(got, 1):5.2f} %  {src}")
 PY
 fi
-[ $KEEP -eq 1 ] || [ -n "${SR_SHOTS:-}" ] || [ -n "${SR_PACED:-}" ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/$TK/ds
-[ -n "${SR_SHOTS:-}${SR_PACED:-}" ] && rm -rf "$OUT" "$OUT.txt" "$DIR"   # ps1_shots.sh / ps1_perf.sh read build/ps1/$TK/ds, then delete it
+[ $KEEP -eq 1 ] || [ -n "${SR_SHOTS:-}" ] || [ -n "${SR_PACED:-}" ] || [ "${SR_REALTIME:-0}" = 1 ] || rm -rf "$OUT" "$OUT.txt" "$DIR" build/ps1/$TK/ds
+[ -n "${SR_SHOTS:-}${SR_PACED:-}" ] || [ "${SR_REALTIME:-0}" = 1 ] && rm -rf "$OUT" "$OUT.txt" "$DIR"   # ps1_shots.sh / ps1_perf.sh read build/ps1/$TK/ds, then delete it
 exit $RES

@@ -110,4 +110,32 @@ Temporary `build/census/vs_*` CSVs were deleted after summarising.
     Factory 2P demo with spinning env-mapped "R" on VP0 and "PRESS START BUTTON" centered over the split border) all
     match REFPIC with no bleed between views; temporary PNGs deleted.
 
+## WP3 — Pacing and real-time measurement (D66)
+
+- **Forced 2P frameskip (D66):**
+  - `source/ps1/demo.cpp` forces D64 frameskip on whenever `g_numHumans > 1` in release and `SR_REALTIME=1`
+    (`g_srPaced == 3`), regardless of Options › Graphics › Frameskip (`g_srFrameskip`). Single-player keeps D64 as
+    the user set it; paced cost-of-record runs (`g_srPaced == 1, 2`) keep frameskip off so every race tick is drawn
+    and timed.
+  - `m_lag` only accumulates `vsyncs - 2` after a drawn race frame (`m_raceFrame`), preventing spurious skips right
+    after course loads; capped at 1 skipped tick per drawn frame.
+- **Real-time measurement mode (`SR_REALTIME=1`):**
+  - `testmode.c`, `ps1_trace.sh`, `ps1_perf.sh`, and `ps1_perf.py` add `g_srPaced == 3` (`SR_REALTIME=1`), which runs
+    with overlapped CPU + GPU (matching release, no GPU wait stall), forced 2P frameskip, DuckStation SCPH-101
+    recompiler I-cache on, and full oracle trace/sound/menu parity checks.
+  - `ps1_perf.py` computes per-frame `ticks` (1 or 2), actual overlapped `vblanks` (2 = 30 fps, 3 = 20 fps, 4+ ≤ 15 fps),
+    mean drawn fps, mean logic Hz, sliding 1-second (60-vblank) window min/median drawn fps, and the WP3 gate verdict
+    (**1 s min ≥ 20 fps AND ≤ 3 vblanks ≥ 99 %**).
+  - Also extended `SR_LOOK` fields 8..10 (`precipStep`, `nearShadows`, `skySimple`) in `testmode.c` and `demo.cpp`
+    so WP4 can sweep the full look ladder without recompiling.
+- **Baseline verification (`vs_course1` at 42 % far, D61 defaults, SCPH-101 I-cache on):**
+  - Trace/sound/menu: PASS (3,368 rows, 1,598 sound, 9 menu).
+  - Real-time (`SR_REALTIME=1`): 2,449 drawn racing frames / 2,903 ticks (504 skipped), **logic rate 30.00 Hz exact**,
+    mean drawn **25.31 fps**, 63.4 % at 30 fps (≤ 2 vblanks), 36.1 % at 20 fps (3 vblanks), 0.5 % at 4 vblanks
+    (≤ 3 vblanks = 99.51 %), 1 s min 17 fps (one clustered spike peaking at 867 CPU lines; GPU worst 258 lines < 1
+    vblank in serial paced run). 0 racer drops, 0 world drops, peak 15,760 / 23,424 prim words.
+  - Note: `SR_REALTIME=1` still pays ~18 lines/tick (~36 lines on 2-tick frames) for `testmode.c` trace CRCs that the
+    release build does not pay, so passing `SR_REALTIME=1` carries built-in headroom for release.
+
+
 

@@ -406,15 +406,17 @@ int sr_testMain(int argc, char *argv[])
         if (ring[0] == '3') g_srPcWant = 1; /* ps1_trace.sh --prof-fiber: the game's fiber outside race ticks (loads, menus) */
         sr_pcSamplerInstall();
     }
-    /* P08 WP7: tools/ps1/ps1_perf.sh; "2" = paced with the racers' A/B hash (tools/ps1/racers_ab.sh, P16 round 7) */
-    if (readSmall("SRTEST/PACED.TXT", ring, sizeof(ring)) >= 0) g_srPaced = ring[0] == '2' ? 2 : 1;
+    /* P08 WP7: tools/ps1/ps1_perf.sh; "2" = paced with the racers' A/B hash (racers_ab.sh); "3" = P15b WP3 real-time
+     * overlapped CPU+GPU with D64/D66 frameskip */
+    if (readSmall("SRTEST/PACED.TXT", ring, sizeof(ring)) >= 0)
+        g_srPaced = ring[0] == '3' ? 3 : ring[0] == '2' ? 2 : 1;
     {
-        /* P08 WP7 (ps1_perf.sh SR_LOOK="far flat imp [water [lod]]"): the world's look switches for a measurement run
-         * (docs/ps1/renderer.md; 0 keeps a switch's default; water = the water's rows, P09 WP3; lod = the share of the
-         * far distance past which ground blocks come from the LOD page, 100 = off, P12 WP3) */
+        /* P08 WP7 (ps1_perf.sh SR_LOOK="far flat imp [water [lod [racerMid [racerMidCut [precipStep [nearShadows [skySimple]]]]]]]"):
+         * the world's look switches for a measurement run (0 keeps a switch's default) */
         extern volatile uint32_t g_srFarPct, g_srFlatPct, g_srImpPct, g_srWaterRows, g_srLodPct;
         extern volatile uint32_t g_srRacerMid, g_srRacerMidCut; /* D63: fields 6 / 7, game/racers.c */
-        static char look[48];
+        extern volatile uint32_t g_srPrecipStep, g_srNearShadows, g_srSkySimple; /* P15b WP4: fields 8..10, demo.cpp */
+        static char look[64];
         if (readSmall("SRTEST/LOOK.TXT", look, sizeof(look)) > 0) {
             char *t = look;
             const uint32_t far = (uint32_t)strtoul(t, &t, 10), flat = (uint32_t)strtoul(t, &t, 10),
@@ -422,6 +424,9 @@ int sr_testMain(int argc, char *argv[])
                            lod = (uint32_t)strtoul(t, &t, 10);
             g_srRacerMid = (uint32_t)strtoul(t, &t, 10);
             g_srRacerMidCut = (uint32_t)strtoul(t, &t, 10);
+            g_srPrecipStep = (uint32_t)strtoul(t, &t, 10);
+            g_srNearShadows = (uint32_t)strtoul(t, &t, 10);
+            g_srSkySimple = (uint32_t)strtoul(t, &t, 10);
             if (water) g_srWaterRows = water;
             if (lod) g_srLodPct = lod;
             if (far) g_srFarPct = far;

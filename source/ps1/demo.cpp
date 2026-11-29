@@ -79,8 +79,9 @@ volatile uint32_t g_srLoadRuns[kLoadRuns][2], g_srLoadCount, g_srRaceFirst;
  * allocated from the heap in the paced run only (kPerfRecs * 12 bytes) */
 extern volatile uint32_t g_srPaced; /* game/testmode.c */
 extern "C" volatile uint32_t g_srFiberLines; /* fiber.cpp */
-constexpr unsigned kPerfRecs = 3600;
+constexpr unsigned kPerfRecs = 3600, kPerfRecs2p = 5600;
 volatile uint32_t *g_srPerfRec, g_srPerfRecCount;
+uint32_t s_perfCap = 0;
 /* D63: sums over the paced run's racing frames (ps1_perf.py prints the means): [0..4] World::draw's stages
  * (g_srStage), [5] the test sink's lines inside the logic window (the trace's CRCs: test work the release never
  * does), [6] the frames summed */
@@ -90,8 +91,10 @@ volatile uint32_t g_srPerfSums[11]; /* + [7] cullBits' candidates, [8] visible o
 /* P16 WP0 step 1 (the 30 fps gate): one bit per record, set on the frames that draw the start grid or the post-race
  * camera (g_introCountdown / g_postRaceCameraMode), so ps1_perf.py reports the racing frames alone and that
  * transient as a named exception. Test kinds only: the release image has none of this. */
-volatile uint32_t g_srPerfGridMask[(kPerfRecs + 31) / 32];
+volatile uint32_t g_srPerfGridMask[(kPerfRecs2p + 31) / 32];
 extern "C" int g_introCountdown, g_postRaceCameraMode;
+/* P15b WP4 measurement knobs (SR_LOOK fields 8..10, 0 = default): precip step, near-only shadows, flat sky */
+volatile uint32_t g_srPrecipStep, g_srNearShadows, g_srSkySimple;
 #endif
 #if SR_TEST && SR_GAME
 /* per shot: g_fadeLevel, iris quads, HUD quads, prim words left after the HUD, the world's words, its drops */
@@ -266,8 +269,8 @@ void DemoScene::frame() {
     const uint16_t h0 = lines();
     const uint32_t flip = gpu().getFrameCount();
 #if SR_TEST && SR_GAME
-    if (g_srPaced) {
-        /* the previous frame's chain: wait it out (measurement only; the GPU then works while nothing else runs) */
+    if (g_srPaced == 1 || g_srPaced == 2) {
+        /* the previous frame's chain: wait it out (cost-of-record measurement; serial CPU + GPU) */
         gpu().waitChainIdle();
         while ((psyqo::Hardware::GPU::Ctrl & 0x04000000u) == 0) {
         }
@@ -278,6 +281,11 @@ void DemoScene::frame() {
             r[2] = r[2] | clampBits(flip - m_lastFlip, 4);
             s_perfLast = -1;
         }
+    } else if (g_srPaced == 3 && s_perfLast >= 0) {
+        /* P15b WP3 real-time measurement: CPU and GPU overlap as in release; record actual elapsed vblanks */
+        volatile uint32_t *r = g_srPerfRec + 3 * s_perfLast;
+        r[2] = r[2] | clampBits(flip - m_lastFlip, 4);
+        s_perfLast = -1;
     }
 #endif
     const uint32_t vsyncs = flip - m_lastFlip;
@@ -298,6 +306,7 @@ void DemoScene::frame() {
     /* P07: one game frame on its fiber (fiber.hh); it comes back at its frame wait */
 #if SR_GAME
 #if SR_TEST
+    uint32_t ticksThisFrame = 1;
     /* P08 pictures: a held shot draws the same race frame again, the game paused (testmode.c, ps1_shots.sh) */
     if (g_srShotHold && (m_raceFrame || (g_srFront && g_srFrontCount > 0))) { /* P11: a menu frame too */
         if (++m_holdFrames >= kHoldFrames) {
@@ -333,27 +342,35 @@ void DemoScene::frame() {
         m_logicLines = g_srFiberLines - logic0;
         m_sinkLines = g_srSinkLines - sink0;
 #endif
-        /* P16 (D64) Frameskip: the game's time is two vertical blanks a tick. m_lag counts the blanks the shown game
-         * is behind (the last frame's blanks less the two its tick was worth); when this tick made a race frame, no
-         * CD wait is in this frame or a run of them, and the lag reaches a whole tick, one more tick runs now and its
-         * frame is the one drawn. The lag is capped at one tick (at most one skipped a frame: a scene the console
-         * cannot keep up with slows down instead of skipping more) and cleared by anything but a race frame. */
+        /* P16 (D64) & P15b (D66) Frameskip: the game's time is two vertical blanks a tick. m_lag counts the blanks the
+         * shown game is behind (the last race frame's blanks less the two its tick was worth); when this tick made a
+         * race frame, no CD wait is in this frame or a run of them, and the lag reaches a whole tick, one more tick
+         * runs now and its frame is the one drawn (at most one skipped a frame, keeping 30 Hz logic at >= 20 fps drawn).
+         * D66: in two-player split screen, frameskip is always on in release and SR_REALTIME=1 (g_srPaced == 3). */
         const bool raceTick = st == kFiberYielded && g_srDrawReady && !m_loadStart && g_srFiber[2] == m_fileWaits
 #if SR_TEST
                               && !g_srShotHold
 #endif
             ;
-        if (!g_srFrameskip || !raceTick) {
+#if SR_TEST
+        const bool fskip = (g_srPaced == 1 || g_srPaced == 2)
+                               ? false
+                               : (g_srPaced == 3 ? (g_srFrameskip != 0 || g_numHumans > 1) : (g_srFrameskip != 0));
+#else
+        const bool fskip = (g_srFrameskip != 0) || (g_numHumans > 1);
+#endif
+        if (!fskip || !raceTick) {
             m_lag = 0;
-        } else {
+        } else if (m_raceFrame) {
             m_lag += vsyncs > 2 ? vsyncs - 2 : 0;
             if (m_lag > 3) m_lag = 3;
         }
-        if (g_srFrameskip && raceTick && m_lag >= 2) {
+        if (fskip && raceTick && m_lag >= 2) {
             m_lag -= 2;
             g_srSkipped = g_srSkipped + 1;
 #if SR_TEST
-            const uint32_t logic1 = g_srFiberLines;
+            ticksThisFrame = 2;
+            const uint32_t logic1 = g_srFiberLines, sink1 = g_srSinkLines;
 #endif
             st = fiberResume();
             while (st == kFiberWaitingFile && gpu().getLiveFrameCount() - flip < 2) {
@@ -363,6 +380,7 @@ void DemoScene::frame() {
             }
 #if SR_TEST
             m_logicLines += g_srFiberLines - logic1;
+            m_sinkLines += g_srSinkLines - sink1;
 #endif
         }
         if (st == kFiberDone) g_srGame = 2;
@@ -526,6 +544,11 @@ void DemoScene::frame() {
             unsigned used = 0;
             for (unsigned vp = 0; vp < 2; vp++) {
                 ViewCfg vc = {};
+#if SR_TEST
+                if (g_srPrecipStep) vc.precipStep = (uint8_t)g_srPrecipStep;
+                if (g_srNearShadows) vc.nearShadows = (uint8_t)g_srNearShadows;
+                if (g_srSkySimple) vc.skySimple = (uint8_t)g_srSkySimple;
+#endif
                 const unsigned farPct = vc.farPct ? vc.farPct : g_srFarPct;
                 gameView(vp, cam, vc, farPct);
 #if SR_TEST
@@ -750,16 +773,18 @@ void DemoScene::frame() {
         }
         if (g_srPaced) {
             if (!g_srPerfRec) {
-                g_srPerfRec = static_cast<volatile uint32_t *>(psyqo_malloc(kPerfRecs * 12));
+                s_perfCap = g_numHumans > 1 ? kPerfRecs2p : kPerfRecs;
+                g_srPerfRec = static_cast<volatile uint32_t *>(psyqo_malloc(s_perfCap * 12));
                 for (volatile uint32_t &w : g_srPerfGridMask) w = 0;
             }
-            if (g_srPerfRec && g_srPerfRecCount < kPerfRecs) {
+            if (g_srPerfRec && g_srPerfRecCount < s_perfCap) {
                 volatile uint32_t *r = g_srPerfRec + 3 * g_srPerfRecCount;
                 /* D63: logic without the test work (trace copy and CRCs, timed in game/testmode.c): the release's */
                 const uint32_t logicRel = m_logicLines > m_sinkLines ? m_logicLines - m_sinkLines : 0;
                 r[0] = clampBits(logicRel, 10) | clampBits(worldLines, 11) << 10 |
                        clampBits(racerLines, 11) << 21;
-                r[1] = clampBits(objLines, 10) | clampBits(hudLines, 10) << 10;
+                r[1] = clampBits(objLines, 10) | clampBits(hudLines, 10) << 10 |
+                       (g_srPaced == 3 ? (clampBits(ticksThisFrame, 2) << 20) : 0u);
                 r[2] = clampBits(g_srWorld[kWdWords] / 16, 11) << 4 | clampBits(g_srRacerStats[3] - racerDrops0, 9) << 15 |
                        clampBits(g_srWorld[kWdDropped] - worldDrops, 8) << 24;
                 const uint32_t k = g_srPerfRecCount, bit = 1u << (k & 31);
