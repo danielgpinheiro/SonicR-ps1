@@ -273,8 +273,20 @@ Temporary `build/census/vs_*` CSVs were deleted after summarising.
   - `game`: image end `0x8011a4f8` (1,129.2 KiB, **368.8 KiB heap**, overlay 96.6 KiB, `ovlgraph: PASS`).
   - `gamedbg`: image end `0x8011e0b8` (1,144.2 KiB, **353.8 KiB heap**, overlay 96.6 KiB, `ovlgraph: PASS`).
 - **Release & hardware checklist:**
-  - `make -C source/ps1 dist`: **PASS**.
-  - `docs/ps1/hardware-checklist.md` updated with item #11 for two-pad PSone split-screen verification.
+  - `make -C source/ps1 dist`: **PASS** (`SONICR release 9bfb4d65`, `build/ps1/dist/game.bin` sha256 `46d6aa1e1320809c`).
+  - `tools/ps1/ds_boot.sh --kind gamedbg --no-build`: **PASS** (`SONICR gamedbg 9bfb4d65`, `pass 09 fail 00`, stack
+    free `7256`, guard `0`, DuckStation frontmost in `0`).
+  - **Licensed DEV disc (`gamedbg`, `MUSIC=full`, port `9bfb4d65`):**
+    - Path: `~/Files/Sonic R PS1 DEV (9bfb4d65)/` (`SonicR.bin` + `SonicR.cue` + `SHA256SUMS`, `695,331,168` bytes).
+    - SHA-256: `SonicR.bin` `80365134516049772878c7413a5b160ce99a7cc80ac91bc27527bb2d73d15cde`, `SonicR.cue`
+      `add2df523732b3a4badbb27930c9f713868d127a25fff4f50168d82ab53c0574`.
+    - License: sectors 0–11 carry `data/LICENSE.DAT` (subheaders and user data verified equal; `FILES.TBL` and
+      `CDDA.TOC` unchanged).
+    - Boot: SCPH-101 full BIOS intro (24,100 frames): **PASS** (`frames=22948`, `done=1`, `pass=09`, `fail=00`,
+      `stack_free=7256`, `guard=0`, `frameskip=1`).
+  - `docs/ps1/hardware-checklist.md` updated with item #11 for two-pad PSone split-screen verification (all real
+    console items remain `NOT RUN` pending user hardware test).
+
 
 
 
