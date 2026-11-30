@@ -133,3 +133,83 @@ extern "C" unsigned sr_cardVsDraw(uint32_t *p, unsigned room, uintptr_t &head) {
     glyphText(vsText[lang], 198, 1, p, end, head);
     return (unsigned)(p - start);
 }
+
+/* Title-screen version stamp matching the RSDKv5 PS1 port (ports/RSDKv5-ps1/ps1/version_stamp.cpp):
+ * 5x7 lowercase font, light grey (0xB0) with 1 px down-right dark shadow (0x10) at bottom-left (8, 225),
+ * zero VRAM (GP0 60h horizontal-run rectangles), living in FRONT.OVL (0 B resident RAM). */
+extern "C" char g_srVersionText[24];
+extern "C" int g_fadeLevel;
+namespace {
+const char s_verChars[] = "0123456789abcdefiknortuvwy-";
+const uint8_t s_verFont[sizeof(s_verChars) - 1][7] = {
+    {0x0e, 0x11, 0x13, 0x15, 0x19, 0x11, 0x0e}, // '0'
+    {0x04, 0x0c, 0x04, 0x04, 0x04, 0x04, 0x0e}, // '1'
+    {0x0e, 0x11, 0x01, 0x02, 0x04, 0x08, 0x1f}, // '2'
+    {0x1f, 0x02, 0x04, 0x02, 0x01, 0x11, 0x0e}, // '3'
+    {0x02, 0x06, 0x0a, 0x12, 0x1f, 0x02, 0x02}, // '4'
+    {0x1f, 0x10, 0x1e, 0x01, 0x01, 0x11, 0x0e}, // '5'
+    {0x06, 0x08, 0x10, 0x1e, 0x11, 0x11, 0x0e}, // '6'
+    {0x1f, 0x01, 0x02, 0x04, 0x08, 0x08, 0x08}, // '7'
+    {0x0e, 0x11, 0x11, 0x0e, 0x11, 0x11, 0x0e}, // '8'
+    {0x0e, 0x11, 0x11, 0x0f, 0x01, 0x02, 0x0c}, // '9'
+    {0x00, 0x00, 0x0e, 0x01, 0x0f, 0x11, 0x0f}, // 'a'
+    {0x10, 0x10, 0x16, 0x19, 0x11, 0x11, 0x1e}, // 'b'
+    {0x00, 0x00, 0x0e, 0x10, 0x10, 0x11, 0x0e}, // 'c'
+    {0x01, 0x01, 0x0d, 0x13, 0x11, 0x11, 0x0f}, // 'd'
+    {0x00, 0x00, 0x0e, 0x11, 0x1f, 0x10, 0x0e}, // 'e'
+    {0x06, 0x09, 0x08, 0x1c, 0x08, 0x08, 0x08}, // 'f'
+    {0x04, 0x00, 0x0c, 0x04, 0x04, 0x04, 0x0e}, // 'i'
+    {0x10, 0x10, 0x12, 0x14, 0x18, 0x14, 0x12}, // 'k'
+    {0x00, 0x00, 0x16, 0x19, 0x11, 0x11, 0x11}, // 'n'
+    {0x00, 0x00, 0x0e, 0x11, 0x11, 0x11, 0x0e}, // 'o'
+    {0x00, 0x00, 0x16, 0x19, 0x10, 0x10, 0x10}, // 'r'
+    {0x08, 0x08, 0x1c, 0x08, 0x08, 0x09, 0x06}, // 't'
+    {0x00, 0x00, 0x11, 0x11, 0x11, 0x13, 0x0d}, // 'u'
+    {0x00, 0x00, 0x11, 0x11, 0x11, 0x0a, 0x04}, // 'v'
+    {0x00, 0x00, 0x11, 0x11, 0x15, 0x15, 0x0a}, // 'w'
+    {0x00, 0x00, 0x11, 0x11, 0x0f, 0x01, 0x0e}, // 'y'
+    {0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00}, // '-'
+};
+const uint8_t *verGlyph(char c) {
+    if (c >= 'A' && c <= 'Z') c = char(c + 32);
+    for (int i = 0; s_verChars[i]; ++i)
+        if (s_verChars[i] == c) return s_verFont[i];
+    return nullptr;
+}
+void verPass(const char *s, int x0, int y0, uint32_t col, uint32_t *&p, uint32_t *end, uintptr_t &head) {
+    for (int i = 0; s[i] && i < 21; ++i) {
+        const uint8_t *g = verGlyph(s[i]);
+        if (!g) continue;
+        const int gx = x0 + i * 6;
+        for (int r = 0; r < 7; ++r) {
+            uint8_t bits = g[r];
+            for (int c = 0; c < 5; ) {
+                if (!(bits & (0x10 >> c))) { ++c; continue; }
+                int c0 = c;
+                while (c < 5 && (bits & (0x10 >> c))) ++c;
+                if (end - p < 4) return;
+                p[0] = 3u << 24 | (head & 0xffffffu);
+                p[1] = 0x60000000u | col;
+                p[2] = uint32_t(y0 + r) << 16 | uint32_t(gx + c0);
+                p[3] = (1u << 16) | uint32_t(c - c0);
+                head = (uintptr_t)p & 0xffffffu;
+                p += 4;
+            }
+        }
+    }
+}
+}  // namespace
+extern "C" unsigned sr_cardTitleDraw(uint32_t *p, unsigned room, uintptr_t &head) {
+    int vis = 256 + g_fadeLevel;
+    if (vis <= 16) return 0;
+    if (vis > 256) vis = 256;
+    const uint32_t fg = uint32_t((176 * vis) >> 8);
+    const uint32_t sh = uint32_t((16 * vis) >> 8);
+    const uint32_t fgCol = fg | (fg << 8) | (fg << 16);
+    const uint32_t shCol = sh | (sh << 8) | (sh << 16);
+    uint32_t *start = p, *end = p + room;
+    /* Chain is head-linked (draws newest first): emit text first, shadow last so shadow draws underneath. */
+    verPass(g_srVersionText, 8, 225, fgCol, p, end, head);
+    verPass(g_srVersionText, 9, 226, shCol, p, end, head);
+    return (unsigned)(p - start);
+}

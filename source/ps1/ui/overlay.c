@@ -68,7 +68,46 @@ void sr_frontOverlayLost(void) { s_loaded = 0; }
     }
 STUB(SegaLogoScreen)
 STUB(TravellersTalesLogoScreen)
-STUB(TitleScreen)
+/* Title screen build stamp (RSDK convention: "v <commit8>" read once from VERSION.TXT at disc root). */
+volatile uint32_t sr_frontTitle;
+volatile uint32_t g_srVersionFound;
+char g_srVersionText[24] = "v unknown";
+#ifndef SONICR_ORACLE
+static int s_versionLoaded;
+static void loadVersionTxt(void)
+{
+    if (s_versionLoaded) return;
+    s_versionLoaded = 1;
+    FILE *fp = fopen("VERSION.TXT", "rb");
+    if (!fp) return;
+    char buf[20];
+    size_t got = fread(buf, 1, sizeof(buf) - 1, fp);
+    fclose(fp);
+    int n = 2; /* after "v " */
+    for (size_t i = 0; i < got && i < 16 && buf[i] > ' '; i++) g_srVersionText[n++] = buf[i];
+    if (n > 2) {
+        g_srVersionText[n] = '\0';
+        g_srVersionFound = 1;
+    }
+#if SR_DEBUG_OVERLAY
+    const char *dev = " dev";
+    for (int i = 0; dev[i] && n < (int)sizeof(g_srVersionText) - 1; i++) g_srVersionText[n++] = dev[i];
+    g_srVersionText[n] = '\0';
+#endif
+}
+#endif
+int __real_TitleScreen(void);
+int __wrap_TitleScreen(void)
+{
+    sr_frontOverlay();
+#ifndef SONICR_ORACLE
+    loadVersionTxt();
+#endif
+    sr_frontTitle = 1;
+    int r = __real_TitleScreen();
+    sr_frontTitle = 0;
+    return r;
+}
 STUB(MainMenuScreen)
 STUB(CharacterSelectScreen)
 STUB(CourseSelectScreen)

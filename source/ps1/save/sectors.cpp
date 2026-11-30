@@ -65,3 +65,8 @@ extern "C" unsigned sr_cardVsDraw(uint32_t *words, unsigned room, uintptr_t &hea
 extern "C" unsigned __wrap_sr_cardVsDraw(uint32_t *words, unsigned room, uintptr_t &head) {
     return sr_frontLoaded() ? sr_cardVsDraw(words, room, head) : 0;
 }
+/* Title screen build stamp ("v <commit>", RSDK convention); ui/card.cpp, in the overlay */
+extern "C" unsigned sr_cardTitleDraw(uint32_t *words, unsigned room, uintptr_t &head);
+extern "C" unsigned __wrap_sr_cardTitleDraw(uint32_t *words, unsigned room, uintptr_t &head) {
+    return sr_frontLoaded() ? sr_cardTitleDraw(words, room, head) : 0;
+}

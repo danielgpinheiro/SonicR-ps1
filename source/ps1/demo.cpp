@@ -849,6 +849,13 @@ void DemoScene::frame() {
             words += __wrap_sr_cardVsDraw(s_prims[parity] + words, kPrimWordsHere - kLoadIconStashWords - words,
                                           ot.m_table[1].head);
         }
+#if !SR_TEST
+        /* Title screen version stamp ("v <commit>", RSDK convention) */
+        if (sr_frontTitle && g_srFrontCount > 0 && !frozen && words < kPrimWordsHere - kLoadIconStashWords) {
+            words += __wrap_sr_cardTitleDraw(s_prims[parity] + words, kPrimWordsHere - kLoadIconStashWords - words,
+                                             ot.m_table[1].head);
+        }
+#endif
         /* P12b WP3: the loading icon, at the tail of bucket 1 (drawn after the picture); the clean picture under it is kept in
          * buffer 0's tail, which frozen and black frames never reach */
         const uint32_t loadT = m_loadStart ? gpu().getLiveFrameCount() - m_loadStart : 0;
@@ -917,7 +924,7 @@ void DemoScene::frame() {
 #if !SR_GAME || SR_TEST || SR_PERF || SR_DEBUG_OVERLAY
     const psyqo::Color grey = {{.r = 0xc0, .g = 0xc0, .b = 0xc0}};
 #if SR_GAME
-    const bool stampOff = world || sr_frontVs; /* P15: the VS lobby's cut notice takes the bottom line */
+    const bool stampOff = world || sr_frontVs || sr_frontTitle; /* VS notice or title version stamp owns the bottom */
 #else
     const bool stampOff = false;
 #endif
