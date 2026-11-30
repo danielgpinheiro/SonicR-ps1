@@ -325,7 +325,12 @@ int g_charSelDataBlock[26] = {          /* 0x00502648 */
 
 /* Network */
 int g_netSyncEstablished;
+#if defined(SONICR_PS1_CONSOLE) && !defined(SONICR_ORACLE)
+/* PS1 release/dev builds: no network hardware; MainMenuScreen uses the game's built-in 4-item layout. */
+int g_networkAvailable = 0;             /* 0x00689B00 */
+#else
 int g_networkAvailable = 1;             /* 0x00689B00 */
+#endif
 
 /* Previous camera positions (for weather particles) */
 int g_prevPrevPosX;

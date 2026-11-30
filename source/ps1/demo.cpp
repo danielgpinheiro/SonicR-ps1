@@ -486,7 +486,8 @@ void DemoScene::frame() {
         }
     }
 #endif
-    /* Status cells: one per boot test, 16x10, along the top (not over a race frame). */
+#if !SR_GAME || SR_TEST || SR_PERF || SR_DEBUG_OVERLAY
+    /* Status cells: one per boot test, 16x10, along the top (not over a race frame; omitted in clean game release). */
     for (unsigned i = 0; i < kTestCount && !(SR_GAME && world) && !menu; i++) {
         auto &cell = m_cell[parity][i];
         const uint32_t bit = 1u << i;
@@ -500,6 +501,7 @@ void DemoScene::frame() {
         prims++;
         words += 3;
     }
+#endif
 
 
 
@@ -912,19 +914,21 @@ void DemoScene::frame() {
     gpu().chain(ot);
     }
 
+#if !SR_GAME || SR_TEST || SR_PERF || SR_DEBUG_OVERLAY
     const psyqo::Color grey = {{.r = 0xc0, .g = 0xc0, .b = 0xc0}};
 #if SR_GAME
     const bool stampOff = world || sr_frontVs; /* P15: the VS lobby's cut notice takes the bottom line */
 #else
     const bool stampOff = false;
 #endif
-    if (!(SR_GAME && stampOff)) { /* the build stamp and pad word: not over a race frame (P08) */
+    if (!(SR_GAME && stampOff)) { /* the build stamp and pad word: not over a race frame (P08) or clean game release */
         m_font->chainprintf(gpu(), {{.x = 8, .y = 208}}, grey, "%s", SR_STAMP);
         if (!menu) m_font->chainprintf(gpu(), {{.x = 8, .y = 224}}, grey, "pad %08x", (unsigned)padWord);
     }
 #if SR_PERF
     m_font->chainprintf(gpu(), {{.x = 120, .y = 8}}, grey, "cpu %u gpu %u prims %u", (unsigned)g_srPerf[kPfBuildLines],
                         (unsigned)g_srPerf[kPfGpuTail], (unsigned)g_srPerf[kPfPrims]);
+#endif
 #endif
 #if SR_DEBUG_OVERLAY
     debugOverlayFrame(gpu(), (unsigned)parity); /* P12e: the debug overlay, over everything else of the frame */
