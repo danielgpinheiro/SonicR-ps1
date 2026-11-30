@@ -209,6 +209,33 @@ Temporary `build/census/vs_*` CSVs were deleted after summarising.
     heaviest 1P (`attract`) peaks **248.6 KiB** in `gametest` (~148 KiB / **7.2 %** free in release). D31's ≥ ~7 %
     reserve holds in both 1P and 2P across every course.
 
+## WP6 — Pause, results, sound, and saves in two-player
+
+- **Pause from either pad (`tests/ps1/inputs/vs_pause.txt`):**
+  - Recorded a 2P Resort Island log exercising both Player 1 pause/unpause (frames 2580–2660) and Player 2
+    pause/unpause (frames 2740–2820) during split-screen racing.
+  - Host twin: PASS (`824 rows, 0 differences`).
+  - DuckStation SCPH-101: PASS (`824 rows, sound 149 lines, menu 8`).
+  - Visual check (`ps1_shots.sh --ref vs_pause 340,500`): PAUSE checkered overlay renders centered across both
+    views and over the split border when paused by either pad, matching REFPIC pixel-for-pixel.
+- **Results and standings (`tests/ps1/inputs/menu_vs_results.txt`):**
+  - Recorded a full 3-lap Resort Island VS race extending past the finish line into the 2P results/standings screen
+    (`frames=6100`).
+  - Host twin: PASS (`3,368 rows, 0 differences`).
+  - DuckStation SCPH-101: PASS (`3,368 rows, sound 1,598 lines, menu 9`).
+  - Visual check (`ps1_shots.sh --ref menu_vs_results f5750,f5950`): 2P results screen (both character models, palm
+    tree, lap/total times, RETRY/EXIT) matches REFPIC.
+- **Two-listener sound (`sndcheck.py` on `vs_course1`):**
+  - Key-ons per slot against sound log: **equal (1,587 / 1,587)**; peak voices busy **8**; voices stolen **0**;
+    plays dropped **0**; key-ons during silence **0**.
+  - Audio correlation against PC reference: effects-only **0.957 at +9 ms** (best beyond 100 ms: `0.907`), rising to
+    **0.968 at +9 ms** with music (+0.011 rise above an already-0.957 baseline).
+- **Memory card saves (1P and 2P regression):**
+  - `tools/ps1/card_roundtrip.sh`: **PASS** (full save, reload, and verify round-trip through DuckStation).
+  - `tools/ps1/card_cases.sh`: **PASS** (capacity modes, drop-oldest, and damaged-slot rejection).
+  - Temporary audio captures and screenshots deleted.
+
+
 
 
 
