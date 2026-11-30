@@ -558,7 +558,7 @@ void DemoScene::frame() {
                 if (g_viewportIndex == 0 && g_trackId != 5) {
                     /* Horizontal split (full 320px width) is ~50 lines heavier than vertical; tighten far & levers so
                      * both orientations pass WP3 without penalizing vertical split. */
-                    vc.farPct = vc.farPct > 30 ? (uint8_t)(vc.farPct - 6) : (uint8_t)(vc.farPct > 24 ? vc.farPct - 4 : vc.farPct);
+                    vc.farPct = vc.farPct > 30 ? (uint8_t)(vc.farPct - 8) : (uint8_t)(vc.farPct > 24 ? vc.farPct - 4 : vc.farPct);
                     vc.flatPct = 25;
                     vc.lodPct = 10;
                     if (vc.impPct) vc.impPct = 20;

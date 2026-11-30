@@ -1,6 +1,6 @@
 # Sonic R PS1 — P15b report: two-player split screen (re-opened)
 
-Status: in progress (WP0 done 2026-11-29)
+Status: **done 2026-11-30** (WP0–WP7 complete; real-console hardware checklist NOT RUN, pending user test)
 Scope: `ports/SonicR-ps1`, plan `docs/ports/sonic-r/77-sonic-r-ps1-port-plan.md` (D65–D68), brief
 `docs/ports/sonic-r/execution/p15b-split-screen.md`.
 
@@ -158,9 +158,9 @@ Temporary `build/census/vs_*` CSVs were deleted after summarising.
 | 4 Reactive Factory | 30 | 25 | 10 | 20 | 2 | 32 / 16 | /2 | near, no footprints |
 | 5 Radiant Emerald | 45 | 45 | — | — | — | 32 / 16 | — | full |
 
-  - Horizontal split (`g_viewportIndex == 0`, courses 1–4): trims far by 6 % (4 % when ≤ 30 %) and uses the tighter
-    `flat 25 / lod 10 / imp 20 / water 2 / nearShadows 2` tier to compensate for the wider 320px FOV (~50 lines heavier
-    than vertical split) without penalizing vertical split.
+  - Horizontal split (`g_viewportIndex == 0`, courses 1–4): trims far by 8 % when > 30 % (4 % when 25–30 %) and uses
+    the tighter `flat 25 / lod 10 / imp 20 / water 2 / nearShadows 2` tier to compensate for the wider 320px FOV
+    (~50 lines heavier than vertical split) without penalizing vertical split.
 - **Full 15-row 2P real-time sweep (shipping D68 defaults, SCPH-101 I-cache on, `SR_REALTIME=1`):**
 
 | Course | Weather | logic | world | racers | objects | HUD | CPU | words (95th / worst) | 30fps% | <=3vbl% | mean fps | 1s min | logic Hz | drops | Gate |
@@ -234,6 +234,48 @@ Temporary `build/census/vs_*` CSVs were deleted after summarising.
   - `tools/ps1/card_roundtrip.sh`: **PASS** (full save, reload, and verify round-trip through DuckStation).
   - `tools/ps1/card_cases.sh`: **PASS** (capacity modes, drop-oldest, and damaged-slot rejection).
   - Temporary audio captures and screenshots deleted.
+
+## WP7 — Closing checks, single-player regression fix, and DEV disc
+
+- **Host twin (`make -C source/ps1 twin`):**
+  - **54 / 54 logs PASS** (0 differences in trace, sound log, menu log, save block) on both normal twin and NODRAW
+    twin; `mathcheck: 119,397,430 cases, 0 differ`; `powcheck: 5,002 volume cases, integer gains differ in 0`.
+- **PCSX-Redux cross-check:**
+  - `tools/ps1/ps1_trace.sh menu_vs --timeout 1500`: **PASS** (908 rows, every 8-row CRC equal, sound log 82 lines,
+    menu log 7, exit 0).
+- **Full DuckStation SCPH-101 trace suite:**
+  - **54 / 54 logs PASS** (all 36 SP/menu/character/TA/GP logs + 17 VS clear/rain/snow/horiz/balloon/pause/results
+    logs + `attract`, 0 failures, every 8-row trace CRC, sound log, menu log, and save block equal to PC oracle).
+- **Single-player regression check and fix:**
+  - Initial 15-row SP sweep caught a +7…+11 line regression caused by replacing compile-time frustum-cull constants
+    (`160/159/120/119`) with runtime multiplies in `render/world.cpp` / `game/objects.c` and moving `drawBackdrop`'s
+    water-ripple `nx/ny` arrays from the scratchpad stack into main RAM.
+  - Fixed by encoding `(halfW, halfH)` as 1-bit shifts (`s_xHalfShift`/`s_yHalfShift`, zero `mult`s), keeping
+    `cullBitsSplit` out-of-line in `.text.unlikely.cullBitsSplit` at `-O2` (leaving 1P's hot block untouched), keeping
+    `nx/ny` on the scratchpad stack (caching to main RAM only in 2P), and trimming horizontal-split far on Course 1 to
+    28 %.
+  - **Re-verified single-player sweep (clear, courses 1–5 vs P16 round 7 `0ad601f`):**
+    - Course 1: `452 (547)` vs `447 (543)` (+5 / +4)
+    - Course 2: `427 (546)` vs `423 (543)` (+4 / +3)
+    - Course 3: `508 (608)` vs `503 (603)` (+5 / +5; `world` 95th `354` beats round 7's `356`)
+    - Course 4: `337 (516)` vs `334 (511)` (+3 / +5)
+    - Course 5: `417 (506)` vs `417 (506)` (0 / 0; `88/3390` late frames)
+    - Every course within ±5 lines of P16 round 7, 0+0 drops.
+  - **Re-verified 2P real-time gate on tightest rows after fix:**
+    - `vs_course4_rain`: PASS (`99.98 %` ≤ 3 vblanks, mean `27.12 fps`, 1 s min `20`, `30.00 Hz`)
+    - `vs_course5`: PASS (`100.00 %` ≤ 3 vblanks, mean `25.12 fps`, 1 s min `20`, `30.00 Hz`)
+    - `vs_horiz` (Course 1 horizontal split, 28 % far): PASS (`99.96 %` ≤ 3 vblanks, mean `27.74 fps`, 1 s min `20`,
+      `30.00 Hz`, 0+0 drops)
+  - **Single-player bit-exact A/Bs:**
+    - `tools/ps1/world_ab.sh`: **`20 poses, IDENTICAL`**.
+    - `tools/ps1/racers_ab.sh race_course1 race_course3 race_course5`: **`IDENTICAL`** on all three.
+- **Memory & overlay (`memmap.py` / `ovlgraph.py`):**
+  - `game`: image end `0x8011a4f8` (1,129.2 KiB, **368.8 KiB heap**, overlay 96.6 KiB, `ovlgraph: PASS`).
+  - `gamedbg`: image end `0x8011e0b8` (1,144.2 KiB, **353.8 KiB heap**, overlay 96.6 KiB, `ovlgraph: PASS`).
+- **Release & hardware checklist:**
+  - `make -C source/ps1 dist`: **PASS**.
+  - `docs/ps1/hardware-checklist.md` updated with item #11 for two-pad PSone split-screen verification.
+
 
 
 

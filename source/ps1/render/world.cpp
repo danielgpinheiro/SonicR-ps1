@@ -177,8 +177,11 @@ constexpr unsigned kOtShift = 6;    /* sum of four SZ -> bucket: 4 * 4 * depth /
 constexpr int32_t kRoadBias = 512;
 constexpr int kScreenW = 320, kScreenH = 240;
 
-/* P15b WP2/WP4: per-view virtual half-dimensions around (160, 120) and look overrides (defaults = 1P full screen). */
+/* P15b WP2/WP4: per-view virtual half-dimensions around (160, 120) and look overrides (defaults = 1P full screen).
+ * s_xHalfShift/s_yHalfShift encode halfW (160->0, 80->1) and halfH (120->0, 60->1) so frustum culls use shift-adds
+ * with zero 32-bit mults on the R3000A in both 1P and 2P. */
 int32_t s_halfW = kScreenW / 2, s_halfH = kScreenH / 2;
+unsigned s_xHalfShift = 0, s_yHalfShift = 0;
 unsigned s_viewIdx = 0, s_viewLodPct = 0, s_viewWaterRows = 0, s_viewSkySimple = 0;
 
 /* Clip path. Every split is decided per edge, from the edge's two ends only, so two faces sharing an edge always
@@ -442,10 +445,12 @@ bool objectVisible(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t 
     if (cz < 1) cz = 1;
     const int32_t cx = (c.m[0] * dx + c.m[1] * dy + c.m[2] * dz) >> 12;
     /* 160 + 256 (cx -+ r) / cz beyond 160 + halfW - 1 or below 160 - halfW */
-    if (256 * (cx - radius) > (s_halfW - 1) * cz || 256 * (cx + radius) < -s_halfW * cz) return false;
+    const int32_t wcz = (160 * cz) >> s_xHalfShift;
+    if (256 * (cx - radius) > wcz - cz || 256 * (cx + radius) < -wcz) return false;
     const int32_t cy = (c.m[3] * dx + c.m[4] * dy + c.m[5] * dz) >> 12;
     /* 120 - 256 (cy +- r) / cz beyond 120 + halfH - 1 or below 120 - halfH */
-    if (-256 * (cy + radius) > (s_halfH - 1) * cz || 256 * (cy - radius) > s_halfH * cz) return false;
+    const int32_t hcz = (120 * cz) >> s_yHalfShift;
+    if (-256 * (cy + radius) > hcz - cz || 256 * (cy - radius) > hcz) return false;
     return true;
 }
 
@@ -468,9 +473,11 @@ bool cullGte(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t radius
     if (cz < -radius) return false;
     if (cz < 1) cz = 1;
     const int32_t cx = (int32_t)psyqo::GTE::readRaw<Register::MAC1, psyqo::GTE::Safe>() >> 14;
-    if (256 * (cx - radius) > (s_halfW - 1) * cz || 256 * (cx + radius) < -s_halfW * cz) return false;
+    const int32_t wcz = (160 * cz) >> s_xHalfShift;
+    if (256 * (cx - radius) > wcz - cz || 256 * (cx + radius) < -wcz) return false;
     const int32_t cy = (int32_t)(0u - psyqo::GTE::readRaw<Register::MAC2, psyqo::GTE::Safe>()) >> 14;
-    if (-256 * (cy + radius) > (s_halfH - 1) * cz || 256 * (cy - radius) > s_halfH * cz) return false;
+    const int32_t hcz = (120 * cz) >> s_yHalfShift;
+    if (-256 * (cy + radius) > hcz - cz || 256 * (cy - radius) > hcz) return false;
     return true;
 }
 inline bool cullVisible(const Camera &c, int32_t ox, int32_t oy, int32_t oz, int32_t radius) {
@@ -1883,7 +1890,7 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
     const int16_t *const cm = cull.m;
     const int32_t dy = -cull.y;
     const int32_t farR = cull.far8 + radius;
-    const int32_t hw = s_halfW, hh = s_halfH;
+    const unsigned xs = s_xHalfShift, ys = s_yHalfShift;
     for (unsigned br = (unsigned)r0; br <= (unsigned)r1; br++) {
         uint32_t row = m_gridBlocks[br] & colMask;
         const int32_t z0 = g.z0 + (int32_t)(br * 4) * g.sz;
@@ -1903,10 +1910,12 @@ unsigned World::drawGrid(const Camera &cam, WorldCtx &w) {
             if (vis) {
                 if (cz < 1) cz = 1;
                 const int32_t cx = (cm[0] * dx + rowX) >> 12;
-                vis = !(256 * (cx - radius) > (hw - 1) * cz || 256 * (cx + radius) < -hw * cz);
+                const int32_t wcz = (160 * cz) >> xs;
+                vis = !(256 * (cx - radius) > wcz - cz || 256 * (cx + radius) < -wcz);
                 if (vis) {
                     const int32_t cy = (cm[3] * dx + rowY) >> 12;
-                    vis = !(-256 * (cy + radius) > (hh - 1) * cz || 256 * (cy - radius) > hh * cz);
+                    const int32_t hcz = (120 * cz) >> ys;
+                    vis = !(-256 * (cy + radius) > hcz - cz || 256 * (cy - radius) > hcz);
                 }
             }
             SR_GLAP(0);
@@ -2161,35 +2170,14 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
 
     /* water: drawn after the sky, so linked before it (a bucket draws its last link first) */
     const bool water = m_info->course != 5 && horizon <= vMaxY - 1;
-    if (s_viewSkySimple) {
-        if (water) {
-            const int top = horizon < vMinY ? vMinY : horizon;
-            uint32_t *q = x.prims + x.used;
-            q[1] = 0x60000000u | m_fillColour;
-            q[2] = xy(vMinX, top);
-            q[3] = xy(vW, vMaxY - top);
-            link(x, q, 3, 0);
-            x.used += 4;
-            prims++;
-        }
-        if (horizon > vMinY) {
-            const int bottom = horizon < vMaxY ? horizon : vMaxY;
-            uint32_t *q = x.prims + x.used;
-            q[1] = 0x60000000u | m_skyColour;
-            q[2] = xy(vMinX, vMinY);
-            q[3] = xy(vW, bottom - vMinY);
-            link(x, q, 3, 0);
-            x.used += 4;
-            prims++;
-        }
-        return prims;
-    }
     if (water) {
         /* ripple tables (FUN_0045ca28): five scroll counters, eight octaves of four samples; noise index
-         * 1 + 4 row + (sub & 3), row 0 reads zeros. Amplitude screenScale (320 / 640) x (0.2 + 0.1 octave), in
-         * 1/256 pixel: 128 (2 + octave) / 10 */
+         * 1 + 4 row + (sub & 3), row 0 reads zeros. Keep nx/ny on the scratchpad stack (backdropOnSp) for 1-cycle
+         * loads; in 2P cache view 0's table in s_nx/s_ny for view 1. */
         static int16_t s_nx[37], s_ny[37];
         static bool s_waterBuilt;
+        int16_t nx[37], ny[37];
+        const bool isSplit = (s_xHalfShift | s_yHalfShift) != 0;
         if (s_viewIdx == 0 || !s_waterBuilt) {
             uint16_t *sc = m_waterScroll;
 #if SR_TEST
@@ -2209,7 +2197,7 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
                 sc[4] = (sc[4] + 0x1B) & 0xfff;
             }
             int32_t sA = sc[0], sB = sc[1], sC = sc[2], sD = sc[3], sE = sc[4];
-            s_nx[0] = s_ny[0] = s_nx[1] = s_ny[1] = s_nx[2] = s_ny[2] = s_nx[3] = s_ny[3] = s_nx[4] = s_ny[4] = 0;
+            nx[0] = ny[0] = nx[1] = ny[1] = nx[2] = ny[2] = nx[3] = ny[3] = nx[4] = ny[4] = 0;
             for (int f = 0; f < 8; f++) {
                 const int32_t amp = 128 * (2 + f) / 10;
                 for (int sp = 0; sp < 4; sp++) {
@@ -2221,13 +2209,19 @@ unsigned World::drawBackdrop(const Camera &cam, WorldCtx &w) {
                     sE = (sE + 0x1EA) & 0xfff;
                     const int32_t v2 = kSin[((sE << 2) + sD) & 0xfff] / 2048;
                     const int idx = (f + 1) * 4 + sp + 1;
-                    s_ny[idx] = (int16_t)((v1 * amp) >> 8); /* x displacement (the game's noiseY) */
-                    s_nx[idx] = (int16_t)((v2 * amp) >> 8); /* y displacement (noiseX) */
+                    ny[idx] = (int16_t)((v1 * amp) >> 8); /* x displacement (the game's noiseY) */
+                    nx[idx] = (int16_t)((v2 * amp) >> 8); /* y displacement (noiseX) */
                 }
             }
-            s_waterBuilt = true;
+            if (__builtin_expect(isSplit, 0)) {
+                __builtin_memcpy(s_nx, nx, sizeof(nx));
+                __builtin_memcpy(s_ny, ny, sizeof(ny));
+                s_waterBuilt = true;
+            }
+        } else {
+            __builtin_memcpy(nx, s_nx, sizeof(nx));
+            __builtin_memcpy(ny, s_ny, sizeof(ny));
         }
-        const int16_t *const nx = s_nx, *const ny = s_ny;
         /* bottom fill: from the lowest reach of row 7's bottom corners to the view's bottom */
         int fillTop = horizon + 8 * kRowH;
         int mn = nx[29];
@@ -2404,9 +2398,11 @@ bool cellVisible(const Camera &c, const int32_t *s) {
     if (cz < -r) return false;
     if (cz - r < 1) return true;
     const int32_t cx = (c.m[0] * dx + c.m[1] * dy + c.m[2] * dz) >> 12;
-    if (256 * (cx - r) > (s_halfW - 1) * cz || 256 * (cx + r) < -s_halfW * cz) return false;
+    const int32_t wcz = (160 * cz) >> s_xHalfShift;
+    if (256 * (cx - r) > wcz - cz || 256 * (cx + r) < -wcz) return false;
     const int32_t cy = (c.m[3] * dx + c.m[4] * dy + c.m[5] * dz) >> 12;
-    if (-256 * (cy + r) > (s_halfH - 1) * cz || 256 * (cy - r) > s_halfH * cz) return false;
+    const int32_t hcz = (120 * cz) >> s_yHalfShift;
+    if (-256 * (cy + r) > hcz - cz || 256 * (cy - r) > hcz) return false;
     return true;
 }
 
@@ -2428,11 +2424,13 @@ inline bool easyZ(int32_t cz, int32_t r, int32_t zmax) {
  * object's bit in `easy` is easyObject's answer for radius x rHalf / 2 (2 for parts, 5 for decorations, as draw()
  * asks it); the cull camera shares the eye and rows with the view, so the depth is the same. */
 template <class T>
-void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const T *obj, uint32_t *easy,
-              int32_t zmax, int32_t rHalf) {
+[[gnu::noinline, gnu::section(".text.unlikely.cullBitsSplit")]] void cullBitsSplit(const Camera &cam, uint32_t *bits,
+                                                                                   unsigned lo, unsigned hi,
+                                                                                   const T *obj, uint32_t *easy,
+                                                                                   int32_t zmax, int32_t rHalf) {
     if (lo >= hi) return;
     const int32_t ex = cam.x, ey = cam.y, ez = cam.z, far = cam.far8;
-    const int32_t hw = s_halfW, hh = s_halfH;
+    const unsigned xs = s_xHalfShift, ys = s_yHalfShift;
     const bool gte = s_gteCull;
     for (unsigned w = lo >> 5; w <= (hi - 1) >> 5; w++) {
         const unsigned base = w << 5;
@@ -2467,9 +2465,72 @@ void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const
                 if (cz - r <= far && cz >= -r) {
                     if (cz < 1) cz = 1;
                     const int32_t cx = (int32_t)psyqo::GTE::readRaw<Register::MAC1, psyqo::GTE::Safe>() >> 14;
-                    if (!(256 * (cx - r) > (hw - 1) * cz || 256 * (cx + r) < -hw * cz)) {
+                    const int32_t wcz = (160 * cz) >> xs;
+                    if (!(256 * (cx - r) > wcz - cz || 256 * (cx + r) < -wcz)) {
                         const int32_t cy = (int32_t)(0u - psyqo::GTE::readRaw<Register::MAC2, psyqo::GTE::Safe>()) >> 14;
-                        vis = !(-256 * (cy + r) > (hh - 1) * cz || 256 * (cy - r) > hh * cz);
+                        const int32_t hcz = (120 * cz) >> ys;
+                        vis = !(-256 * (cy + r) > hcz - cz || 256 * (cy - r) > hcz);
+                    }
+                }
+#if SR_TEST
+                if (SR_XCHECK && vis != objectVisible(cam, c[0], c[1], c[2], r)) sr::stop("world: GTE object test differs from the C one");
+#endif
+            }
+            if (vis) {
+                keep |= 1u << k;
+                if (easyZ(z0, r * rHalf / 2, zmax)) ez_ |= 1u << k;
+            }
+        }
+        bits[w] = keep;
+        easy[w] = (easy[w] & ~m0_) | ez_;
+    }
+}
+template <class T>
+void cullBits(const Camera &cam, uint32_t *bits, unsigned lo, unsigned hi, const T *obj, uint32_t *easy,
+              int32_t zmax, int32_t rHalf) {
+    if (__builtin_expect((s_xHalfShift | s_yHalfShift) != 0, 0)) {
+        cullBitsSplit(cam, bits, lo, hi, obj, easy, zmax, rHalf);
+        return;
+    }
+    if (lo >= hi) return;
+    const int32_t ex = cam.x, ey = cam.y, ez = cam.z, far = cam.far8;
+    const bool gte = s_gteCull;
+    for (unsigned w = lo >> 5; w <= (hi - 1) >> 5; w++) {
+        const unsigned base = w << 5;
+        uint32_t m = bits[w];
+        if (base < lo) m &= ~0u << (lo - base);
+        if (hi - base < 32) m &= (1u << (hi - base)) - 1;
+        const uint32_t m0_ = (base < lo ? ~0u << (lo - base) : ~0u) & (hi - base < 32 ? (1u << (hi - base)) - 1 : ~0u);
+        uint32_t keep = bits[w] & ~m, ez_ = 0;
+        while (m) {
+            const unsigned k = ctz32(m);
+            m &= m - 1;
+            const T &o = obj[base + k - lo];
+            const int32_t r = o.radius;
+            if (r == 0xffff) continue;
+            int32_t c[3];
+            cullCentre(o, c);
+            const int32_t dx = c[0] - ex, dy = c[1] - ey, dz = c[2] - ez;
+            bool vis;
+            int32_t z0;
+            if (!gte || (uint32_t)(dx + 0x8000) > 0xffff || (uint32_t)(dy + 0x8000) > 0xffff ||
+                (uint32_t)(dz + 0x8000) > 0xffff) {
+                vis = objectVisible(cam, c[0], c[1], c[2], r);
+                z0 = (cam.m[6] * dx + cam.m[7] * dy + cam.m[8] * dz) >> 12;
+            } else {
+                psyqo::GTE::write<Register::VXY0, Unsafe>((uint32_t)(dx & 0xffff) | ((uint32_t)dy << 16));
+                psyqo::GTE::write<Register::VZ0, psyqo::GTE::Safe>((uint32_t)dz);
+                psyqo::GTE::Kernels::mvmva<psyqo::GTE::Kernels::MX::RT, psyqo::GTE::Kernels::MV::V0,
+                                           psyqo::GTE::Kernels::TV::Zero, psyqo::GTE::Kernels::SF::Unshifted>();
+                int32_t cz = (int32_t)psyqo::GTE::readRaw<Register::MAC3, psyqo::GTE::Safe>() >> 14;
+                z0 = cz;
+                vis = false;
+                if (cz - r <= far && cz >= -r) {
+                    if (cz < 1) cz = 1;
+                    const int32_t cx = (int32_t)psyqo::GTE::readRaw<Register::MAC1, psyqo::GTE::Safe>() >> 14;
+                    if (!(256 * (cx - r) > (kScreenW / 2 - 1) * cz || 256 * (cx + r) < -(kScreenW / 2) * cz)) {
+                        const int32_t cy = (int32_t)(0u - psyqo::GTE::readRaw<Register::MAC2, psyqo::GTE::Safe>()) >> 14;
+                        vis = !(-256 * (cy + r) > (kScreenH / 2 - 1) * cz || 256 * (cy - r) > (kScreenH / 2) * cz);
                     }
                 }
 #if SR_TEST
@@ -2696,6 +2757,8 @@ unsigned World::draw(const Camera &cam, psyqo::Fragments::ChainEntry *ot, unsign
                      unsigned words, const ViewCfg *vc) {
     s_halfW = vc ? vc->halfW : kScreenW / 2;
     s_halfH = vc ? vc->halfH : kScreenH / 2;
+    s_xHalfShift = (s_halfW == kScreenW / 4) ? 1u : 0u;
+    s_yHalfShift = (s_halfH == kScreenH / 4) ? 1u : 0u;
     s_viewIdx = vc ? (vc->viewIdx & 1u) : 0u;
     s_viewLodPct = vc ? vc->lodPct : 0u;
     s_viewWaterRows = vc ? vc->waterRows : 0u;
