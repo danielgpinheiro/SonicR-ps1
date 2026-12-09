@@ -640,7 +640,7 @@ It replaces `0ad601fb` for the console test.
 
 ## WP-HW1 (2026-12-09): CD reads on a real console (plan D69, ledger SR-005)
 
-**The report (user, CD-R burned at 1x–16x and the PSIO, no memory card):** red screens `Front: check failed:
+**The report (a tester's console, a fat SCPH-7001; CD-R burned at 1x–16x and the PSIO, no memory card):** red screens `Front: check failed:
 UI/FRONT.PAK` (leaving Resort Island's results), `Front: CRC: OPT01` (entering Options), `Front: CRC: SCHAR00`
 (entering Single Player), and a freeze in the first load toward the SEGA logo almost every boot. Every emulator run
 passed.
