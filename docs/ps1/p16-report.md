@@ -690,3 +690,11 @@ DuckStation's largest gap between two data readies is 110 lines (one sector peri
 - Memory: `game` image end `0x8011ae08`, 366.5 KiB heap at 2 MiB (P15b's record: 368.8 KiB at `9bfb4d6`).
 
 **Console:** NOT RUN. The DEV disc below adds checklist item 12 (no card, then with one).
+
+**DEV disc for the console test (2026-12-09):**
+- **Build:** `gamedbg`, port `3cc32645`, `MUSIC=full`; the overlay's fifth line is the CD line.
+- **Where:** `~/Files/Sonic R PS1 DEV (3cc32645)/` (`SonicR.bin` + `.cue`, `SHA256SUMS`).
+- **License:** sectors 0–11 carry `data/LICENSE.DAT`.
+- **Boot:** SCPH-101, 22,844 frames, `ds_boot.sh` 9 pass / 0 fail.
+
+It replaces `8c1e5242` for the console test.
