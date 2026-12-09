@@ -637,3 +637,56 @@ It replaces `f4c2d773` for the console test; the hardware checklist stays NOT RU
 - **Boot:** SCPH-101, 24,100 frames, `ds_boot.sh` 9 pass / 0 fail; `g_srFrameskip` = 1 in RAM at the end.
 
 It replaces `0ad601fb` for the console test.
+
+## WP-HW1 (2026-12-09): CD reads on a real console (plan D69, ledger SR-005)
+
+**The report (user, CD-R burned at 1x–16x and the PSIO, no memory card):** red screens `Front: check failed:
+UI/FRONT.PAK` (leaving Resort Island's results), `Front: CRC: OPT01` (entering Options), `Front: CRC: SCHAR00`
+(entering Single Player), and a freeze in the first load toward the SEGA logo almost every boot. Every emulator run
+passed.
+
+**Cause (psx-spx `cdromdrive.md`, "Incoming Data / Buffer Overrun Timings", "Sector Buffer"):** a console's drive does
+not queue sectors. A data ready served more than one sector period late (6.7 ms at double speed) is followed by the
+newest sector; the ones between are skipped with no error flag. The read (psyqo's action, copied in WP3.5) stored
+whatever came next, so a file came in shifted: the packs' CRCs caught it (the red screens), and the PC game files,
+which carry no CRC, were read wrong and hung a load (the freezes). The burn speed cannot matter, and the PSIO keeps the
+console's own CD controller, which is why it fails the same way. Proof on DuckStation, which models the skip:
+`SR_CD_TEST="l 3"` (every third run's data ready served about 3 sector periods late, the header check off = the read
+before the fix) hangs `menu_tour` after 13 reads, in the game's character files (`BIN/OBJECTS/*/…_H*.BIN`); the same
+stalls with the check on (`"L 3"`): 33 sectors skipped, 33 re-seeks, the run = the oracle.
+
+What delays the interrupt on a console is not known yet: nothing in `source/ps1` keeps interrupts off for long, and
+DuckStation's largest gap between two data readies is 110 lines (one sector period). The disc below measures it.
+
+**Fix (`platform/cdread.cpp`):**
+- Mode `0xA0` (double speed, 924h-byte sectors): 3 words of header + subheader by DMA, the sector's MSF against the
+  expected sector; the expected one's 2048 bytes by DMA to the destination, an earlier one dropped, a later one (a
+  skip) pauses the drive and seeks the expected sector again (at most 16 a run, then the run fails and
+  `game/cdfile.cpp` retries it, up to 6 times).
+- After the Data Request, a bounded wait for DRQSTS (psx-spx: RDDATA is valid only then; psyqo does not wait).
+- Every wait has a bound (`docs/ports/rsdk-common/40`): a read the drive leaves silent is aborted with a Pause after
+  3 s plus 1.2 frames a sector, the run ends false and is retried; no answer to that either stops the game with
+  "CD: the drive does not answer". The CD audio's stop before a read: counted after 3 s, a stop screen after 8 s.
+  DataEnd during a read and out-of-turn answers are counted and ignored (psyqo's base aborts on them).
+  `platform/irq_guard.cpp` drains a response whenever no action is registered (psyqo clears its action pointer before
+  the queued completion zeroes the state).
+- Packs, the UI directories, `FILES.TBL` and `FRONT.OVL` (now followed by its CRC-32, `tools/ps1/mkdisc.sh`) are
+  read again from the disc on a failed check (the 4-sector cache emptied first, `sr_cdInvalidate`), up to 3 times.
+- Counters `platform/cdstat.h`: the debug overlay's fifth line `CD S E G` (`gamedbg`), two orange lines under every
+  stop screen's message, and a `CD reads:` line in `ps1_trace.sh`'s summary, which fails a run that has CD trouble
+  without an injected fault.
+- Test hooks (test kinds only): `SR_CD_TEST="S N"` (a skip), `"L N"` (a late data ready), `"D N"` (a swallowed
+  answer: the abort), `"l N"` (L with the check off: must fail).
+
+**Checks (2026-12-09):**
+- All 54 logs PASS on DuckStation SCPH-101: 6,771 read runs, 132,159 sectors, 0 skips / re-seeks / failures, largest
+  gap 110–111 lines (one sector period is 105).
+- Faults on `menu_tour`, each = the oracle: `"S 5"` 23 skips / 23 re-seeks; `"L 3"` 33 / 33; `"D 25"` 4 aborts /
+  4 retried runs. `"l 3"` (the check off) hangs, as the console did.
+- PCSX-Redux `menu_tour` PASS (118 runs, 0 skips; it reports 101 late data readies, largest gap 3,158 lines, but
+  queues every sector, so nothing is lost there).
+- `make -C source/ps1 twin` PASS, `card_cases.sh` PASS, `make dist` (`06031aa6da185fbd`) and `ds_boot.sh` PASS, the
+  game kind through SCPH-101 with no card PASS (it waits on the no-card notice).
+- Memory: `game` image end `0x8011ae08`, 366.5 KiB heap at 2 MiB (P15b's record: 368.8 KiB at `9bfb4d6`).
+
+**Console:** NOT RUN. The DEV disc below adds checklist item 12 (no card, then with one).

@@ -9,6 +9,7 @@
  * read whole into one heap block, checked, and its lighting tinted as TintCharacterGouraudTables does with the
  * course's weather (model_load.c). Nothing here writes what the game reads.
  */
+#include "platform/cdstat.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -204,14 +205,20 @@ static void racersReadOnce(int key, int whole)
     for (int c = 0; c < SR_RACER_MODELS; c++) {
         if (!(key >> c & 1)) continue;
         packPath(path, sizeof(path), c, whole);
-        FILE *fp = fopen(path, "rb");
-        const uint32_t want = whole ? size[c] : used[c];
-        if (!fp || fread(at, 1, want, fp) != want) stopWith("read failed:", c, SR_PK_READ);
-        fclose(fp);
-
-        if (whole) used[c] = usedOf(at, size[c], c);
-        uint32_t st = sr_packCheckRead(at, used[c], size[c], SRPK_KIND_CHAR);
-        if (st != SR_PK_OK) stopWith("check failed:", c, st);
+        for (int attempt = 0;; attempt++) {
+            FILE *fp = fopen(path, "rb");
+            const uint32_t want = whole ? size[c] : used[c];
+            const int got = fp && fread(at, 1, want, fp) == want;
+            if (fp) fclose(fp);
+            if (!fp) stopWith("read failed:", c, SR_PK_READ);
+            if (got && whole) used[c] = usedOf(at, size[c], c);
+            const uint32_t st = got ? sr_packCheckRead(at, used[c], size[c], SRPK_KIND_CHAR) : SR_PK_READ;
+            if (st == SR_PK_OK) break;
+            /* WP-HW1 (plan D69): read again from the disc (the sector cache emptied) before stopping */
+            if (attempt >= 2) stopWith(got ? "check failed:" : "read failed:", c, st);
+            sr_cdInvalidate();
+            g_srCdStat[SRCD_PACKRETRY] = g_srCdStat[SRCD_PACKRETRY] + 1;
+        }
         struct SrRacerModel *m = &s_model[c];
         uint32_t s;
         m->info = (const struct SrCharInfo *)sr_packSection(at, SRPK_ID('I', 'N', 'F', 'O'), &s);

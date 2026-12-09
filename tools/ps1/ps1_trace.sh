@@ -81,6 +81,10 @@ fi
 [ -n "${SR_LANG:-}" ] && echo "$SR_LANG" >"$DIR/LANG.TXT"
 # P16 (plan D64): SR_FSKIP=1 = Options > Graphics > Frameskip on from boot
 [ -n "${SR_FSKIP:-}" ] && echo "$SR_FSKIP" >"$DIR/FSKIP.TXT"
+# WP-HW1 (plan D69): SR_CD_TEST="K N" = a CD fault every Nth read run (K: S skip, L late interrupt, D silent drive);
+# the run must still equal the oracle, and the CD line must show the fault healed. "l N" = L with the header check off
+# (the read before WP-HW1: the proof that a late interrupt spoils the data; it must FAIL)
+[ -n "${SR_CD_TEST:-}" ] && echo "$SR_CD_TEST" >"$DIR/CDTEST.TXT"
 
 if [ -n "${SR_CARD_TEST:-}" ]; then
     echo "$SR_CARD_TEST" >"$DIR/CARDTEST.TXT"
@@ -282,6 +286,20 @@ if "g_srLoadIcon" in syms:  # P12b WP3: the loading icon (ui/loading.cpp); high 
     print(f"  load icon: {(li[1] & 0xffff) + (li[2] & 0xffff)} frames shown "
           f"(black {li[1] & 0xffff}, frozen {li[2] & 0xffff}) of {(li[1] >> 16) + (li[2] >> 16) + (li[3] >> 16)} load "
           f"frames past 250 ms; {li[3] >> 16} of them redrawn menu frames (no icon)")
+if "g_srCdStat" in syms:  # WP-HW1 (plan D69): the sector-checked reads (platform/cdstat.h)
+    cs = words("g_srCdStat", 14)
+    print(f"  CD reads: {cs[0]} runs, {cs[1]} sectors; skips {cs[2]}, re-seeks {cs[4]}, behind {cs[3]}, failed runs "
+          f"{cs[5]}, aborts {cs[6]}, late {cs[7]}, largest gap {cs[8]} lines, no DRQ {cs[9]}, DataEnd {cs[10]}, out of "
+          f"turn {cs[11]}, packs read again {cs[12]}, CD audio waits {cs[13]}")
+    kind = (os.environ.get("SR_CD_TEST") or " ")[0]
+    if kind == " " and (cs[2] or cs[4] or cs[5] or cs[6] or cs[12] or cs[13]):
+        bad.append("CD trouble without a fault injected")
+    if kind == "S" and not (cs[2] and cs[4]):
+        bad.append("SR_CD_TEST S: no skip healed by a re-seek")
+    if kind == "L" and not (cs[2] and cs[4]):  # a stall of 3 periods: the drive skips (DuckStation models it too)
+        bad.append("SR_CD_TEST L: no skip after a late data ready")
+    if kind == "D" and not (cs[6] and cs[5]):
+        bad.append("SR_CD_TEST D: no aborted run")
 st = "exit %d" % (done & 0xff)
 if bad:
     print(f"{name}: FAIL {st}: " + "; ".join(bad))

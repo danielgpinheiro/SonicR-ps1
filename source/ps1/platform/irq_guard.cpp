@@ -32,6 +32,16 @@ struct CdStateRob {
     friend typename Tag::type cdStateMember(Tag) { return M; }
 };
 template struct CdStateRob<CdStateTag, &psyqo::CDRomDevice::m_state>;
+// and its action (m_action): psyqo clears it in the interrupt that ends an action, but zeroes m_state only in the
+// queued actionComplete(), so between the two isIdle() is false with nobody to take a response (WP-HW1: an aborted
+// read's Pause answers twice)
+struct CdActionTag {};
+auto cdActionMember(CdActionTag); // the member pointer's type names a private class: deduced in the friend instead
+template <auto M>
+struct CdActionRob {
+    friend auto cdActionMember(CdActionTag) { return M; }
+};
+template struct CdActionRob<&psyqo::CDRomDevice::m_action>;
 // ReadSectorsAction (cdrom-device-readsectors.cpp): SETLOC 1, SETMODE 2, READ 3, READ_ACK 4, PAUSE 5, PAUSE_ACK 6.
 // Its only "complete" (INT2) is the Pause's, in PAUSE_ACK.
 constexpr uint8_t kReadFirst = 1, kReadDataState = 4;
@@ -124,7 +134,7 @@ static int cdIrqFilter() {
             CPU::IReg.access() = ~cd;
             g_ps1CdIrqStray2 = g_ps1CdIrqStray2 + 1;
         }
-    } else if (g_ps1CDRom && g_ps1CDRom->isIdle()) {
+    } else if (g_ps1CDRom && (g_ps1CDRom->isIdle() || g_ps1CDRom->*cdActionMember(CdActionTag{}) == nullptr)) {
         // A response with no action registered: the late answer of a command whose action was aborted
         // (XaAction::abort, StreamAction::abort). psyqo's irq() would assert ("no action - spurious interrupt?").
         // Acknowledged and drained as irq() does (cause, then the response FIFO), a data sector left unread.

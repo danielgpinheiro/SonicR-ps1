@@ -18,6 +18,7 @@
 
 #include "game/front.h"
 #include "game/sr_console.h"
+#include "platform/cdstat.h"
 #include "platform/debug_overlay.h"
 #include "pack_core.h"
 #include "sr_pack.h"
@@ -120,37 +121,38 @@ static void upload(const void *data, int x, int y, int w, int h)
  * too, for the CRC (checked at the end, as sr_packCheck does: the crc field read as zero). Rectangles in VRAM are
  * invalidated first. Only the first `upTo` rectangles are uploaded (SHR.PAK's racer pages); the rest are read for the
  * CRC. */
-static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t room, const char *what, uint32_t upTo)
+static const char *streamTexOnce(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t room, const char *what,
+                                  uint32_t upTo)
 {
     /* P11 WP7: a pack that fits the buffer is read whole (one straight CD read, the pages' rectangles are small
      * pieces of at most RECT_BYTES that would each be a read through the 4-sector cache), then checked and uploaded
      * from memory */
     if (size <= room && size >= 32) {
-        if (fseek(fp, base, SEEK_SET) != 0 || fread(buf, 1, size, fp) != size) stopWith("read failed:", what);
+        if (fseek(fp, base, SEEK_SET) != 0 || fread(buf, 1, size, fp) != size) return "read failed:";
         const struct SrPackHeader *h = (const struct SrPackHeader *)buf;
         if (memcmp(h->magic, "SRPK", 4) != 0 || h->version != SRPK_VERSION || h->kind != SRPK_KIND_TEX ||
             h->size != size || h->nsec < 3 || h->nsec > SRPK_NSEC_TEX || 32 + 12u * h->nsec > size)
-            stopWith("not a texture pack:", what);
+            return "not a texture pack:";
         const struct SrSectionEntry *sec = (const struct SrSectionEntry *)(buf + 32);
         if (memcmp(sec[0].id, "INFO", 4) || memcmp(sec[1].id, "RECT", 4) || memcmp(sec[2].id, "PIXL", 4))
-            stopWith("sections:", what);
+            return "sections:";
         if (sec[0].size != sizeof(struct SrTexInfo) || sec[0].offset + sec[0].size > size ||
             sec[1].offset + sec[1].size > size)
-            stopWith("head:", what);
+            return "head:";
         static const uint8_t zero[4];
         uint32_t crc = sr_crc32(buf, 16, 0);
         crc = sr_crc32(zero, 4, crc);
         crc = sr_crc32(buf + 20, size - 20, crc);
-        if (crc != h->crc) stopWith("CRC:", what);
+        if (crc != h->crc) return "CRC:";
         const uint32_t nrects = ((const struct SrTexInfo *)(buf + sec[0].offset))->nrects;
-        if (sec[1].size != nrects * sizeof(struct SrRect)) stopWith("rectangles:", what);
+        if (sec[1].size != nrects * sizeof(struct SrRect)) return "rectangles:";
         const struct SrRect *rects = (const struct SrRect *)(buf + sec[1].offset);
         for (uint32_t i = 0; i < nrects && i < upTo; i++) {
             const struct SrRect r = rects[i];
             const uint32_t bytes = 2u * r.w * r.h;
             if (r.offset < sec[2].offset || r.offset + bytes > size || r.w == 0 || r.x + r.w > 1024 || r.y + r.h > 512 ||
                 (r.offset & 1))
-                stopWith("rectangle:", what);
+                return "rectangle:";
             uint8_t *src = buf + r.offset;
             if (r.offset & 2) { /* the GPU DMA reads words: slide the rows 2 bytes down (over bytes already used) */
                 memmove(src - 2, src, bytes);
@@ -159,23 +161,23 @@ static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t
             invalidate(r.x, r.y, r.w, r.h);
             upload(src, r.x, r.y, r.w, r.h);
         }
-        return;
+        return NULL;
     }
-    if (fseek(fp, base, SEEK_SET) != 0 || fread(buf, 1, 32, fp) != 32) stopWith("read failed:", what);
+    if (fseek(fp, base, SEEK_SET) != 0 || fread(buf, 1, 32, fp) != 32) return "read failed:";
     const struct SrPackHeader *h = (const struct SrPackHeader *)buf;
     if (memcmp(h->magic, "SRPK", 4) != 0 || h->version != SRPK_VERSION || h->kind != SRPK_KIND_TEX || h->size != size ||
         h->nsec < 3 || h->nsec > SRPK_NSEC_TEX)
-        stopWith("not a texture pack:", what);
+        return "not a texture pack:";
     const uint32_t tableEnd = 32 + 12u * h->nsec;
-    if (fread(buf + 32, 1, tableEnd - 32, fp) != tableEnd - 32) stopWith("read failed:", what);
+    if (fread(buf + 32, 1, tableEnd - 32, fp) != tableEnd - 32) return "read failed:";
     const struct SrSectionEntry *sec = (const struct SrSectionEntry *)(buf + 32);
     /* INFO, RECT, PIXL in that order (ui.tex_pack, tex.py): the head is everything before PIXL */
     if (memcmp(sec[0].id, "INFO", 4) || memcmp(sec[1].id, "RECT", 4) || memcmp(sec[2].id, "PIXL", 4))
-        stopWith("sections:", what);
+        return "sections:";
     const uint32_t head = sec[2].offset;
     if (head > room || head < tableEnd || sec[1].offset + sec[1].size > head || sec[0].size != sizeof(struct SrTexInfo))
-        stopWith("head:", what);
-    if (fread(buf + tableEnd, 1, head - tableEnd, fp) != head - tableEnd) stopWith("read failed:", what);
+        return "head:";
+    if (fread(buf + tableEnd, 1, head - tableEnd, fp) != head - tableEnd) return "read failed:";
     static const uint8_t zero[4];
     uint32_t crc = sr_crc32(buf, 16, 0);
     crc = sr_crc32(zero, 4, crc);
@@ -183,10 +185,10 @@ static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t
     const uint32_t want = h->crc;
     const struct SrTexInfo *info = (const struct SrTexInfo *)(buf + sec[0].offset);
     const uint32_t nrects = info->nrects;
-    if (sec[1].size != nrects * sizeof(struct SrRect)) stopWith("rectangles:", what);
+    if (sec[1].size != nrects * sizeof(struct SrRect)) return "rectangles:";
     /* the rectangle table moves to the end of the buffer: the rows are read over the head */
     const uint32_t tbytes = nrects * sizeof(struct SrRect);
-    if (head + tbytes > room) stopWith("rectangles:", what);
+    if (head + tbytes > room) return "rectangles:";
     struct SrRect *rects = (struct SrRect *)(buf + room - tbytes);
     memmove(rects, buf + sec[1].offset, tbytes);
     const uint32_t chunk = room - tbytes;
@@ -195,10 +197,10 @@ static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t
         const struct SrRect r = rects[i];
         const uint32_t row = 2u * r.w, bytes = row * r.h;
         if (r.offset < pos || r.offset + bytes > size || row == 0 || row > chunk || r.x + r.w > 1024 || r.y + r.h > 512)
-            stopWith("rectangle:", what);
+            return "rectangle:";
         while (pos < r.offset) { /* the bytes between (alignment): CRC only */
             const uint32_t n = r.offset - pos < chunk ? r.offset - pos : chunk;
-            if (fread(buf, 1, n, fp) != n) stopWith("read failed:", what);
+            if (fread(buf, 1, n, fp) != n) return "read failed:";
             crc = sr_crc32(buf, n, crc);
             pos += n;
         }
@@ -207,7 +209,7 @@ static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t
         const uint32_t rows = chunk / row;
         for (uint32_t y = 0; y < r.h; y += rows) {
             const uint32_t n = r.h - y < rows ? r.h - y : rows;
-            if (fread(buf, 1, n * row, fp) != n * row) stopWith("read failed:", what);
+            if (fread(buf, 1, n * row, fp) != n * row) return "read failed:";
             crc = sr_crc32(buf, n * row, crc);
             if (up) upload(buf, r.x, (int)(r.y + y), r.w, (int)n);
             pos += n * row;
@@ -215,11 +217,46 @@ static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t
     }
     while (pos < size) { /* the sector padding */
         const uint32_t n = size - pos < chunk ? size - pos : chunk;
-        if (fread(buf, 1, n, fp) != n) stopWith("read failed:", what);
+        if (fread(buf, 1, n, fp) != n) return "read failed:";
         crc = sr_crc32(buf, n, crc);
         pos += n;
     }
-    if (crc != want) stopWith("CRC:", what);
+    if (crc != want) return "CRC:";
+    (void)what;
+    return NULL;
+}
+
+/* WP-HW1 (plan D69): a pack whose check fails is read again from the disc (the sector cache emptied) before the game
+ * stops; a console's late CD interrupt can still spoil a sector the header check cannot see (psx-spx: a pending sector
+ * overwritten after about 6 periods) */
+static void streamTex(FILE *fp, long base, uint32_t size, uint8_t *buf, uint32_t room, const char *what, uint32_t upTo)
+{
+    for (int attempt = 0;; attempt++) {
+        const char *why = streamTexOnce(fp, base, size, buf, room, what, upTo);
+        if (!why) return;
+        if (attempt >= 2) stopWith(why, what);
+        sr_cdInvalidate();
+        g_srCdStat[SRCD_PACKRETRY] = g_srCdStat[SRCD_PACKRETRY] + 1;
+    }
+}
+
+/* a whole pack read into `at` and checked, read again on a failed check (as streamTex) */
+static long readChecked(const char *path, uint8_t *at, uint32_t room, uint32_t kind, const char *tooLarge)
+{
+    for (int attempt = 0;; attempt++) {
+        FILE *fp = fopen(path, "rb");
+        if (!fp) stopWith("no", path);
+        fseek(fp, 0, SEEK_END);
+        const long size = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+        if (size <= 0 || (uint32_t)size > room) stopWith(tooLarge, path);
+        const int got = fread(at, 1, (size_t)size, fp) == (size_t)size;
+        fclose(fp);
+        if (got && sr_packCheck(at, (uint32_t)size, kind) == SR_PK_OK) return size;
+        if (attempt >= 2) stopWith(got ? "check failed:" : "read failed:", path);
+        sr_cdInvalidate();
+        g_srCdStat[SRCD_PACKRETRY] = g_srCdStat[SRCD_PACKRETRY] + 1;
+    }
 }
 
 /* The front end's memory is the course arena (sr_consoleCourseArena): every race setup, a replay's too, loads its
@@ -327,12 +364,17 @@ static const struct SrUiEntry *dirEntry(int set, int page, char *path, size_t pa
     if (!s_dirCount[slot] || s_dirSet[slot] != set) {
         bufGet(path);
         uint8_t *buf = s_buf;
-        FILE *fp = fopen(path, "rb");
-        if (!fp) stopWith("no", path);
-        if (fread(buf, 1, SRPK_SECTOR, fp) != SRPK_SECTOR) stopWith("read failed:", path);
-        fclose(fp);
-        const struct SrPackHeader *h = (const struct SrPackHeader *)buf;
-        if (h->size != SRPK_SECTOR || sr_packCheck(buf, SRPK_SECTOR, SRPK_KIND_UI) != SR_PK_OK) stopWith("bad directory:", path);
+        for (int attempt = 0;; attempt++) { /* WP-HW1: read again on a failed check (streamTex) */
+            FILE *fp = fopen(path, "rb");
+            if (!fp) stopWith("no", path);
+            const int got = fread(buf, 1, SRPK_SECTOR, fp) == SRPK_SECTOR;
+            fclose(fp);
+            const struct SrPackHeader *h = (const struct SrPackHeader *)buf;
+            if (got && h->size == SRPK_SECTOR && sr_packCheck(buf, SRPK_SECTOR, SRPK_KIND_UI) == SR_PK_OK) break;
+            if (attempt >= 2) stopWith(got ? "bad directory:" : "read failed:", path);
+            sr_cdInvalidate();
+            g_srCdStat[SRCD_PACKRETRY] = g_srCdStat[SRCD_PACKRETRY] + 1;
+        }
         uint32_t n = 0;
         const struct SrUiInfo *info = (const struct SrUiInfo *)sr_packSection(buf, SRPK_ID('I', 'N', 'F', 'O'), &n);
         const struct SrUiEntry *e = (const struct SrUiEntry *)sr_packSection(buf, SRPK_ID('U', 'D', 'I', 'R'), &n);
@@ -1047,15 +1089,7 @@ void sr_frontSceneLoad(const char *filename)
     s_scene = NULL;
     const char *path = id == 1 ? "UI/FRONT.PAK" : "UI/TITLE.PAK";
     uint8_t *at = (uint8_t *)g_srFront + SCENE_AT;
-    FILE *fp = fopen(path, "rb");
-    if (!fp) stopWith("no", path);
-    fseek(fp, 0, SEEK_END);
-    const long size = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    if (size <= 0 || (uint32_t)size > SCENE_ROOM) stopWith("scene pack too large:", path);
-    if (fread(at, 1, (size_t)size, fp) != (size_t)size) stopWith("read failed:", path);
-    fclose(fp);
-    if (sr_packCheck(at, (uint32_t)size, SRPK_KIND_COURSE) != SR_PK_OK) stopWith("check failed:", path);
+    readChecked(path, at, SCENE_ROOM, SRPK_KIND_COURSE, "scene pack too large:");
     s_scene = at, s_sceneId = id;
 }
 
@@ -1079,15 +1113,7 @@ static void resultsLoad(void)
     memset(s_trophy, 0, sizeof(s_trophy));
     snprintf(path, sizeof(path), "UI/RES%d.PAK", course);
     uint8_t *at = (uint8_t *)g_srFront + SCENE_AT;
-    FILE *fp = fopen(path, "rb");
-    if (!fp) stopWith("no", path);
-    fseek(fp, 0, SEEK_END);
-    const long size = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    if (size <= 0 || (uint32_t)size > SCENE_ROOM) stopWith("results pack too large:", path);
-    if (fread(at, 1, (size_t)size, fp) != (size_t)size) stopWith("read failed:", path);
-    fclose(fp);
-    if (sr_packCheck(at, (uint32_t)size, SRPK_KIND_COURSE) != SR_PK_OK) stopWith("check failed:", path);
+    readChecked(path, at, SCENE_ROOM, SRPK_KIND_COURSE, "results pack too large:");
     uint32_t n = 0;
     const uint8_t *e = sr_packSection(at, SRPK_ID('E', 'N', 'V', 'M'), &n);
     if (!e || n < 4) stopWith("no trophies in", path);
@@ -1106,7 +1132,7 @@ static void resultsLoad(void)
     s_scene = at, s_sceneId = 3;
     /* the atlas over the scene's home (FRTEX.PAK goes again when the menu scene comes back) */
     snprintf(path, sizeof(path), "UI/RTX%d%c.PAK", course, var);
-    fp = fopen(path, "rb");
+    FILE *fp = fopen(path, "rb");
     if (!fp) stopWith("no", path);
     fseek(fp, 0, SEEK_END);
     const long tsize = ftell(fp);

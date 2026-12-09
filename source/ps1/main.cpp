@@ -44,6 +44,7 @@ extern volatile uint32_t g_srImpPct;
 #include "gen/srpack.h"
 #include "pack.hh"
 #include "platform/arena.hh"
+#include "platform/cdstat.h"
 #include "platform/irq_guard.hh"
 #include "platform/pad.hh"
 #include "platform/perf.hh"
@@ -312,6 +313,10 @@ namespace sr {
 void stop(const char *message) {
     g_srStopMessage = message;
     printf("SONICR STOP: %s\n", message);
+    /* WP-HW1: the CD counters (platform/cdstat.h) under the message, so a photo of a console's stop is evidence */
+    static char cdA[48], cdB[48];
+    sr_cdStatLines(cdA, cdB, sizeof(cdA));
+    printf("SONICR STOP: %s\nSONICR STOP: %s\n", cdA, cdB);
     psyqo::GPU &gpu = g_app.gpu();
     gpu.waitChainIdle();
     gpu.waitReady();
@@ -325,6 +330,8 @@ void stop(const char *message) {
         psyqo::Hardware::GPU::Data = 0xe5000000u | (y << 11);                 /* drawing offset */
         g_app.m_font.print(gpu, "The game has stopped.", {{.x = 24, .y = 96}}, {{.r = 0xff, .g = 0xff, .b = 0xff}});
         g_app.m_font.print(gpu, message, {{.x = 24, .y = 120}}, {{.r = 0xff, .g = 0xff, .b = 0xff}});
+        g_app.m_font.print(gpu, cdA, {{.x = 8, .y = 160}}, {{.r = 0xff, .g = 0xd0, .b = 0x80}});
+        g_app.m_font.print(gpu, cdB, {{.x = 8, .y = 176}}, {{.r = 0xff, .g = 0xd0, .b = 0x80}});
     }
     for (;;) gpu.pumpCallbacks();
 }

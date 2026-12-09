@@ -20,10 +20,12 @@
 #include <psyqo/hardware/cdrom.hh>
 #include <psyqo/gpu.hh>
 #include <psyqo/msf.hh>
+#include <psyqo/xprintf.h>
 
 #include "audio/spu.hh"
 #include "audio/sr_sound.h"
 #include "game/sr_console.h"
+#include "platform/cdstat.h"
 #include "srbuild.h"
 
 extern psyqo::GPU *g_ps1GPU;          /* main.cpp */
@@ -205,7 +207,23 @@ extern "C" void sr_cdaBeforeRead(uint32_t lba) {
         }
 #endif
         stopPhys();
-        while (s_phys != kIdle) sr_consoleFileWait();
+        /* WP-HW1 (plan D69): bounded. A drive that never answers the play, the Setmode or the Pause would freeze the
+         * game here; after 3 s it is counted, after 8 s the game stops with the CD counters on screen */
+        const uint32_t t0 = now();
+        bool counted = false;
+        while (s_phys != kIdle) {
+            sr_consoleFileWait();
+            const uint32_t waited = now() - t0;
+            if (waited > 180 && !counted) {
+                counted = true;
+                g_srCdStat[SRCD_AUDIOWAIT] = g_srCdStat[SRCD_AUDIOWAIT] + 1;
+            }
+            if (waited > 480) {
+                static char msg[48];
+                snprintf(msg, sizeof(msg), "CD audio: no answer (state %u)", (unsigned)s_phys);
+                sr_consoleStop(msg);
+            }
+        }
         s_resume = 1;
     }
 }

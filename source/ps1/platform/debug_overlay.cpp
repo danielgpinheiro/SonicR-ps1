@@ -17,6 +17,10 @@
 //                    RAM's 512 KiB less 0x0000-0x0FFF and the 32-byte silent block at 0x7FFE0: audio/spu.hh, as
 //                    Mania's); reverb is off, read back each second as Mania does (SPUCNT bit 7): were it on, its work
 //                    area past the silent block would count as used
+//   CD S0 E0 G7      WP-HW1 (plan D69, platform/cdstat.h): S = sectors the drive skipped (a data ready served late,
+//                    each healed by a re-seek), E = CD trouble (failed or aborted runs, packs read again, CD audio
+//                    waits over 3 s), G = the largest gap between two data readies of a run, ms (7 = one sector at
+//                    double speed); yellow once S or E is not 0
 // L2 + R2 together hides / shows it (both outside the game's ten buttons, docs/ps1/controls.md: the game never sees
 // them); shown at boot. GDB: g_srDbgVisible, g_srDbgLog.
 //
@@ -40,6 +44,7 @@
 #include "audio/spu.hh" // PS1_SPU_SAMPLE_START / END
 #include "fiber.hh"     // g_srFiber
 #include "memplan.h"    // SR_ARENA_COURSE_BYTES
+#include "platform/cdstat.h"
 #include "platform/perf.hh"
 
 extern volatile uint32_t g_srPad; // main.cpp: pad 1, bit n = AdvancedPad::Button n pressed, bit 31 connected
@@ -162,11 +167,12 @@ constexpr uint32_t SPU_AVAIL = PS1_SPU_SAMPLE_END - PS1_SPU_SAMPLE_START, SPU_RE
 constexpr uint32_t SPU_KB    = (SPU_AVAIL + 512) / 1024;                                                     // 508
 constexpr int SPU_W          = digitsOf(SPU_KB);
 // the lines' fixed text and their number fields (each field right-aligned in its width)
-constexpr int LINES             = 4;
+constexpr int LINES             = 5;
 constexpr int LINE_CHARS[LINES] = {4 + FPS_W + 1 + 2,                     // "FPS ff/tt"
                                    4 + RAM_W + 1 + digitsOf(RAM_KB) + 1,  // "RAM uuuu/2048K"
                                    5 + VRAM_W + 1 + digitsOf(VRAM_KB) + 1, // "VRAM uuuu/1024K"
-                                   4 + SPU_W + 1 + digitsOf(SPU_KB) + 1};  // "SPU uuu/508K"
+                                   4 + SPU_W + 1 + digitsOf(SPU_KB) + 1,  // "SPU uuu/508K"
+                                   3 + 1 + 3 + 1 + 1 + 2 + 1 + 1 + 2};     // "CD Sss E99 G99"
 constexpr int maxChars()
 {
     int m = 0;
@@ -180,7 +186,8 @@ constexpr int BOX_X = RIGHT - BOX_W, BOX_Y = TOP;
 constexpr int MAX_RECTS = 1 + rectsOf("FPS /") + FPS_W * maxDigitRects() +
                           (rectsOf("30") > rectsOf("25") ? rectsOf("30") : rectsOf("25")) + rectsOf("RAM /K") +
                           RAM_W * maxDigitRects() + rectsOfNum(RAM_KB) + rectsOf("VRAM /K") + VRAM_W * maxDigitRects() +
-                          rectsOfNum(VRAM_KB) + rectsOf("SPU /K") + SPU_W * maxDigitRects() + rectsOfNum(SPU_KB);
+                          rectsOfNum(VRAM_KB) + rectsOf("SPU /K") + SPU_W * maxDigitRects() + rectsOfNum(SPU_KB) +
+                          rectsOf("CD S E G") + 7 * maxDigitRects();
 constexpr int PER_FRAG = 4; // 12 words: fragments stay <= 14 (PCSX-Redux's order quirk; psyqo's chain threshold)
 constexpr int FRAGS    = (MAX_RECTS + PER_FRAG - 1) / PER_FRAG;
 
@@ -298,6 +305,12 @@ uint32_t spuUsed()
     return sr_dbgSpuBytes() + (work > 512 * 1024 - PS1_SPU_SAMPLE_END ? work - (512 * 1024 - PS1_SPU_SAMPLE_END) : 0);
 }
 
+// WP-HW1: the CD runs that went wrong in any way but a healed skip
+uint32_t cdTrouble()
+{
+    return g_srCdStat[SRCD_FAILS] + g_srCdStat[SRCD_ABORTS] + g_srCdStat[SRCD_PACKRETRY] + g_srCdStat[SRCD_AUDIOWAIT];
+}
+
 char *putStr(char *p, const char *s)
 {
     while (*s) *p++ = *s++;
@@ -330,6 +343,13 @@ void format()
     p       = putNum(p, SPU_KB, digitsOf(SPU_KB));
     p       = putStr(p, "K");
     *p      = 0;
+    p       = putStr(s_text[4], "CD S");
+    p       = putNum(p, g_srCdStat[SRCD_SKIPS], 3);
+    p       = putStr(p, " E");
+    p       = putNum(p, cdTrouble(), 2);
+    p       = putStr(p, " G");
+    p       = putNum(p, (g_srCdStat[SRCD_GAPMAX] * 636 + 5000) / 10000, 2);
+    *p      = 0;
 }
 
 // One parity's list from s_text: the box, then each glyph's rectangles, four to a fragment (each header linking to
@@ -350,7 +370,8 @@ __attribute__((optimize("O2"))) void rebuild(unsigned parity)
     const uint32_t box = 0x60000000 | BOX_BGR;
     put(box, (uint32_t)BOX_Y << 16 | BOX_X, (uint32_t)BOX_H << 16 | BOX_W);
     for (int l = 0; l < LINES; ++l) {
-        const uint32_t text = 0x60000000 | (l == 0 && g_srDbgFps < g_srDbgTarget ? SLOW_BGR : TEXT_BGR);
+        const bool warn     = (l == 0 && g_srDbgFps < g_srDbgTarget) || (l == 4 && (g_srCdStat[SRCD_SKIPS] || cdTrouble()));
+        const uint32_t text = 0x60000000 | (warn ? SLOW_BGR : TEXT_BGR);
         uint32_t xy         = (uint32_t)(BOX_Y + MARGIN + l * PITCH) << 16 | (BOX_X + MARGIN);
         for (const char *c = s_text[l]; *c; ++c, xy += CELL) {
             unsigned i = (unsigned)(uint8_t)*c - 32;

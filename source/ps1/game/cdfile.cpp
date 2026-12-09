@@ -11,6 +11,7 @@
 
 #include "game/sr_console.h"
 #include "platform/cdread.hh"
+#include "platform/cdstat.h"
 #include "srbuild.h"
 #include "platform/arena.hh"
 #include "platform/irq_guard.hh"
@@ -20,9 +21,9 @@
 extern psyqo::CDRomDevice *g_ps1CDRom; /* main.cpp */
 
 volatile uint32_t g_srCd[6]; /* files in the table, directories, reads, sectors read, cache hits, retries */
-#if SR_TEST
 #include <psyqo/gpu.hh>
 extern psyqo::GPU *g_ps1GPU; /* main.cpp */
+#if SR_TEST
 /* P08 WP6 load study: the last 160 reads (a course load is about 110), {lba, sectors, live vertical blank at the issue, vertical blanks to done}
  * (tools/ps1 load report: the host names the files from the disc's directory) */
 volatile uint32_t g_srCdLog[160][4], g_srCdLogCount;
@@ -75,6 +76,10 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
     const uint32_t t0 = g_ps1GPU->getLiveFrameCount();
 #endif
     sr_cdaBeforeRead(lba); /* P10: the drive cannot play music and read (audio/cdda.cpp) */
+    /* WP-HW1 (plan D69, docs/ports/rsdk-common/40): every wait has a bound. The seek, a speed change and the sectors
+     * at no worse than 50 a second, then 3 s more; past it the run is aborted (a Pause), and if even that brings no
+     * answer the game stops with the counters on screen instead of freezing. */
+    const uint32_t bound = 180 + count * 6 / 5;
     for (int attempt = 0;; attempt++) {
         volatile bool done = false, ok = false;
         g_ps1CdGameRead = 1; /* platform/irq_guard.cpp: a stray INT2 before the read's Pause is dropped */
@@ -83,7 +88,16 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
             ok = success;
             done = true;
         });
-        while (!done) sr_consoleFileWait();
+        uint32_t since = g_ps1GPU->getLiveFrameCount();
+        bool aborted = false;
+        while (!done) {
+            sr_consoleFileWait();
+            if (g_ps1GPU->getLiveFrameCount() - since <= (aborted ? 180u : bound)) continue;
+            if (aborted) sr_consoleStop("CD: the drive does not answer");
+            aborted = true;
+            since = g_ps1GPU->getLiveFrameCount();
+            sr_cdReadAbort();
+        }
         g_srCd[2]++;
         g_srCd[3] += count;
 #if SR_TEST
@@ -98,7 +112,7 @@ void readSectors(uint32_t lba, uint32_t count, void *dst)
             return;
         }
         g_srCd[5]++;
-        if (attempt >= 3) sr_consoleStop("CD read failed");
+        if (attempt >= 5) sr_consoleStop("CD read failed");
     }
 }
 
@@ -198,11 +212,19 @@ psyqo::Coroutine<bool> sr::cdFilesScan(psyqo::ISO9660Parser &iso)
             t.size >= 16 && t.size <= 16384 /* filetable.py SIZE */) {
             const uint32_t n = (t.size + 2047) / 2048;
             uint32_t *const w = reinterpret_cast<uint32_t *>(arena.alloc(n * 2048, 4)); /* released with the queue */
-            if (w && co_await g_ps1CDRom->readSectorsForCoroutine(t.LBA, n, w)) {
+            bool good = false;
+            /* WP-HW1 (plan D69): psyqo's read does not check its sectors; a failed table is read again before the
+             * slow directory walk */
+            for (int attempt = 0; w && !good && attempt < 3; attempt++) {
+                if (attempt) g_srCdStat[SRCD_PACKRETRY] = g_srCdStat[SRCD_PACKRETRY] + 1;
+                if (!co_await g_ps1CDRom->readSectorsForCoroutine(t.LBA, n, w)) continue;
+                const uint32_t files = w[1];
+                good = w[0] == 0x54465253u /* "SRFT" */ && files <= kMaxFiles && 16 + 12 * files <= t.size &&
+                       sr_crc32(reinterpret_cast<const uint8_t *>(w + 4), 12 * files, 0) == w[3];
+            }
+            if (good) {
                 const uint32_t files = w[1];
                 const FileRec *rec = reinterpret_cast<const FileRec *>(w + 4);
-                bool good = w[0] == 0x54465253u /* "SRFT" */ && files <= kMaxFiles && 16 + 12 * files <= t.size &&
-                            sr_crc32(reinterpret_cast<const uint8_t *>(rec), 12 * files, 0) == w[3];
                 const uint32_t self = pathHash("FILES.TBL");
                 bool selfOk = false;
                 for (uint32_t i = 0; good && i < files; i++) selfOk |= rec[i].hash == self && rec[i].lba == t.LBA;
@@ -282,3 +304,6 @@ psyqo::Coroutine<bool> sr::cdFilesScan(psyqo::ISO9660Parser &iso)
     s_dirs = nullptr;
     co_return ok;
 }
+
+extern "C" void sr_cdInvalidate(void) { s_cacheCount = 0; }
+

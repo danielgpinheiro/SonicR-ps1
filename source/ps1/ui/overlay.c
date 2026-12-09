@@ -5,6 +5,8 @@
  * load takes the arena back (sr_frontOverlayLost, game/front.c sr_frontRaceLoad). tools/ps1/ovlgraph.py --check
  * fails the build when resident code names another front function.
  */
+#include "platform/cdstat.h"
+#include "pack_core.h"
 #include <stdint.h>
 #include <stdio.h>
 
@@ -39,15 +41,24 @@ void sr_frontOverlay(void)
 #ifdef SONICR_ORACLE
     sr_testOverlay(0);
 #endif
-    FILE *fp = fopen("UI/FRONT.OVL", "rb");
-    if (!fp) stopWith("no UI/FRONT.OVL");
-    fseek(fp, 0, SEEK_END);
-    const long size = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    /* the disc's file is the ELF's section padded to whole sectors */
-    if (size < (long)want || size > (long)want + 2048) stopWith("FRONT.OVL is not this build's");
-    if (fread(__sr_front_start, 1, want, fp) != want) stopWith("read failed: FRONT.OVL");
-    fclose(fp);
+    /* the disc's file is the ELF's section and its CRC-32 (tools/ps1/mkdisc.sh), padded to whole sectors; WP-HW1
+     * (plan D69): code from a spoilt sector would run, so it is checked and read again (the sector cache emptied) */
+    for (int attempt = 0;; attempt++) {
+        FILE *fp = fopen("UI/FRONT.OVL", "rb");
+        if (!fp) stopWith("no UI/FRONT.OVL");
+        fseek(fp, 0, SEEK_END);
+        const long size = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+        if (size < (long)want + 4 || size > (long)want + 2048) stopWith("FRONT.OVL is not this build's");
+        uint8_t tail[4];
+        const int got = fread(__sr_front_start, 1, want, fp) == want && fread(tail, 1, 4, fp) == 4;
+        fclose(fp);
+        const uint32_t crc = (uint32_t)tail[0] | (uint32_t)tail[1] << 8 | (uint32_t)tail[2] << 16 | (uint32_t)tail[3] << 24;
+        if (got && sr_crc32((const uint8_t *)__sr_front_start, want, 0) == crc) break;
+        if (attempt >= 2) stopWith(got ? "check failed: FRONT.OVL" : "read failed: FRONT.OVL");
+        sr_cdInvalidate();
+        g_srCdStat[SRCD_PACKRETRY] = g_srCdStat[SRCD_PACKRETRY] + 1;
+    }
     syscall_flushCache(); /* the BIOS A(44h): the new code, not the I-cache's old lines */
     s_loaded = 1;
     sr_cardFlushPending();

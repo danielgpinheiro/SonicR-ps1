@@ -4,6 +4,7 @@
  * read before it through the same arena and checked, its texels uploaded to VRAM (P08), and only its ground key mask
  * (KEYM, 15 KiB) is kept; the course's sky pack likewise, keeping its colours for the renderer.
  */
+#include "platform/cdstat.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -36,17 +37,22 @@ static void stopWith(const char *what, const char *path, unsigned code)
 /* A pack read whole into the course arena and checked (sr_packCheck). */
 static uint32_t readPack(const char *path, uint32_t kind, uint8_t *arena, uint32_t room)
 {
-    FILE *fp = fopen(path, "rb");
-    if (!fp) stopWith("no", path, SR_PK_ABSENT);
-    fseek(fp, 0, SEEK_END);
-    long size = ftell(fp);
-    fseek(fp, 0, SEEK_SET);
-    if (size <= 0 || (uint32_t)size > room) stopWith("course arena too small for", path, SR_PK_ROOM);
-    if (fread(arena, 1, (size_t)size, fp) != (size_t)size) stopWith("read failed:", path, SR_PK_READ);
-    fclose(fp);
-    uint32_t st = sr_packCheck(arena, (uint32_t)size, kind);
-    if (st != SR_PK_OK) stopWith("check failed:", path, st);
-    return (uint32_t)size;
+    for (int attempt = 0;; attempt++) {
+        FILE *fp = fopen(path, "rb");
+        if (!fp) stopWith("no", path, SR_PK_ABSENT);
+        fseek(fp, 0, SEEK_END);
+        long size = ftell(fp);
+        fseek(fp, 0, SEEK_SET);
+        if (size <= 0 || (uint32_t)size > room) stopWith("course arena too small for", path, SR_PK_ROOM);
+        const int got = fread(arena, 1, (size_t)size, fp) == (size_t)size;
+        fclose(fp);
+        const uint32_t st = got ? sr_packCheck(arena, (uint32_t)size, kind) : SR_PK_READ;
+        if (st == SR_PK_OK) return (uint32_t)size;
+        /* WP-HW1 (plan D69): read again from the disc (the sector cache emptied) before stopping */
+        if (attempt >= 2) stopWith(got ? "check failed:" : "read failed:", path, st);
+        sr_cdInvalidate();
+        g_srCdStat[SRCD_PACKRETRY] = g_srCdStat[SRCD_PACKRETRY] + 1;
+    }
 }
 
 static void loadTextures(int course, uint8_t *arena, uint32_t room);

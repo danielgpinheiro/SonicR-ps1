@@ -86,3 +86,10 @@ KiB unless B. `logic` = game ticks a second. `peak` = the most RAM in use seen a
 the heap (a peak inside a load is not seen). `stackfree` = the `.bss` stack's bytes never written; `fiberfree` = the
 game fiber's stack low-water. `overlay_lines` = the overlay's own cost in lines: the last measuring frame, the last
 rebuilding frame, the worst log frame, the worst of all.
+
+## The CD line (P16 WP-HW1, plan D69)
+
+A fifth line, `CD S… E… G…` (glyphs C, D, E, G added to `tools/ps1/overlay_font.py`): S = sectors a console's drive
+skipped and the read healed by a re-seek, E = failed or aborted runs + packs read again + CD audio waits over 3 s,
+G = the largest gap between two data readies of a run in ms (7 = one sector at double speed). Yellow once S or E is
+not 0. Counters: `platform/cdstat.h`; the stop screen prints all of them in two lines.

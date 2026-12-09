@@ -31,12 +31,18 @@ before it does.
 | 9 | A card pulled mid-save (optional; a spare card only) | P14's cases are tested on the emulators; on a console only with a card that holds nothing else |
 | 10 | Pad removed and inserted; reset during a load | The game takes the pad back (or returns to the title); a reset during a load boots cleanly |
 | 11 | Two-player VS split screen (vertical & horizontal, P15b) | With two pads plugged in: enter VS lobby (notice disappears when pad 2 is present), join with both pads (Jump / Cross), race vertical split on Resort Island, Radical City, Regal Ruin, Reactive Factory, Radiant Emerald (clear + rain/snow), and switch Options › Game › Split Screen to horizontal top/bottom on Resort Island. Confirm: both views clip cleanly with no bleed across the 2 px border, both HUDs legible, **strip fps stays ≥ 20** (forced D66 frameskip keeps 30 Hz race speed), **Start on pad 1 and Start on pad 2 both pause/unpause** with the centered PAUSE overlay over both views, and finishing a 3-lap race reaches the 2P results/standings screen cleanly. Also verify VS Balloon mode and unplugging/re-plugging pad 2 on the VS lobby |
+| 12 | CD reads (WP-HW1, plan D69; the user's 2026-12-09 report), **no memory card** as reported, then with one | Boot to the title three times; enter Options five times and Single Player five times (back out each time); finish Resort Island and leave the results twice. After each step read the overlay's last line **`CD S… E… G…`**: S = sectors the drive skipped and the game read again, E = CD trouble (failed or aborted reads, packs read again, music stops over 3 s), G = the largest gap between two sectors in ms (7 is one sector at double speed). Expected: no red screen and no freeze; S may be above 0 (each one healed), E should stay 0. Record the three numbers per step; a red screen now shows two orange lines of CD counters under its message: photograph them |
 
 ## If something fails
 
 - Photograph the screen **with the strip** (the top-left numbers) and note the item number above and the disc's
   build stamp: the title's bottom-left line (`SONICR gamedbg …`).
-- A freeze: the strip's last frame number, what was on screen, and whether the music kept playing.
+- A freeze: the strip's last frame number, what was on screen, and whether the music kept playing. Since WP-HW1 a CD
+  wait has a bound: a drive that stops answering ends on a red screen ("CD: the drive does not answer", "CD audio:
+  no answer") after about 6–8 s instead of a freeze, so wait 10 s before calling it a freeze.
+- A red screen: its message **and the two orange CD lines under it** (`CD r… s… k… q… b… f… a…` and
+  `g… l… d… e… o… p… w… i…/…/…`, `platform/cdstat.h`: reads, sectors, skips, re-seeks, behind, failed, aborts; largest
+  gap in lines, late, no DRQ, DataEnd, out of turn, packs read again, music waits, kicks/strays/orphans).
 - A graphics fault: the course, the place (a photo), and whether it moves with the camera.
 - A save fault: the card's browser content before and after, and the message the game showed.
 

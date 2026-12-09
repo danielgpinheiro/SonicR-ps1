@@ -443,6 +443,19 @@ int sr_testMain(int argc, char *argv[])
             g_srUiLang = lang[0] - '0';
     }
     {
+        /* WP-HW1 (plan D69, ps1_trace.sh SR_CD_TEST="K N"): a CD fault in every Nth read run from here on: K = S (the
+         * first sector reads as a skip: the re-seek), L (the second data ready served about 3 sector periods late),
+         * D (the first acknowledge swallowed: the silent drive's abort and retry) */
+        extern volatile uint32_t g_srCdTestKind, g_srCdTestEvery, g_srCdTestNoCheck;
+        static char cdt[16];
+        if (readSmall("SRTEST/CDTEST.TXT", cdt, sizeof(cdt)) > 0 &&
+            (cdt[0] == 'S' || cdt[0] == 'L' || cdt[0] == 'D' || cdt[0] == 'l')) {
+            g_srCdTestEvery = (uint32_t)atoi(cdt + 1);
+            g_srCdTestNoCheck = cdt[0] == 'l'; /* the read before WP-HW1: every sector taken as the expected one */
+            g_srCdTestKind = cdt[0] == 'l' ? 'L' : (uint32_t)cdt[0];
+        }
+    }
+    {
         /* P16 (D64, ps1_trace.sh SR_FSKIP=1): Options > Graphics > Frameskip on from boot */
         extern int g_srFrameskip;
         static char fskip[4];

@@ -140,6 +140,11 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
     # P11 WP4: the front end's overlay, the section .front of this EXE's link (front.ld), never an older one
     OVL=$OUT/Overlay.front
     [ -s "$OVL" ] && [ ! "$OVL" -ot "$EXE" ] || { echo "mkdisc.sh: $OVL missing or older than $EXE" >&2; exit 1; }
+    # WP-HW1 (plan D69): the code followed by its CRC-32 (little endian; ui/overlay.c checks it and reads it again on
+    # a mismatch: a console's late CD interrupt can spoil a sector)
+    python3 -I -c 'import sys, zlib; d = open(sys.argv[1], "rb").read(); open(sys.argv[2], "wb").write(d + zlib.crc32(d).to_bytes(4, "little"))' \
+        "$OVL" "$OUT/FRONT.OVL"
+    OVL=$OUT/FRONT.OVL
     PACKXML="$PACKXML				<file name=\"FRONT.OVL\" type=\"data\" source=\"$ROOT/$OVL\" date=\"$DATE\"/>
 "
     PACKXML="$PACKXML			</dir>
