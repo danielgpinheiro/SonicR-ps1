@@ -175,6 +175,7 @@ SR_TRACE_KIND=gametestdbg tools/ps1/ps1_trace.sh NAME --ds   # P12e: an input lo
 tools/ps1/all_logs.sh --quick|--full [--redux] [--out F] [NAME|NAME+KN ...]   # P16: logs with one summary line each (+KN = SR_CD_TEST "K N"; +l3 must FAIL); waits for the shared DuckStation host
 SR_CD_TEST="S 5" tools/ps1/ps1_trace.sh menu_tour --ds   # WP-HW1 (D69): a CD fault every 5th read run (S skip, L late, D silent; l = check off: must fail)
 tests/run.py --port sonicr [--tier full] --no-host   # (from PS1/) the workspace suite's Sonic R tests (tests/drivers/sonicr.py)
+SR_DATA=DIR [NUGGET=DIR MKPSXISO=BIN PSXAVENC=BIN SR_LICENSE=FILE] tools/ps1/build_disc.sh [--debug-overlay] [--music none]   # P17 (D70): the user's one-command disc -> build/ps1/disc/SonicR.bin + .cue (guide docs/ps1/build.md); reproducible wherever it is cloned
 tools/ps1/ps1_trace.sh NAME [--ds] [--prof|--prof-scene|--prof-fiber] [--ring ROW]   # an input log on the console = the oracle's trace + sound log (DuckStation: seconds); --prof-scene samples the drawing side, --prof-fiber the fiber outside race ticks (loads, menus)
 tools/ps1/ps1_shots.sh NAME ROW[,ROW...] [OUTDIR]   # P08: console race frames beside srconv preview at the same camera (pictures: scratch only, delete after)
 [SR_LOOK="far flat imp"] tools/ps1/ps1_perf.sh NAME   # P08 WP7: paced run, per race frame logic / world / racers / objects / HUD / GPU lines -> build/ps1/perf_NAME.csv (delete after)
@@ -228,6 +229,14 @@ P16 (`docs/ps1/p16-report.md`, method `docs/ps1/performance.md`): in progress (s
   The scripts find the workspace from the repo or from that shadow (`WS`).
 - **Console:** the whole checklist (items 1–12) PASS on a tester's SCPH-7001, CD-R and PSIO (user, 2026-12-10; the
   PSIO needs a `.cu2` sheet for CD audio).
+
+P17 (plan D70, report `docs/ps1/p17-report.md`, user 2026-12-10): no ISO-builder repository and no prebuilt binary. Owners
+of the PC game build the disc themselves with `tools/ps1/build_disc.sh`, guide `docs/ps1/build.md`. Every workspace path
+has an override (`NUGGET`, `SR_DATA`, `MKPSXISO`, `PSXAVENC`), with the old default kept. The image does not depend on
+where it is built: `-ffile-prefix-map` and dated disc directories make a clean clone give the same SHA-256.
+**Keep it so:**
+- a new tool path gets an override plus a `build_disc.sh` prerequisite line;
+- a new `<dir>` on the disc gets `date="$DATE"`.
 
 P15 / P15b (`docs/ps1/split-screen.md`, reports `docs/ps1/p15-report.md`, `docs/ps1/p15b-report.md`): P15 cut the
 two-player split screen (D58: two views at the Dreamcast's 0.7 far cost ~950/1,130 lines of 526); P15b re-opened it

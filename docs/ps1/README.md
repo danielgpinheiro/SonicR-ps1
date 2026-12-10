@@ -9,6 +9,7 @@ revisions every result depends on. The plan of record and the phase briefs live 
 | `p15-report.md` | P15 (two-player split screen): cut 2026-11-27 (D58), the measured reasons, the VS lobby's notice, the demo's player-1 view |
 | `split-screen.md` | the split screen's cost on a stock PS1 (P15): two views against the 30 fps frame and the RAM floor, the reference's own cuts |
 | `p16-report.md` | P16 (performance, robustness, the suite, hardware): in progress 2026-11-27 — WP3.5 fixed, the sweep's measured rows, the decisions WP0 needs |
+| `p17-report.md` | P17 (plan D70): the build-it-yourself release — overrides, `build_disc.sh`, a reproducible disc, the clean-clone proof |
 | `performance.md` | the frame's cost on a stock PS1 (P16): the budget, the record's fields, the sweep's method, the P05-P09 baseline and levers |
 | `hardware-checklist.md` | what to check on a real console and what to photograph (P16 WP6): nothing claimed passed before the user's result |
 | `p12e-report.md` | P12e (the debug overlay, Mania's): done 2026-11-25 |
