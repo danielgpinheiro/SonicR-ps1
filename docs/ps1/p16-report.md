@@ -732,3 +732,7 @@ It replaces `8c1e5242` for the console test.
   screen. The whole console checklist passes (WP6).
 - **Not reported:** the `CD S E G` numbers. Whether the drive skipped sectors there, and how late the interrupt was,
   is not known.
+- **Which consoles (the user, 2026-12-10):** the problem shows only on the aged laser of the tester's fat console. The
+  user's PSone, with a newer drive, never had it, with the builds before the fix too. So a worn laser that is slow to
+  deliver sectors (late data ready, then skipped sectors) is the likely console-side cause; the fix covers it and
+  changes nothing on a drive that reads cleanly.
