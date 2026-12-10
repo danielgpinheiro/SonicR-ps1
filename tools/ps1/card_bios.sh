@@ -9,7 +9,7 @@
 # it), software renderer, NTSC-U, card in slot 1. Exit: 0 done, 2 busy/missing, 3 host failure.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-WS=$(cd ../.. && pwd)
+WS=$(cd ../.. && pwd); [ -d "$WS/emu" ] || WS=$(cd ../../.. && pwd)  # the repo, or the suite's shadow
 CARD=${1:?usage: card_bios.sh CARD OUTDIR}
 OUT=${2:?usage: card_bios.sh CARD OUTDIR}
 [ -f "$CARD" ] || { echo "card_bios.sh: no $CARD" >&2; exit 2; }

@@ -11,7 +11,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
-WS=$(cd ../.. && pwd)
+WS=$(cd ../.. && pwd); [ -d "$WS/emu" ] || WS=$(cd ../../.. && pwd)  # the repo, or the suite's shadow
 SCRIPT=${1:?usage: gdb_run.sh SCRIPT.gdb [--kind K] [--no-build] [--timeout S]}; shift
 KIND=release; NOBUILD=0; WATCHDOG=90
 while [ $# -gt 0 ]; do

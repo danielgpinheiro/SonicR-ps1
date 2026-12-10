@@ -13,7 +13,7 @@
 set -uo pipefail
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
-WS=$(cd ../.. && pwd)
+WS=$(cd ../.. && pwd); [ -d "$WS/emu" ] || WS=$(cd ../../.. && pwd)  # the repo, or the suite's shadow
 KIND=release; FRAMES=1800; NOBUILD=0; FAST=false; KEEP=0
 while [ $# -gt 0 ]; do
     case "$1" in

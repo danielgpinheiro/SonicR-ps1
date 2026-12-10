@@ -14,7 +14,7 @@
 # refuses while a DuckStation runs.
 set -uo pipefail
 cd "$(dirname "$0")/../.."
-WS=$(cd ../.. && pwd)
+WS=$(cd ../.. && pwd); [ -d "$WS/emu" ] || WS=$(cd ../../.. && pwd)  # the repo, or the suite's shadow
 OUT=${SR_SWEEP_OUT:-build/ps1/sweep${VS:+_vs}}
 mkdir -p "$OUT"
 # The shared DuckStation is a single host app (the GH3 port's regtests use the same
