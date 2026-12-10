@@ -26,7 +26,7 @@ If this use of AI is in conflict with your personal beliefs or values, please le
 - **▶ Windows, macOS & Linux** → **[docs/desktop.md](docs/desktop.md)**
 - **▶ Sega Dreamcast** → **[docs/dreamcast.md](docs/dreamcast.md)**
 
-- **▶ PlayStation** → **[docs/ps1/build.md](docs/ps1/build.md)**
+- **▶ PlayStation** (build the disc yourself) → **[docs/ps1/build.md](docs/ps1/build.md)**
 
 Each guide is self-contained: how to get or build it, the game data you supply,
 controls, network play, saves, and troubleshooting for that platform.
@@ -52,4 +52,7 @@ If you sell this, I hope all the bad things in life happen to you and only to yo
 
 ## PlayStation port (this fork)
 
-The PlayStation build guide and PS1-specific credits are kept separate from the original PC/Dreamcast project README. See **[Build Sonic R for PlayStation](docs/ps1/build.md)**.
+The whole game on an unmodified PlayStation (2 MB RAM): every course, character and mode, two-player split screen,
+memory-card saves and the soundtrack as CD audio. No disc image is distributed: you build it from your own copy of
+the 1998 PC game with one script, `tools/ps1/build_disc.sh`. The guide covers the tools, the data check, the build,
+running it on emulators, CD-R and PSIO, and the PS1-specific credits: **[Build Sonic R for PlayStation yourself](docs/ps1/build.md)**.
