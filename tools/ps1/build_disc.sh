@@ -88,7 +88,7 @@ MUSIC=$MUSIC tools/ps1/mkdisc.sh "$KIND" >build/mkdisc.log 2>&1 || {
 D=build/ps1/disc
 mkdir -p "$D"
 rm -f "$D/SonicR.bin" "$D/SonicR.cue"
-cp "build/ps1/$KIND/game.bin" "$D/SonicR.bin"
+ln "build/ps1/$KIND/game.bin" "$D/SonicR.bin" 2>/dev/null || cp "build/ps1/$KIND/game.bin" "$D/SonicR.bin"  # a hard link: no second 700 MB
 sed 's/"game\.bin"/"SonicR.bin"/' "build/ps1/$KIND/game.cue" >"$D/SonicR.cue"
 SUM=$(python3 -c 'import hashlib, sys; h = hashlib.sha256()
 with open(sys.argv[1], "rb") as f:
