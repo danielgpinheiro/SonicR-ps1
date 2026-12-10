@@ -720,3 +720,13 @@ DuckStation's largest gap between two data readies is 110 lines (one sector peri
 - **Boot:** SCPH-101, 22,844 frames, `ds_boot.sh` 9 pass / 0 fail.
 
 It replaces `8c1e5242` for the console test.
+
+**Console result (2026-12-10, the user, from the tester):**
+- **Console:** a fat SCPH-7001, with DEV disc `3cc32645`.
+- **CD reads:** "works flawless" on CD-R and on the PSIO — no CRC red screen and no freeze. The symptoms of 2026-12-09
+  (FRONT.PAK, OPT01, SCHAR00, the first load) are gone. SR-005 is verified on a console.
+- **PSIO music:** silent. This is a known PSIO limit: it plays CD audio only from an image with a `.cu2` sheet (the
+  PSIO's own format, made from the `.cue` with the community `cue2cu2` tool), not from the `.cue` alone. It is not
+  the port: on the CD-R the music plays.
+- **Not reported:** the `CD S E G` numbers. Whether the drive skipped sectors there, and how late the interrupt was,
+  is not known.
