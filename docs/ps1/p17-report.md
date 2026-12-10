@@ -50,6 +50,22 @@ Linux and WSL were not tested. The scripts have no macOS-only step left that the
 - `cp -c` falls back to a plain copy;
 - the mkpsxiso path is looked up on `PATH`.
 
+## The licensed retail disc (2026-12-10, the user)
+
+The user asked for a licensed 2 MiB retail disc after the release, for the console. It was built with the guide's own
+command plus the workspace's licence file: `SR_LICENSE=data/LICENSE.DAT tools/ps1/build_disc.sh` at `dcee418`, which is
+the `game` kind with no debug overlay and all 20 music tracks.
+
+- **Image:** `~/Files/Sonic R PS1 (dcee418d)/` (`SonicR.bin` + `.cue`, `SHA256SUMS`, and a short `CHANGELOG.txt` for
+  testers), never published.
+- **SHA-256:** `52b56485854d39e2ec11b9046156ae60e23bada9c1c74caefc62c1df5c8678ae` (`.bin`, 695,326,464 bytes). It is not
+  `82d18a39…`: that hash is the unlicensed image.
+- **License:** sectors 0–11 carry `LICENSE.DAT`'s subheaders and data byte for byte. Only EDC/ECC differ, because
+  mkpsxiso computes them.
+- **Boot:** SCPH-101, 24,000 frames on the windowless DuckStation host, `ds_boot.sh --kind game --no-build` PASS (9 of
+  9 boot checks, 22,846 drawn frames).
+- **CD fix:** it carries the CD read fix (D69, `3cc3264`). Only P17's build-path commits touch `source/` after it.
+
 ## Left open
 
 - The PSIO's `.cu2` sheet is left to the user's `cue2cu2` (the user: "not now").
