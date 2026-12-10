@@ -172,6 +172,9 @@ tools/ps1/gdb_run.sh tests/ps1/gdb/boot_words.gdb   # a GDB batch script, no win
 make -C source/ps1 GAME=1 [TEST=1]         # P07: the game on its fiber (NODRAW data set D27): build/ps1/game, gametest
 make -C source/ps1 GAME=1 [TEST=1] DEBUG_OVERLAY=1   # P12e (D46): + Mania's debug overlay (FPS / RAM / VRAM / SPU top right, L2 + R2 hides it, a [PERF] TTY line a second): build/ps1/gamedbg, gametestdbg; dist refuses it; licensed discs for the user are gamedbg (docs/ps1/debug-overlay.md)
 SR_TRACE_KIND=gametestdbg tools/ps1/ps1_trace.sh NAME --ds   # P12e: an input log on the overlay's build (ps1_shots.sh takes it too)
+tools/ps1/all_logs.sh --quick|--full [--redux] [--out F] [NAME|NAME+KN ...]   # P16: logs with one summary line each (+KN = SR_CD_TEST "K N"; +l3 must FAIL); waits for the shared DuckStation host
+SR_CD_TEST="S 5" tools/ps1/ps1_trace.sh menu_tour --ds   # WP-HW1 (D69): a CD fault every 5th read run (S skip, L late, D silent; l = check off: must fail)
+tests/run.py --port sonicr [--tier full] --no-host   # (from PS1/) the workspace suite's Sonic R tests (tests/drivers/sonicr.py)
 tools/ps1/ps1_trace.sh NAME [--ds] [--prof|--prof-scene|--prof-fiber] [--ring ROW]   # an input log on the console = the oracle's trace + sound log (DuckStation: seconds); --prof-scene samples the drawing side, --prof-fiber the fiber outside race ticks (loads, menus)
 tools/ps1/ps1_shots.sh NAME ROW[,ROW...] [OUTDIR]   # P08: console race frames beside srconv preview at the same camera (pictures: scratch only, delete after)
 [SR_LOOK="far flat imp"] tools/ps1/ps1_perf.sh NAME   # P08 WP7: paced run, per race frame logic / world / racers / objects / HUD / GPU lines -> build/ps1/perf_NAME.csv (delete after)
@@ -211,20 +214,27 @@ P13 (`docs/ps1/modes.md`): every log run also compares the save block (`g_saveBl
 fails on a HUD miss, a missing menu-pack frame or a dropped balloon face. Character select reads the menu racer packs
 `CHMn.PAK` (format 14).
 
-P16 (`docs/ps1/p16-report.md`, method `docs/ps1/performance.md`): in progress. The stock PCSX-Redux app's stray Complete is
-split out of the game's reads by the port's own action (`platform/cdread.cpp`: psyqo's read copied, a Complete before
-PAUSE_ACK dropped and counted in `g_ps1CdReadStray`), (a settle after the music Pause was tried and
-removed: it froze every run at vertical blank 3,421); the release links the read (a console never sends the stray). `tools/ps1/full_sweep.sh` measures every course × weather × time of day (paced on DuckStation; waits for the
-shared host, `SR_SWEEP_WAIT`); the 30 fps work is open (the D17/D18 look decisions) and the console checklist
-(`docs/ps1/hardware-checklist.md`) has no results yet.
+P16 (`docs/ps1/p16-report.md`, method `docs/ps1/performance.md`): in progress (status 2026-12-09).
+- **Speed:** round 7 (`tools/ps1/full_sweep.sh`, port `0ad601f`): every course × weather median at or under 526 lines,
+  the 95th over on 11 of 15 rows. Frameskip On by default in the game kinds (D64). The speed work on the 95th is
+  paused by the user until later.
+- **CD:** the port's own read (`platform/cdread.cpp`) drops the stock PCSX-Redux app's stray Complete (SR-001/002)
+  and, since WP-HW1 (D69, SR-005), checks every sector's header (924h-byte sectors, a re-seek after a skip), bounds
+  every CD wait (abort and retry, then a stop screen with the counters) and reads packs / FRONT.OVL again on a failed
+  check. Counters: `platform/cdstat.h` (overlay line `CD S E G`, stop screen, `ps1_trace.sh`'s `CD reads:` line,
+  which fails a run with CD trouble and no injected fault). Fault hooks (test kinds): `SR_CD_TEST="S|L|D|l N"`.
+- **Regression:** `tools/ps1/all_logs.sh` runs sets of logs; the workspace suite runs this port
+  (`tests/run.py --port sonicr [--tier full] --no-host`, `PS1/tests/drivers/sonicr.py`) in `work/shadow/sonicr`.
+  The scripts find the workspace from the repo or from that shadow (`WS`).
+- **Console:** the checklist (`docs/ps1/hardware-checklist.md`, item 12 = the CD reads) has no results yet; DEV disc
+  `3cc32645` is with a tester (SCPH-7001).
 
-P15 (`docs/ps1/split-screen.md`, report `docs/ps1/p15-report.md`): the two-player split screen is cut (D58) — two
-views at the Dreamcast's 0.7 far cost ~950/1,130 lines against the 526-line frame and ~86 KiB of the room (under
-D31's 7 %); the release reads pad 1 only (the PC with one controller: the VS lobby counts, no second human, back) and
-`says` so: `ui/overlay.c`'s stub raises `sr_frontVs`, demo.cpp draws `ui/card.cpp`'s five-language notice (the bar
-appended after the glyphs, the prim count advanced — a stale count overwrote the chain and hung the GPU). With
-`g_numHumans > 1` `gameCamera` re-selects viewport 0, so the attract's Factory 2P demo draws player 1. The game's 2P
-screens, their logic and `menu_vs` stay.
+P15 / P15b (`docs/ps1/split-screen.md`, reports `docs/ps1/p15-report.md`, `docs/ps1/p15b-report.md`): P15 cut the
+two-player split screen (D58: two views at the Dreamcast's 0.7 far cost ~950/1,130 lines of 526); P15b re-opened it
+(D65–D68): vertical and horizontal split screen through GP0 E3h/E4h/E5h around the untouched GTE and assembly loops,
+port 2 polling and the VS lobby's disconnected-pad notice (`ui/card.cpp`: the bar appended after the glyphs and the
+prim count advanced — a stale count overwrote the chain and hung the GPU, SR-003), a forced 2P frameskip (D66), the
+per-course 2P look `kSplitLook` (D68) and zero extra OT / primitive RAM (D67). Single player is unchanged by it.
 
 P14 (`docs/ps1/save-format.md`, report `docs/ps1/p14-report.md`): the Dreamcast's save files live on a PS1 card through
 `source/ps1/save/` (the game's paths go through a stdio device; the mode headers, two generations per file, the

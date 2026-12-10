@@ -220,3 +220,27 @@ command). `build/ps1/dist/` and the three build directories' images stay. The in
   Island's 5 tokens and none of the Chaos Emeralds; `gp_tokens` uses the `warp=` test aid instead (plan D50).
 - `tools/ps1/menu_script.py ta --sub S`: Time Attack normal / reverse / balloon / tag.
 - The Options' Game page is item 5 of the main options list (five Downs from Times): the difficulty is its first item.
+
+## P16 additions (2026-12-09)
+
+```bash
+tools/ps1/all_logs.sh --quick                  # race_course1 menu_tour menu_roundtrip basic_pause vs_course1 menu_tour+S5 (~1 min)
+tools/ps1/all_logs.sh --full                   # every log, attract, the CD fault runs and the proof run (~45 min)
+tools/ps1/all_logs.sh --redux menu_tour        # on PCSX-Redux (~20 min a log)
+tools/ps1/all_logs.sh race_course2 menu_tour+L3 --out $SCRATCH/s.txt   # names; NAME+KN = SR_CD_TEST "K N"
+```
+- One line per entry: `PASS|FAIL|NOTRUN NAME SECONDSs VERDICT`, the run's `CD reads:` line under it, then a total.
+  Exit 0 all PASS, 1 a FAIL, 3 only NOT RUN left.
+- `NAME+KN` injects a CD fault into every Nth read run (`SR_CD_TEST`, `source/ps1/game/testmode.c` →
+  `platform/cdread.cpp`, test kinds only):
+  - `S` = a sector read as a skip (the re-seek);
+  - `L` = a data ready served ~3 sector periods late (DuckStation then skips like a console);
+  - `D` = an acknowledge swallowed (the abort and retry);
+  - `l` = `L` with the header check off, the read before WP-HW1. It must FAIL, and its line then says PASS.
+- `ps1_trace.sh` prints `CD reads:` (`g_srCdStat`, `platform/cdstat.h`) and fails a run with skips, re-seeks,
+  failures, aborts, pack re-reads or CD audio waits when no fault was injected.
+- The windowless DuckStation host is shared with the GH3 port: `all_logs.sh` retries a refused run every 30 s for
+  `SR_HOST_WAIT` seconds (1800), then reports NOTRUN.
+- The workspace suite runs these from a shadow copy (`PS1/tests/drivers/sonicr.py`, `tests/run.py --port sonicr`).
+  `ds_boot.sh`, `headless.sh`, `card_bios.sh`, `full_sweep.sh` and `gdb_run.sh` find the workspace (`WS`) from the
+  repo or, one level further up, from `work/shadow/sonicr`.

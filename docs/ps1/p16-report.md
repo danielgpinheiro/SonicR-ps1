@@ -397,14 +397,34 @@ Planned, not run: the attract soak (30 minutes, the strip's marks), the disc rea
 cases inside the soak, the guards (every trace run already reads the stack and guard words; a guard hit fails it),
 and WP3.5's three-run gate above.
 
-## WP4 — the regression suite (the ledger's first rows; the suite tiers pending)
+## WP4 — the regression suite (done 2026-12-09)
 
-The port's own harness is the suite for now: the input logs (`ps1_trace.sh`, 37 including `attract`), the twin
-(`make -C source/ps1 twin`), the perf record and the converter checks. The workspace suite (`tests/`) does not yet
-have a Sonic R driver — the scenarios' vocabulary (boot a stage, watch symbols) does not map onto the port's log and
-twin harnesses — so the registration is planned with a `tests/drivers/sonicr.py` around those commands; the ledger
-(SR-001..003) is the first step. `release_inert` is the port's own `make dist` check (the debug overlay and the test
-kinds): OK.
+The workspace suite's scenarios (boot a stage, watch symbols) do not fit the port's harness, so
+`PS1/tests/drivers/sonicr.py` runs the port's own commands and makes result records of them:
+- **Ids:** `sonicr-twin`, `sonicr-dist` (the release image + no test or fault-hook symbol in its ELF: the release-inert
+  check), `sonicr-log-NAME` for the 53 input logs and `attract`, `sonicr-log-menu_tour+S5|L3|D25|l3` (SR-005; `l3` is
+  the proof run and must fail), `sonicr-redux-menu_tour` (SR-001/002), `sonicr-cards`.
+- **Running:** `tests/run.py --port sonicr [--tier full] --no-host`. The quick tier is the twin, dist, five logs and
+  one fault run; the full tier is everything.
+- **Shadow:** `work/shadow/sonicr` (`sync_shadow`) with APFS clones of `build/ps1data`, `build/oracle` and
+  `build/twin`, deleted at the end. The scripts that found the workspace as `../..` (`ds_boot.sh`, `headless.sh`,
+  `card_bios.sh`, `full_sweep.sh`, `gdb_run.sh`) now also look one level up, so they run from the shadow.
+- **Logs:** go through the new `tools/ps1/all_logs.sh`, one line a log. It waits for the shared DuckStation host
+  (`SR_HOST_WAIT`) instead of failing when another session holds it.
+- **Ledger:** SR-001..005 name their suite ids.
+
+First results (2026-12-09):
+- **Quick tier:** 8 / 8 PASS in 93 s.
+- **Full tier:** 62 / 62 PASS in 982 s (16 min):
+  - the twin;
+  - dist inert;
+  - the 53 logs and `attract` = the oracle on DuckStation SCPH-101;
+  - the CD faults healed (`S5` 23 skips / 23 re-seeks, `L3` 33 / 33, `D25` 4 aborts / 4 retried runs);
+  - the proof run `l3` failed as required;
+  - `menu_tour` on PCSX-Redux PASS in 277 s;
+  - the card cases PASS.
+- **Pin mismatch:** the report notes nugget `65262fea` against the suite's pin `4d25a1ae`. That is the workspace's
+  SDK state, not this port's.
 
 ## WP5 — the second emulator and the retail BIOS (met by the harness)
 
@@ -428,12 +448,14 @@ a frame) and, with no card and no input, waits on the "No memory card" warning, 
   record).
 - Results: **NOT RUN** — the phase claims nothing about the console before the user runs it.
 
-## What P16 leaves
+## What P16 leaves (updated 2026-12-09)
 
-1. The full sweep when the shared DuckStation is free (the script and the table's format are ready).
-2. WP0's exact pass on the profiler's targets, then the look ladder's decisions with the user.
-3. The suite driver for `tests/`, and the soak/robustness runs.
-4. The console checklist's results, recorded as they are.
+1. **Speed (paused by the user, 2026-12-09, to resume later):** the 95th percentile is over 526 lines on 11 of 15
+   rows (round 7). Exact work first, then the look ladder within D60 (the far distance a floor).
+2. **The console:** the checklist's results, item 12 (the CD reads) first, from the tester's SCPH-7001 with DEV disc
+   `3cc32645`. Then whatever its `CD S E G` numbers say about the late interrupt.
+3. **Soak and robustness runs** (attract for 30 minutes, reset during a load), on the console.
+4. Done since the first list: the full sweep (round 7, all 15 rows), WP0's exact pass, the suite driver (WP4).
 
 ### Round 6 (2026-11-29): exact logic, the sweep at `c84b2bd`
 
