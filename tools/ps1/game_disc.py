@@ -41,7 +41,7 @@ def tree(path, rel, date, depth, out, have):
         if os.path.isdir(full):
             if len(up) > 8 or "." in up:
                 sys.exit(f"game_disc.py: {rel}/{e}: directory name")
-            out.append(f"{pad}<dir name={quoteattr(up)}>")
+            out.append(f"{pad}<dir name={quoteattr(up)} date=\"{date}\">")
             tree(full, f"{rel}/{up}", date, depth + 1, out, have)
             out.append(f"{pad}</dir>")
         elif os.path.isfile(full):
@@ -63,7 +63,7 @@ def main():
         full = find(root, d)
         if not full:
             sys.exit(f"game_disc.py: {root} has no {d}")
-        out.append(f"\t\t\t<dir name=\"{d}\">")
+        out.append(f"\t\t\t<dir name=\"{d}\" date=\"{date}\">")
         tree(full, d, date, 4, out, have)
         out.append("\t\t\t</dir>")
     need = [l.strip() for l in open(listf) if l.strip() and not l.startswith("#")]

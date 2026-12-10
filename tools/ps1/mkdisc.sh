@@ -15,7 +15,8 @@
 # console boot the image either way.
 # P17 (D70): outside the workspace SR_DATA names the PC install (default ../SonicR_Data), MKPSXISO the mkpsxiso binary
 # (default the workspace's, else mkpsxiso on PATH).
-# Reproducible: fixed dates, no host paths or times inside the image.
+# Reproducible: fixed dates (directories too: without one mkpsxiso stamps the build time, P17), no host paths or times
+# inside the image.
 # The EXE on the disc must be the one just built: the script reads the build stamp out of the EXE and compares it
 # with build/ps1/<kind>/srbuild.h, and refuses on a mismatch.
 set -eu
@@ -103,7 +104,7 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
     done
     # P08: every course's skies in SKY/ (45 files at the root would push SYSTEM.CNF out of the root directory's first
     # sector, the only one the retail BIOS reads)
-    PACKXML="$PACKXML			<dir name=\"SKY\">
+    PACKXML="$PACKXML			<dir name=\"SKY\" date=\"$DATE\">
 "
     for p in $(cd "$PACKDIR" && ls SKY???.PAK); do
         PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
@@ -113,7 +114,7 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
 "
     # P08: the racer packs and the shared pages in CHR/ (srconv.py chars); P13: the menu packs CHM0-9 first, in a row (character select reads its roster in disc order)
     [ -f "$PACKDIR/SHR.PAK" ] || { echo "mkdisc.sh: $KIND needs the racer packs (srconv.py chars)" >&2; exit 1; }
-    PACKXML="$PACKXML			<dir name=\"CHR\">
+    PACKXML="$PACKXML			<dir name=\"CHR\" date=\"$DATE\">
 "
     for p in $(cd "$PACKDIR" && ls CHM?.PAK CHR?.PAK SHR.PAK ICN?.PAK); do
         PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
@@ -123,7 +124,7 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
 "
     # P10: the effects bank and the replay clips in SND/ (srconv.py sound)
     [ -f "$PACKDIR/SFX.BNK" ] || { echo "mkdisc.sh: $KIND needs the effects bank (srconv.py sound)" >&2; exit 1; }
-    PACKXML="$PACKXML			<dir name=\"SND\">
+    PACKXML="$PACKXML			<dir name=\"SND\" date=\"$DATE\">
 "
     for p in SFX.BNK RPL1.BNK RPL2.BNK RPL3.BNK RPL4.BNK RPL5.BNK RPL6.BNK; do
         PACKXML="$PACKXML				<file name=\"$p\" type=\"data\" source=\"$ROOT/$PACKDIR/$p\" date=\"$DATE\"/>
@@ -133,7 +134,7 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
 "
     # P11: the front end's pages and scenes in UI/ (srconv.py ui)
     [ -f "$PACKDIR/UI.PAK" ] && [ -f "$PACKDIR/FRTEX.PAK" ] || { echo "mkdisc.sh: $KIND needs the front end's packs (srconv.py ui)" >&2; exit 1; }
-    PACKXML="$PACKXML			<dir name=\"UI\">
+    PACKXML="$PACKXML			<dir name=\"UI\" date=\"$DATE\">
 "
     # the results' decoration + trophies per course and its atlas per variant (Radiant Emerald: no snow)
     for p in UI.PAK UI_ENG.PAK UI_FRE.PAK UI_GER.PAK UI_ITA.PAK UI_SPA.PAK FRONT.PAK FRTEX.PAK TITLE.PAK \
@@ -171,7 +172,7 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
     python3 -I tools/ps1/cdda_toc.py toc "" "$TRACKDIR" "$ISO/CDDA.TOC"
     # gametest: the run of tools/ps1/ps1_trace.sh (SRTEST_DIR: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT)
     if [ "${KIND%dbg}" = gametest ] && [ -n "${SRTEST_DIR:-}" ]; then
-        GAMEXML="$GAMEXML			<dir name=\"SRTEST\">
+        GAMEXML="$GAMEXML			<dir name=\"SRTEST\" date=\"$DATE\">
 "
         for f in "$SRTEST_DIR"/*; do
             GAMEXML="$GAMEXML				<file name=\"$(basename "$f")\" type=\"data\" source=\"$(cd "$(dirname "$f")" && pwd)/$(basename "$f")\" date=\"$DATE\"/>
