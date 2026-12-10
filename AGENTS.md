@@ -34,7 +34,7 @@ model, audio, file I/O and saves are PS1-native. The race is not drawn through t
 | `tests/ps1/` | input logs, pose lists, synthetic fixtures |
 | `build/` | ignored: objects, converted data, discs, run output |
 
-Remotes: `fork` = the private GitHub repository (push here, branch `ps1`), `upstream` = `jnmartin84/sonic-r`
+Remotes: `fork` = the GitHub repository `danielgpinheiro/SonicR-ps1`, **public since 2026-12-10** (user) (push here, branch `ps1`), `upstream` = `jnmartin84/sonic-r`
 (merge only between phases, then rerun the trace suite), `local-dc` = the clone this was made from.
 
 ## Process (user, 2026-11-15)
@@ -112,7 +112,9 @@ the oracle. Removing one needs the user's OK. Details: `docs/ps1/p02-feasibility
 - Golden rule: **no runtime asset decoding** on the PS1. Everything is converted on the host by `srconv`; only SPU
   ADPCM and CD audio are decoded by hardware.
 - Upstream's licence: free to build and modify, **selling is not permitted**. This repository and anything built
-  from it are private; nothing is published without the user's OK.
+  from it are never sold. The repository is public since 2026-12-10 (user): every push is visible, so a commit must
+  never carry game data, converted packs, disc images or pictures/audio of game content. Disc images are never
+  published (users build their own, D70).
 
 ## Emulator rules
 

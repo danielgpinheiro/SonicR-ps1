@@ -10,8 +10,8 @@ like other ports, only supply users with a proper README on how to compile the g
 So P17 has no `builders/Sonic-R-PS1-ISO-Builder` and no prebuilt executable. A user who owns the 1998 PC game clones
 this repository and nugget, and builds the disc from their own data with one script. The brief's data-free scan of
 shipped binaries (D16) has nothing to scan: no binary is distributed. The repository's source is upstream's, with its
-compiled-in tables published as upstream publishes them. Publication of the repository itself stays the user's decision
-(it is private).
+compiled-in tables published as upstream publishes them. The user made the repository public on 2026-12-10, after this phase:
+<https://github.com/danielgpinheiro/SonicR-ps1> (branch `ps1`).
 
 ## What changed
 
@@ -54,4 +54,5 @@ Linux and WSL were not tested. The scripts have no macOS-only step left that the
 
 - The PSIO's `.cu2` sheet is left to the user's `cue2cu2` (the user: "not now").
 - A Linux run of the guide.
-- Publication: the repository is private, and its visibility is the user's call.
+- Publication: done; the repository is public since 2026-12-10 (user), and the guide's clone command names it. No disc
+  image is published.

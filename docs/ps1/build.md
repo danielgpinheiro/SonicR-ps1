@@ -72,7 +72,7 @@ written against this one, so the build stops there instead of making a disc that
 
    ```bash
    mkdir sonicr-ps1 && cd sonicr-ps1
-   git clone -b ps1 <this repository's URL> SonicR-ps1
+   git clone -b ps1 https://github.com/danielgpinheiro/SonicR-ps1.git SonicR-ps1
    git clone https://github.com/pcsx-redux/nugget.git nugget
    git -C nugget checkout 65262fea9a7c256205aed25264a455fd3b557d50
    cd SonicR-ps1
