@@ -45,7 +45,7 @@ case "$TAG" in *[!A-Za-z0-9._-]*|'') echo "oracle.sh: bad tag" >&2; exit 4 ;; es
 
 BIN=${ORACLE_BIN:-$BIN_DIR/sonicr_oracle}
 [ -x "$BIN" ] || { echo "oracle.sh: $BIN missing (make -C source/sdl ORACLE=1 -j8 CC=/usr/bin/clang)" >&2; exit 2; }
-DATA=${SONICR_DATA:-../SonicR_Data}
+DATA=${SONICR_DATA:-${SR_DATA:-../SonicR_Data}}  # P17: SR_DATA as mkdisc.sh / srconv.py
 if [ "${ORACLE_SKIP_CHECK:-0}" != 1 ]; then
     tools/ps1/check_data.sh "$DATA" >/dev/null || { echo "oracle.sh: game data not intact ($DATA)" >&2; exit 2; }
 fi
@@ -59,7 +59,9 @@ if [ "$CHAIN" = 1 ] && [ -d "$RUN/game" ]; then
 else
     rm -rf "$RUN"
     mkdir -p "$RUN"
-    cp -c -R "$DATA/" "$RUN/game" || { echo "oracle.sh: clone of the game folder failed" >&2; exit 2; }
+    # APFS clone (cp -c) on macOS; a plain copy elsewhere (P17: builds on Linux)
+    cp -c -R "$DATA/" "$RUN/game" 2>/dev/null || { rm -rf "$RUN/game"; cp -R "$DATA/" "$RUN/game"; } ||
+        { echo "oracle.sh: copy of the game folder failed" >&2; exit 2; }
 fi
 [ "$CHAIN" = 1 ] && KEEP=1
 if [ -n "$(find "$RUN/game" -type l -print -quit)" ]; then

@@ -517,7 +517,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("cmd")
     ap.add_argument("rest", nargs="*", help="course number, or the packs of vramcrc")
-    ap.add_argument("--data", default=os.path.join(REPO, "../SonicR_Data"))
+    ap.add_argument("--data", default=os.environ.get("SR_DATA") or os.path.join(REPO, "../SonicR_Data"))
     ap.add_argument("--out", default=os.path.join(REPO, "build/ps1data"))
     ap.add_argument("--map", action="store_true")
     ap.add_argument("--pose", type=int, default=0, help="preview: row of tests/ps1/poses/courseN.csv")

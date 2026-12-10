@@ -10,7 +10,11 @@
 # P04-A load test: when the converter's output exists (build/ps1data, `srconv.py all`), Resort Island's TEX1N.PAK,
 # SKY1DC.PAK and CRS1.PAK go on the disc too, and build/ps1/<kind>/packs.txt lists them with the CRC-32 of the VRAM
 # rectangles each uploads (what the TEST build reads back); without them packs.txt is empty.
-# No licence data is written (the image is not region-locked material; emulators and a modified console boot it).
+# No licence data is written unless SR_LICENSE names a licence file (P17: the user's own, e.g. the PsyQ SDK's
+# LICENSEA.DAT; the console's cold boot checks the "PS" logo in it, psx-spx cdromformat.md), so emulators and a modified
+# console boot the image either way.
+# P17 (D70): outside the workspace SR_DATA names the PC install (default ../SonicR_Data), MKPSXISO the mkpsxiso binary
+# (default the workspace's, else mkpsxiso on PATH).
 # Reproducible: fixed dates, no host paths or times inside the image.
 # The EXE on the disc must be the one just built: the script reads the build stamp out of the EXE and compares it
 # with build/ps1/<kind>/srbuild.h, and refuses on a mismatch.
@@ -18,6 +22,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 ROOT=$(pwd)
 KIND=${1:-release}
+DATA=${SR_DATA:-../SonicR_Data}
 case "$KIND" in release) FLAG="" ;; test) FLAG="TEST=1" ;; perf) FLAG="PERF=1" ;; game) FLAG="GAME=1" ;;
 gametest) FLAG="GAME=1 TEST=1" ;; gamedbg) FLAG="GAME=1 DEBUG_OVERLAY=1" ;;
 gametestdbg) FLAG="GAME=1 TEST=1 DEBUG_OVERLAY=1" ;;
@@ -89,7 +94,7 @@ fi
 GAMEXML=""
 case "$KIND" in game | gametest | gamedbg | gametestdbg)
     [ -f "$PACKDIR/CRS5.PAK" ] || { echo "mkdisc.sh: $KIND needs the converter's packs (srconv.py all)" >&2; exit 1; }
-    tools/ps1/check_data.sh ../SonicR_Data >"$OUT/check_data.log" 2>&1 || {
+    tools/ps1/check_data.sh "$DATA" >"$OUT/check_data.log" 2>&1 || {
         echo "mkdisc.sh: the data does not match the manifest:" >&2; tail -5 "$OUT/check_data.log" >&2; exit 1; }
     for p in $(cd "$PACKDIR" && ls CRS?.PAK TEX??.PAK); do
         case " ${PACKS[*]} " in *" $p "*) continue ;; esac
@@ -149,9 +154,9 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
 "
     PACKXML="$PACKXML			</dir>
 "
-    GAMEXML=$(python3 -I tools/ps1/game_disc.py ../SonicR_Data tools/ps1/game_files.txt "$DATE" 2>"$OUT/game_disc.log") || {
+    GAMEXML=$(python3 -I tools/ps1/game_disc.py "$DATA" tools/ps1/game_files.txt "$DATE" 2>"$OUT/game_disc.log") || {
         cat "$OUT/game_disc.log" >&2; exit 1; }
-    python3 -I tools/ps1/game_disc.py --sizes ../SonicR_Data >"$ISO/MUSIC.SZ"
+    python3 -I tools/ps1/game_disc.py --sizes "$DATA" >"$ISO/MUSIC.SZ"
     GAMEXML="$GAMEXML
 			<file name=\"MUSIC.SZ\" type=\"data\" source=\"$ROOT/$ISO/MUSIC.SZ\" date=\"$DATE\"/>
 			<file name=\"CDDA.TOC\" type=\"data\" source=\"$ROOT/$ISO/CDDA.TOC\" date=\"$DATE\"/>
@@ -161,7 +166,7 @@ case "$KIND" in game | gametest | gamedbg | gametestdbg)
     # the console plays nothing); CDDA.TOC is filled by a second pass below
     MUSIC=${MUSIC:-$([ "${KIND%dbg}" = game ] && echo full || echo short)}
     AUDIOXML=
-    [ "$MUSIC" = none ] || AUDIOXML=$(python3 -I tools/ps1/cdda_toc.py tracks ../SonicR_Data "$OUT" "$MUSIC") || exit 1
+    [ "$MUSIC" = none ] || AUDIOXML=$(python3 -I tools/ps1/cdda_toc.py tracks "$DATA" "$OUT" "$MUSIC") || exit 1
     TRACKDIR=$([ "$MUSIC" = short ] && echo build/ps1/music-short || echo "$OUT/music")
     python3 -I tools/ps1/cdda_toc.py toc "" "$TRACKDIR" "$ISO/CDDA.TOC"
     # gametest: the run of tools/ps1/ps1_trace.sh (SRTEST_DIR: RUN.TXT, INPUT.TXT, ARGS.TXT, RING.TXT)
@@ -188,12 +193,18 @@ esac
 printf 'BOOT = cdrom:\\SONICR.EXE;1\r\nTCB = 4\r\nEVENT = 10\r\nSTACK = 801FFF00\r\n' >"$ISO/SYSTEM.CNF"
 python3 tools/ps1/gen_version.py "$ISO/VERSION.TXT" "$ROOT" >/dev/null
 
+LICXML=
+if [ -n "${SR_LICENSE:-}" ]; then
+    [ -f "$SR_LICENSE" ] || { echo "mkdisc.sh: SR_LICENSE: no file $SR_LICENSE" >&2; exit 1; }
+    LICXML="		<license file=\"$(cd "$(dirname "$SR_LICENSE")" && pwd)/$(basename "$SR_LICENSE")\"/>
+"
+fi
 cat >"$OUT/disc.xml" <<XML
 <?xml version="1.0" encoding="UTF-8"?>
 <iso_project image_name="$ROOT/$OUT/game.bin" cue_sheet="$ROOT/$OUT/game.cue">
 	<track type="data">
 		<identifiers system="PLAYSTATION" application="PLAYSTATION" volume="SONICR" volume_set="SONICR" publisher="SONICRPS1" data_preparer="MKPSXISO" creation_date="2026111500000000" modification_date="2026111500000000"/>
-		<directory_tree>
+${LICXML}		<directory_tree>
 			<file name="SYSTEM.CNF" type="data" source="$ROOT/$ISO/SYSTEM.CNF" date="$DATE"/>
 ${TBLXML}			<file name="SONICR.EXE" type="data" source="$ROOT/$EXE" date="$DATE"/>
 			<file name="VERSION.TXT" type="data" source="$ROOT/$ISO/VERSION.TXT" date="$DATE"/>
@@ -205,7 +216,8 @@ ${AUDIOXML:-}
 </iso_project>
 XML
 
-MK=../mkpsxiso-2.30-Darwin/bin/mkpsxiso
+MK=${MKPSXISO:-../mkpsxiso-2.30-Darwin/bin/mkpsxiso}
+[ -x "$MK" ] || MK=$(command -v mkpsxiso) || { echo "mkdisc.sh: no mkpsxiso (set MKPSXISO or put it on PATH)" >&2; exit 1; }
 "$MK" -y "$OUT/disc.xml" >"$OUT/mkpsxiso.log" 2>&1 || {
     echo "mkdisc.sh: mkpsxiso failed:" >&2; cat "$OUT/mkpsxiso.log" >&2; exit 1; }
 if [ -n "${AUDIOXML:-}" ]; then
@@ -228,4 +240,4 @@ if [ -n "$TBLXML" ]; then
         cmp -s "$ISO/FILES.TBL" "$OUT/files_check.tbl" || { echo "mkdisc.sh: FILES.TBL moved between passes" >&2; exit 1; }
     rm -f "$OUT/files_check.tbl"
 fi
-echo "mkdisc.sh: $KIND '$WANT', TEST.BIN crc 0x$CRC, packs $(wc -l <"$OUT/packs.txt" | tr -d ' '), $(stat -f %z "$OUT/game.bin") bytes, sha256 $(shasum -a 256 "$OUT/game.bin" | cut -c1-16)"
+echo "mkdisc.sh: $KIND '$WANT', TEST.BIN crc 0x$CRC, packs $(wc -l <"$OUT/packs.txt" | tr -d ' '), $(wc -c <"$OUT/game.bin" | tr -d ' ') bytes, sha256 $(shasum -a 256 "$OUT/game.bin" | cut -c1-16)"

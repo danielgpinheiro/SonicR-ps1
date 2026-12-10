@@ -130,7 +130,9 @@ SR_FIRST := render/hot_begin.S render/world.cpp render/hot.S render/clip.S game/
             render/objects.cpp game/hud.c render/hud.cpp render/hot_end.S
 SRCS := $(foreach f,$(SR_FIRST),$(filter $(f),$(SRCS))) $(filter-out $(SR_FIRST),$(SRCS))
 
-include $(ROOT)/../nugget/psyqo/psyqo.mk
+# P17 (D70): NUGGET = a nugget checkout (psyqo's), default the one beside the repository (the workspace's shim)
+NUGGET ?= $(ROOT)/../nugget
+include $(NUGGET)/psyqo/psyqo.mk
 
 # The R3000A has no FPU: soft float and libgcc's helpers, after the include so it overrides common.mk's flags.
 CPPFLAGS += -msoft-float

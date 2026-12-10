@@ -20,7 +20,11 @@ import zlib
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.abspath(os.path.join(HERE, "../../.."))
-PSXAVENC = os.path.join(REPO, "../../third_party/psxavenc/build/psxavenc")
+# P17 (D70): $PSXAVENC, else the workspace's build, else psxavenc on PATH
+PSXAVENC = os.environ.get("PSXAVENC") or os.path.join(REPO, "../../third_party/psxavenc/build/psxavenc")
+if not os.path.isfile(PSXAVENC):
+    import shutil as _shutil
+    PSXAVENC = _shutil.which("psxavenc") or PSXAVENC
 
 BANK_ADDR = 0x1000          # 0x0000-0x0FFF: the SPU's capture buffers
 SPU_END = 0x7FFE0           # the silent block for parked voices (the driver writes it)
@@ -81,6 +85,10 @@ _gauss, _taps = None, {}
 def gauss_table():
     """psx-spx's interpolation table, read from the document (the single definition)"""
     global _gauss
+    if _gauss is None and not os.path.isfile(PSXSPX):  # P17 (D70): a clone outside the workspace: the committed copy
+        _gauss = [int(w) for line in open(os.path.join(HERE, "spu_gauss.txt")) if not line.startswith("#")
+                  for w in line.split()]
+        assert len(_gauss) == 512
     if _gauss is None:
         t = open(PSXSPX).read()
         i = t.index("The Gauss table contains the following values")
@@ -93,6 +101,9 @@ def gauss_table():
                     v = int(w.lstrip("-").rstrip("h"), 16)
                     vals.append(-v if w.startswith("-") else v)
         assert len(vals) == 512
+        copy = [int(w) for line in open(os.path.join(HERE, "spu_gauss.txt")) if not line.startswith("#")
+                for w in line.split()]
+        assert copy == vals, "tools/ps1/srconv/spu_gauss.txt differs from psx-spx's table: regenerate it"
         _gauss = vals
     return _gauss
 
