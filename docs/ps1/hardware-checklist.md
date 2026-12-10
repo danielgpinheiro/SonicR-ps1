@@ -2,7 +2,8 @@
 
 Status: P16 WP6, updated for P15b (two-player split screen) 2026-11-30 and for WP-HW1 (item 12, the CD reads)
 2026-12-09: DEV disc `~/Files/Sonic R PS1 DEV (3cc32645)/` on a tester's fat SCPH-7001. **Item 12 PASS (user,
-2026-12-10)** on CD-R and PSIO (the PSIO plays no CD audio without a `.cu2` sheet: its limit, `p16-report.md`). Nothing here has been run on a console yet:
+2026-12-10)** on CD-R and PSIO (the PSIO plays no CD audio without a `.cu2` sheet: its limit, `p16-report.md`);
+**items 1–11 PASS (user, 2026-12-10)**, validated on real hardware with the same disc: the whole checklist passes. Nothing here has been run on a console yet:
 every item is `NOT RUN` until the user's result is recorded in [p16-report.md](p16-report.md) /
 [p15b-report.md](p15b-report.md) as PASS (user) / FAIL (user, photo) / NOT RUN.
 Scope: what to check, in what order, on a retail PS1 with a memory card and two controllers; nothing is claimed to pass

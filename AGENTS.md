@@ -226,8 +226,8 @@ P16 (`docs/ps1/p16-report.md`, method `docs/ps1/performance.md`): in progress (s
 - **Regression:** `tools/ps1/all_logs.sh` runs sets of logs; the workspace suite runs this port
   (`tests/run.py --port sonicr [--tier full] --no-host`, `PS1/tests/drivers/sonicr.py`) in `work/shadow/sonicr`.
   The scripts find the workspace from the repo or from that shadow (`WS`).
-- **Console:** checklist item 12 (the CD reads) PASS on a tester's SCPH-7001, CD-R and PSIO (user, 2026-12-10;
-  the PSIO needs a `.cu2` sheet for CD audio); the other items have no results yet.
+- **Console:** the whole checklist (items 1–12) PASS on a tester's SCPH-7001, CD-R and PSIO (user, 2026-12-10; the
+  PSIO needs a `.cu2` sheet for CD audio).
 
 P15 / P15b (`docs/ps1/split-screen.md`, reports `docs/ps1/p15-report.md`, `docs/ps1/p15b-report.md`): P15 cut the
 two-player split screen (D58: two views at the Dreamcast's 0.7 far cost ~950/1,130 lines of 526); P15b re-opened it

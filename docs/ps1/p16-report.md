@@ -452,10 +452,9 @@ a frame) and, with no card and no input, waits on the "No memory card" warning, 
 
 1. **Speed (paused by the user, 2026-12-09, to resume later):** the 95th percentile is over 526 lines on 11 of 15
    rows (round 7). Exact work first, then the look ladder within D60 (the far distance a floor).
-2. **The console:** the checklist's results, item 12 (the CD reads) first, from the tester's SCPH-7001 with DEV disc
-   `3cc32645`. Then whatever its `CD S E G` numbers say about the late interrupt.
-3. **Soak and robustness runs** (attract for 30 minutes, reset during a load), on the console.
-4. Done since the first list: the full sweep (round 7, all 15 rows), WP0's exact pass, the suite driver (WP4).
+2. **The console: done 2026-12-10** — the whole checklist (items 1–12) PASS on a tester's SCPH-7001 (user), CD-R and
+   PSIO, DEV disc `3cc32645`; the 30-minute attract and the reset during a load were among the items.
+3. Done since the first list: the full sweep (round 7, all 15 rows), WP0's exact pass, the suite driver (WP4).
 
 ### Round 6 (2026-11-29): exact logic, the sweep at `c84b2bd`
 
@@ -728,5 +727,8 @@ It replaces `8c1e5242` for the console test.
 - **PSIO music:** silent. This is a known PSIO limit: it plays CD audio only from an image with a `.cu2` sheet (the
   PSIO's own format, made from the `.cue` with the community `cue2cu2` tool), not from the `.cue` alone. It is not
   the port: on the CD-R the music plays.
+- **Items 1–11 (the user, 2026-12-10):** validated on real hardware with the same disc. These are the boot, menus,
+  courses, weather, music, effects, save and reload, 30 minutes of attract, pad and reset, and two-player split
+  screen. The whole console checklist passes (WP6).
 - **Not reported:** the `CD S E G` numbers. Whether the drive skipped sectors there, and how late the interrupt was,
   is not known.
