@@ -134,6 +134,10 @@ SRCS := $(foreach f,$(SR_FIRST),$(filter $(f),$(SRCS))) $(filter-out $(SR_FIRST)
 NUGGET ?= $(ROOT)/../nugget
 include $(NUGGET)/psyqo/psyqo.mk
 
+# P17 (D70): source paths in the image (assert's __FILE__) relative to the repository and nugget, so the disc is the
+# same wherever the repository and nugget were cloned (the nugget map last: it wins where both match)
+CPPFLAGS += -ffile-prefix-map=$(ROOT)/= -ffile-prefix-map=$(abspath $(NUGGET))/=nugget/ -ffile-prefix-map=$(NUGGET)/=nugget/
+
 # The R3000A has no FPU: soft float and libgcc's helpers, after the include so it overrides common.mk's flags.
 CPPFLAGS += -msoft-float
 LDFLAGS += -msoft-float -lgcc
